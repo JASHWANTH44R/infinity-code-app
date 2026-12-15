@@ -31,8 +31,8 @@ enum class RuntimePriority {
 data class RuntimeNotificationInput(
     /** Number of open terminal tabs. */
     val terminalSessions: Int,
-    /** True while an agent/chat is streaming (counts as one extra session). */
-    val chatWorking: Boolean,
+    /** Number of chats with an agent turn currently running. */
+    val chatSessions: Int,
     val wakeLockHeld: Boolean,
     val status: RuntimeStatus,
     val port: Int,
@@ -71,7 +71,7 @@ object RuntimeNotificationStateBuilder {
         input: RuntimeNotificationInput,
         strings: RuntimeNotificationStrings,
     ): RuntimeNotificationState {
-        val sessionCount = input.terminalSessions.coerceAtLeast(0) + if (input.chatWorking) 1 else 0
+        val sessionCount = input.terminalSessions.coerceAtLeast(0) + input.chatSessions.coerceAtLeast(0)
         val sessions = strings.sessions(sessionCount)
         val contentText = if (input.wakeLockHeld) strings.wakeLockHeld(sessions) else sessions
         val derivedStatusLine = when (input.status) {

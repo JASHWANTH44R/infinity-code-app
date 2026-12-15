@@ -60,7 +60,7 @@ object EnvironmentCoordinator {
     /** Live session counters for the foreground-service notification. */
     data class RuntimeSessionsState(
         val terminalSessions: Int = 0,
-        val chatWorking: Boolean = false,
+        val chatSessions: Int = 0,
     )
 
     private val _runtimeSessions = MutableStateFlow(RuntimeSessionsState())
@@ -74,8 +74,8 @@ object EnvironmentCoordinator {
         _runtimeSessions.update { it.copy(terminalSessions = count.coerceAtLeast(0)) }
     }
 
-    fun updateChatWorking(working: Boolean) {
-        _runtimeSessions.update { it.copy(chatWorking = working) }
+    fun updateChatSessionCount(count: Int) {
+        _runtimeSessions.update { it.copy(chatSessions = count.coerceAtLeast(0)) }
     }
 
     fun requestRuntimeExit() {

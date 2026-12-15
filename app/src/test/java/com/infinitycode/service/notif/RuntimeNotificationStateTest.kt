@@ -19,14 +19,14 @@ class RuntimeNotificationStateTest {
 
     private fun input(
         terminalSessions: Int = 0,
-        chatWorking: Boolean = false,
+        chatSessions: Int = 0,
         wakeLockHeld: Boolean = false,
         status: RuntimeStatus = RuntimeStatus.RUNNING,
         port: Int = 4096,
         uptimeMinutes: Long = 0,
     ) = RuntimeNotificationInput(
         terminalSessions = terminalSessions,
-        chatWorking = chatWorking,
+        chatSessions = chatSessions,
         wakeLockHeld = wakeLockHeld,
         status = status,
         port = port,
@@ -41,10 +41,14 @@ class RuntimeNotificationStateTest {
     }
 
     @Test
-    fun workingChatCountsAsOneSession() {
-        val state = RuntimeNotificationStateBuilder.build(input(terminalSessions = 2, chatWorking = true), english)
-        assertEquals(3, state.sessionCount)
-        assertEquals("3 sessions", state.contentText)
+    fun eachRunningChatCountsAsASession() {
+        val one = RuntimeNotificationStateBuilder.build(input(terminalSessions = 2, chatSessions = 1), english)
+        assertEquals(3, one.sessionCount)
+        assertEquals("3 sessions", one.contentText)
+
+        val two = RuntimeNotificationStateBuilder.build(input(terminalSessions = 2, chatSessions = 2), english)
+        assertEquals(4, two.sessionCount)
+        assertEquals("4 sessions", two.contentText)
     }
 
     @Test
