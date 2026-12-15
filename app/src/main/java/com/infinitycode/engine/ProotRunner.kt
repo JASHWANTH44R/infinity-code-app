@@ -46,7 +46,10 @@ class ProotRunner(private val context: Context) {
         File(context.filesDir, distro.rootfsDirName)
 
     fun archiveFile(distro: LinuxDistro): File =
-        File(File(context.cacheDir, "downloads").apply { mkdirs() }, distro.archiveFileName)
+        File(
+            File(context.cacheDir, "downloads").apply { mkdirs() },
+            distro.archiveFileNameFor(DevicePreflightChecker.currentArch()),
+        )
 
     fun configureGuestEnvironment(distro: LinuxDistro) {
         val rootfs = rootfsDir(distro)

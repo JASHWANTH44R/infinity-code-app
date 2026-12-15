@@ -443,12 +443,12 @@ class InstallStateMachine(
         return when (pipeline) {
             InstallPipeline.LINUX -> when (stage) {
                 LinuxStage.DOWNLOAD.name -> {
-                    val archive = File(filesDir, "downloads/${distro.archiveFileName}")
+                    val archive = File(filesDir, "downloads/${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}")
                     val alreadyExtracted = File(rootfs, SafeTarGzExtractor.EXTRACT_COMPLETE_MARKER).exists()
                     markerExists && (archive.exists() && archive.length() > 0L || alreadyExtracted)
                 }
                 LinuxStage.VERIFY_CHECKSUM.name -> {
-                    val archive = File(filesDir, "downloads/${distro.archiveFileName}")
+                    val archive = File(filesDir, "downloads/${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}")
                     val alreadyExtracted = File(rootfs, SafeTarGzExtractor.EXTRACT_COMPLETE_MARKER).exists()
                     markerExists && (archive.exists() && archive.length() > 0L || alreadyExtracted)
                 }

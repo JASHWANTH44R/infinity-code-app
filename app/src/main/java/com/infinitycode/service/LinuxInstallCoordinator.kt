@@ -97,7 +97,7 @@ internal class LinuxInstallCoordinator(
             updateNotification("Downloading ${distro.displayName}…")
             var lastPersistedBytes = 0L
             downloader.downloadResumable(
-                url = distro.downloadUrl,
+                url = distro.downloadUrlFor(DevicePreflightChecker.currentArch()),
                 destination = archive,
                 onProgress = { progress ->
                     EnvironmentCoordinator.updateLinuxDownloadBytes(progress.bytesDownloaded, progress.totalBytes)
@@ -138,8 +138,8 @@ internal class LinuxInstallCoordinator(
             EnvironmentCoordinator.updateLinuxStage(LinuxStage.VERIFY_CHECKSUM, StageStatus.RUNNING, "Checking SHA-256…")
             updateNotification("Verifying ${distro.displayName} checksum…")
             val verifiedHash = downloader.verifyOfficialSha256(
-                checksumUrl = distro.checksumUrl,
-                expectedFileName = distro.archiveFileName,
+                checksumUrl = distro.checksumUrlFor(DevicePreflightChecker.currentArch()),
+                expectedFileName = distro.archiveFileNameFor(DevicePreflightChecker.currentArch()),
                 archiveFile = archive,
                 onLog = { EnvironmentCoordinator.appendLog("CHECKSUM", it) },
             )
@@ -389,7 +389,13 @@ internal class LinuxInstallCoordinator(
             job = job,
             stage = OpenCodeStage.CHECK_ARCH.name,
             onSkipped = {
-                val arch = if (android.os.Build.SUPPORTED_ABIS.any { it.contains("arm64", ignoreCase = true) }) "arm64" else "x64"
+                val arch = when {
+                    android.os.Build.SUPPORTED_ABIS.any { it.contains("arm64", ignoreCase = true) } -> "arm64"
+                    android.os.Build.SUPPORTED_ABIS.any {
+                        it.contains("armeabi-v7a", ignoreCase = true) || it.equals("armeabi", ignoreCase = true)
+                    } -> "arm"
+                    else -> "x64"
+                }
                 EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.CHECK_ARCH, StageStatus.DONE, "Resumed ($arch)")
                 arch
             },
@@ -405,11 +411,21 @@ internal class LinuxInstallCoordinator(
             val guestArch = archRes.output.trim()
             val mappedArch = when (guestArch) {
                 "aarch64", "arm64" -> "arm64"
+                "armv7l", "armv7", "armhf", "arm" -> "arm"
                 "x86_64", "amd64" -> "x64"
                 else -> throw IOException("Unsupported Linux architecture for OpenCode: $guestArch")
             }
             EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.CHECK_ARCH, StageStatus.DONE, guestArch)
             mappedArch
+        }
+
+        // OpenCode publishes no 32-bit ARM build: fail fast with a clear message instead of
+        // installing dependencies and then failing at download. Linux itself remains usable.
+        if (openCodeArch == "arm") {
+            throw IOException(
+                "OpenCode does not publish a 32-bit ARM (armv7) build for v${OpenCodeReleaseVerifier.PINNED_VERSION}, " +
+                    "so the AI agent server cannot run on this device. The Linux terminal, editor and files remain available.",
+            )
         }
 
         // 2. Check Compatibility (glibc vs musl)

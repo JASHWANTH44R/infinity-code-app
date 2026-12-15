@@ -71,6 +71,7 @@ class InfinityViewModel(application: Application) : AndroidViewModel(application
             prootBinaryPath = application.applicationInfo.nativeLibraryDir.orEmpty(),
             hasExecutableProot = true,
             hasExecutableLoader = true,
+            arch = com.infinitycode.model.DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()),
         )
     )
     val preflight: StateFlow<DevicePreflight> = _preflight.asStateFlow()

@@ -424,8 +424,19 @@ fun InfinityCodeApp(
                 },
                 onBack = { navController.popBackStack() },
                 onLinuxReadyNavigateNext = {
-                    navController.navigate(Routes.INSTALLING_OPENCODE) {
-                        popUpTo(Routes.INSTALLING_LINUX) { inclusive = true }
+                    val openCodeSupported = com.infinitycode.model.DeviceArch.fromSupportedAbis(
+                        android.os.Build.SUPPORTED_ABIS.toList(),
+                    ).isOpenCodeSupported
+                    if (openCodeSupported) {
+                        navController.navigate(Routes.INSTALLING_OPENCODE) {
+                            popUpTo(Routes.INSTALLING_LINUX) { inclusive = true }
+                        }
+                    } else {
+                        // 32-bit ARM: no OpenCode build exists, so Linux-only setup is done.
+                        navController.navigate(Routes.HOME) {
+                            popUpTo(Routes.PERMISSIONS) { inclusive = true }
+                            launchSingleTop = true
+                        }
                     }
                 },
             )

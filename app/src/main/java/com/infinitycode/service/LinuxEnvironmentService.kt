@@ -622,8 +622,8 @@ class LinuxEnvironmentService : Service() {
                 stopOpenCodeServerInternal()
                 prootRunner.rootfsDir(distro).deleteRecursively()
                 prootRunner.archiveFile(distro).delete()
-                File(prootRunner.archiveFile(distro).parentFile, "${distro.archiveFileName}.part").delete()
-                File(prootRunner.archiveFile(distro).parentFile, "${distro.archiveFileName}.meta").delete()
+                File(prootRunner.archiveFile(distro).parentFile, "${prootRunner.archiveFile(distro).name}.part").delete()
+                File(prootRunner.archiveFile(distro).parentFile, "${prootRunner.archiveFile(distro).name}.meta").delete()
                 prefsRepo.clearLinuxAndOpenCode()
             }
             prefsRepo.setSelectedDistro(distro)
@@ -828,6 +828,22 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchOpenCodeServer(distro: LinuxDistro, isAutoStart: Boolean = false) {
         serviceScope.launch {
+            if (!com.infinitycode.engine.DevicePreflightChecker.currentArch().isOpenCodeSupported) {
+                // No 32-bit ARM OpenCode build exists; never spawn (or retry-loop) the server here.
+                EnvironmentCoordinator.appendLog(
+                    "SERVER",
+                    "OpenCode is unavailable on 32-bit ARM devices (no armv7 build is published); Linux terminal/editor remain available.",
+                    isError = true,
+                )
+                EnvironmentCoordinator.updateRuntimeHealth {
+                    it.copy(
+                        isServerAlive = false,
+                        lifecyclePhase = OpenCodeLifecyclePhase.STOPPED,
+                        lastError = "OpenCode is unavailable on 32-bit ARM devices (no 32-bit build is published).",
+                    )
+                }
+                return@launch
+            }
             val prefs = prefsRepo.getSnapshot()
             if (isAutoStart && (!prefs.linuxInstalled || !prefs.openCodeInstalled)) {
                 EnvironmentCoordinator.appendLog("SERVER", "Auto-start skipped: Linux or OpenCode is not installed yet.")

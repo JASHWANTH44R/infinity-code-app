@@ -99,8 +99,8 @@ object LinuxEnvironmentManager {
         val usedBytes = if (rootfs.exists()) computeDirectoryBytesSafe(rootfs) else 0L
         val downloadsDir = File(cacheDir, "downloads")
         val archiveBytes = listOf(
-            File(downloadsDir, distro.archiveFileName),
-            File(downloadsDir, "${distro.archiveFileName}.part"),
+            File(downloadsDir, distro.archiveFileNameFor(DevicePreflightChecker.currentArch())),
+            File(downloadsDir, "${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}.part"),
         ).filter { it.exists() && it.isFile }.sumOf { it.length() }
 
         val guestEnv = if (isInstalled) {
@@ -222,7 +222,7 @@ object LinuxEnvironmentManager {
 
         // Remove stale partial archive caches
         val downloadsDir = File(cacheDir, "downloads")
-        val partFile = File(downloadsDir, "${distro.archiveFileName}.part")
+        val partFile = File(downloadsDir, "${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}.part")
         if (partFile.exists() && partFile.delete()) {
             actions.add("Removed stale partial download (${partFile.name})")
         }
@@ -244,9 +244,9 @@ object LinuxEnvironmentManager {
             rootfs.deleteRecursively()
         }
         val downloadsDir = File(cacheDir, "downloads")
-        File(downloadsDir, distro.archiveFileName).delete()
-        File(downloadsDir, "${distro.archiveFileName}.part").delete()
-        File(downloadsDir, "${distro.archiveFileName}.meta").delete()
+        File(downloadsDir, distro.archiveFileNameFor(DevicePreflightChecker.currentArch())).delete()
+        File(downloadsDir, "${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}.part").delete()
+        File(downloadsDir, "${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}.meta").delete()
     }
 
     /**

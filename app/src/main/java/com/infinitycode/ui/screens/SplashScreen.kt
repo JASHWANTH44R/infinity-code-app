@@ -66,8 +66,13 @@ fun SplashScreen(
         if (!persistedState.isLoaded) return@LaunchedEffect
         // Brief transition after DataStore state is actually read so the user sees startup feedback.
         delay(450L)
+        val openCodeSupported = com.infinitycode.model.DeviceArch.fromSupportedAbis(
+            android.os.Build.SUPPORTED_ABIS.toList(),
+        ).isOpenCodeSupported
         when {
-            persistedState.setupComplete -> {
+            persistedState.setupComplete ||
+                (persistedState.linuxInstalled && !openCodeSupported) -> {
+                // On 32-bit ARM there is no OpenCode build to install: Linux-only setup is complete.
                 onNavigateToDashboard()
             }
             persistedState.linuxInstalled && !persistedState.openCodeInstalled -> onNavigateToOpenCodeInstall()

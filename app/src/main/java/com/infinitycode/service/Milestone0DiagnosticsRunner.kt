@@ -64,7 +64,9 @@ internal class Milestone0DiagnosticsRunner(
             // Step 1: PRoot Native Binaries
             if (!runStep(1) {
                     val pf = DevicePreflightChecker.check(context, distro)
-                    if (!pf.isArm64) throw IOException("Device ABI ${pf.supportedAbis} is not arm64-v8a")
+                    if (!pf.isArm64 && pf.arch == com.infinitycode.model.DeviceArch.UNKNOWN) {
+                        throw IOException("Device ABI ${pf.supportedAbis} is not arm64-v8a or armeabi-v7a")
+                    }
                     if (!pf.hasExecutableProot || !pf.hasExecutableLoader) {
                         throw IOException("Missing executable PRoot libs in ${pf.prootBinaryPath}")
                     }
@@ -74,7 +76,7 @@ internal class Milestone0DiagnosticsRunner(
             // Step 2: Ubuntu 24.04.5 ARM64 Download
             if (!runStep(2) {
                     val res = downloader.downloadResumable(
-                        url = distro.downloadUrl,
+                        url = distro.downloadUrlFor(DevicePreflightChecker.currentArch()),
                         destination = archive,
                         onProgress = { },
                         onLog = { EnvironmentCoordinator.appendLog("DIAG-2", it) },
@@ -85,8 +87,8 @@ internal class Milestone0DiagnosticsRunner(
             // Step 3: Official SHA-256 & Safe Extraction
             if (!runStep(3) {
                     val hash = downloader.verifyOfficialSha256(
-                        checksumUrl = distro.checksumUrl,
-                        expectedFileName = distro.archiveFileName,
+                        checksumUrl = distro.checksumUrlFor(DevicePreflightChecker.currentArch()),
+                        expectedFileName = distro.archiveFileNameFor(DevicePreflightChecker.currentArch()),
                         archiveFile = archive,
                         onLog = { EnvironmentCoordinator.appendLog("DIAG-3", it) },
                     )

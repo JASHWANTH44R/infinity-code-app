@@ -1,5 +1,32 @@
 package com.infinitycode.model
 
+/**
+ * CPU architecture family of the device, derived from `Build.SUPPORTED_ABIS`.
+ * Linux (PRoot) runs on both ARM families; the OpenCode agent binary is only
+ * published for ARM64, so 32‑bit devices get Linux without the agent server.
+ */
+enum class DeviceArch {
+    ARM64,
+    ARMV7,
+    UNKNOWN;
+
+    val isLinuxSupported: Boolean
+        get() = this == ARM64 || this == ARMV7
+
+    val isOpenCodeSupported: Boolean
+        get() = this == ARM64
+
+    companion object {
+        fun fromSupportedAbis(abis: List<String>): DeviceArch = when {
+            abis.any { it.equals("arm64-v8a", ignoreCase = true) } -> ARM64
+            abis.any {
+                it.equals("armeabi-v7a", ignoreCase = true) || it.equals("armeabi", ignoreCase = true)
+            } -> ARMV7
+            else -> UNKNOWN
+        }
+    }
+}
+
 enum class LinuxDistro(
     val id: String,
     val displayName: String,
@@ -10,6 +37,9 @@ enum class LinuxDistro(
     val archiveFileName: String,
     val downloadUrl: String,
     val checksumUrl: String,
+    val armV7ArchiveFileName: String,
+    val armV7DownloadUrl: String,
+    val armV7ChecksumUrl: String,
     val minFreeBytes: Long,
     val rootfsDirName: String,
 ) {
@@ -23,6 +53,9 @@ enum class LinuxDistro(
         archiveFileName = "ubuntu-base-24.04.5-base-arm64.tar.gz",
         downloadUrl = "https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz",
         checksumUrl = "https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS",
+        armV7ArchiveFileName = "ubuntu-base-24.04.5-base-armhf.tar.gz",
+        armV7DownloadUrl = "https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-armhf.tar.gz",
+        armV7ChecksumUrl = "https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS",
         minFreeBytes = 1_200L * 1024L * 1024L, // 1.2 GB free space for rootfs + apt + OpenCode
         rootfsDirName = "rootfs-ubuntu-24.04",
     ),
@@ -36,9 +69,22 @@ enum class LinuxDistro(
         archiveFileName = "alpine-minirootfs-3.25.0-aarch64.tar.gz",
         downloadUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz",
         checksumUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256",
+        armV7ArchiveFileName = "alpine-minirootfs-3.25.0-armv7.tar.gz",
+        armV7DownloadUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/armv7/alpine-minirootfs-3.25.0-armv7.tar.gz",
+        armV7ChecksumUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/armv7/alpine-minirootfs-3.25.0-armv7.tar.gz.sha256",
         minFreeBytes = 500L * 1024L * 1024L, // 500 MB free space
         rootfsDirName = "rootfs-alpine",
     );
+
+    /** Rootfs archive file name for [arch] (ARM64 values remain the defaults). */
+    fun archiveFileNameFor(arch: DeviceArch): String =
+        if (arch == DeviceArch.ARMV7) armV7ArchiveFileName else archiveFileName
+
+    fun downloadUrlFor(arch: DeviceArch): String =
+        if (arch == DeviceArch.ARMV7) armV7DownloadUrl else downloadUrl
+
+    fun checksumUrlFor(arch: DeviceArch): String =
+        if (arch == DeviceArch.ARMV7) armV7ChecksumUrl else checksumUrl
 
     companion object {
         fun fromId(id: String?): LinuxDistro =
@@ -95,14 +141,19 @@ data class DevicePreflight(
     val prootBinaryPath: String = "",
     val hasExecutableProot: Boolean = false,
     val hasExecutableLoader: Boolean = false,
+    val arch: DeviceArch = DeviceArch.UNKNOWN,
 ) {
+    /** True on ARM64 devices (legacy constructions that only set [isArm64] count as ARM64). */
+    val openCodeSupported: Boolean
+        get() = isArm64 || arch == DeviceArch.ARM64
+
     val hasEnoughStorage: Boolean
         get() = freeStorageBytes >= requiredStorageBytes
 
     val blockingReasons: List<String>
         get() = buildList {
-            if (!isArm64) {
-                add("Unsupported CPU ABI (${supportedAbis.joinToString()}). ARM64 (arm64-v8a) is required for Ubuntu/Alpine ARM64 rootfs.")
+            if (!isArm64 && arch == DeviceArch.UNKNOWN) {
+                add("Unsupported CPU ABI (${supportedAbis.joinToString()}). ARM64 (arm64-v8a) or 32-bit ARM (armeabi-v7a) is required for the Ubuntu/Alpine rootfs.")
             }
             if (!hasExecutableProot || !hasExecutableLoader) {
                 add("Bundled PRoot native binaries were not extracted in nativeLibraryDir ($prootBinaryPath).")

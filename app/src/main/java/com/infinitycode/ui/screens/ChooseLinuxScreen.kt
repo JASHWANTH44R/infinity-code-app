@@ -210,11 +210,20 @@ fun ChooseLinuxScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
                     PreflightCheckRow(
-                        passed = preflight.isArm64,
-                        label = if (preflight.isArm64) {
-                            "ARM64 CPU (${preflight.supportedAbis.firstOrNull() ?: "arm64-v8a"})"
-                        } else {
-                            "Wrong CPU ABI: ${preflight.supportedAbis.joinToString()} (ARM64 required)"
+                        passed = preflight.isArm64 || preflight.arch == com.infinitycode.model.DeviceArch.ARMV7,
+                        label = when {
+                            preflight.isArm64 ->
+                                "ARM64 CPU (${preflight.supportedAbis.firstOrNull() ?: "arm64-v8a"})"
+                            preflight.arch == com.infinitycode.model.DeviceArch.ARMV7 ->
+                                stringResource(
+                                    com.infinitycode.R.string.choose_linux_armv7_row,
+                                    preflight.supportedAbis.firstOrNull() ?: "armeabi-v7a",
+                                )
+                            else ->
+                                stringResource(
+                                    com.infinitycode.R.string.choose_linux_wrong_abi,
+                                    preflight.supportedAbis.joinToString(),
+                                )
                         },
                     )
                     PreflightCheckRow(
@@ -256,6 +265,23 @@ fun ChooseLinuxScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (!preflight.isArm64 && preflight.arch == com.infinitycode.model.DeviceArch.ARMV7) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().testTag("preflight_armv7_warning"),
+                    ) {
+                        Text(
+                            text = stringResource(com.infinitycode.R.string.choose_linux_armv7_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(14.dp),
+                        )
                     }
                 }
 

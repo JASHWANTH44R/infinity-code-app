@@ -5,11 +5,15 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.StatFs
+import com.infinitycode.model.DeviceArch
 import com.infinitycode.model.DevicePreflight
 import com.infinitycode.model.LinuxDistro
 import java.io.File
 
 object DevicePreflightChecker {
+
+    fun currentArch(): DeviceArch =
+        DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList())
 
     fun check(context: Context, distro: LinuxDistro): DevicePreflight {
         val abis = Build.SUPPORTED_ABIS.toList()
@@ -36,6 +40,7 @@ object DevicePreflightChecker {
             prootBinaryPath = nativeLibDir,
             hasExecutableProot = prootFile.exists() && prootFile.canExecute(),
             hasExecutableLoader = loaderFile.exists() && loaderFile.canExecute(),
+            arch = DeviceArch.fromSupportedAbis(abis),
         )
     }
 
