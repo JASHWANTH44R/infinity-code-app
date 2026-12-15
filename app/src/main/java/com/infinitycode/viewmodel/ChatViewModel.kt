@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -211,7 +212,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             chatRepo.observeDistinctProjects().catch { emit(emptyList()) },
             _searchQuery,
             _historyError,
-            _chatUiState.map { it.runningChatIds }.distinctUntilChanged(),
+            _chatUiState.map { it.runningChatIds },
         ) { hits, projects, liveQuery, err, runningIds ->
             HistoryScreenUiState(
                 filter = filter,
@@ -1530,7 +1531,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         reasoningText = partialReasoning.takeIf { it.isNotBlank() },
                         reasoningDurationMs = reasoningStart?.let { (System.currentTimeMillis() - it).coerceAtLeast(1L) },
                         agentLabel = currentAgentHeaderLabel(),
-                        toolsJson = serializeToolCards(stopTools),
+                        toolsJson = serializeToolCards(stopTools.associateBy { it.id }),
                     )
                 }
             }
@@ -2589,10 +2590,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun serializeToolCards(cards: Collection<ToolCardUiState>): String? {
+    private fun serializeToolCards(cards: Map<String, ToolCardUiState>): String? {
         if (cards.isEmpty()) return null
         val arr = JSONArray()
-        cards.forEach { card ->
+        cards.values.forEach { card ->
             arr.put(
                 JSONObject().apply {
                     put("id", card.id)
