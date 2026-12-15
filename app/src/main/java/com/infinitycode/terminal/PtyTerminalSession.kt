@@ -379,18 +379,18 @@ class PtyTerminalSession(
                 // isolated so one failure can never kill the pump (the old silent catch here
                 // left terminals frozen at their banner while the shell stayed alive).
                 runCatching { rawSink?.invoke(buf, n) }
-                    .onFailure { Log.e(TAG, "rawSink failed; continuing pump", it) }
+                    .onFailure { logPumpFailure("rawSink failed; continuing pump", it) }
                 val decoder = if (isStderr) stderrDecoder else stdoutDecoder
                 val text = runCatching { decoder.decode(buf, n) }
                     .getOrElse { String(buf, 0, n, Charsets.UTF_8) }
                 runCatching { screenBuffer.feed(text) }
-                    .onFailure { Log.e(TAG, "screenBuffer.feed failed; continuing pump", it) }
+                    .onFailure { logPumpFailure("screenBuffer.feed failed; continuing pump", it) }
                 publishSnapshot(isRunning = process?.isAlive == true, exitCode = null, error = null)
             }
-            Log.i(TAG, "terminal pump ended (stderr=$isStderr, processAlive=${process?.isAlive == true})")
+            logPumpFailure("terminal pump ended (stderr=$isStderr, processAlive=${process?.isAlive == true})", null)
         } catch (t: Throwable) {
             // Stream closed on process termination (or a genuine read failure: log it).
-            Log.i(TAG, "terminal pump stopped (stderr=$isStderr): ${t.message}")
+            logPumpFailure("terminal pump stopped (stderr=$isStderr): ${t.message}", null)
         }
     }
 
