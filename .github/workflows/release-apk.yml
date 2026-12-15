@@ -1,0 +1,410 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: "Run unit tests before building Release APK"
+        type: boolean
+        default: false
+      publish_release:
+        description: "Publish or update a GitHub Release with the signed Release APK"
+        type: boolean
+        default: true
+      release_tag:
+        description: "Optional release tag name (e.g. v1.0.0; defaults to v1.0.<run_number>)"
+        type: string
+        default: ""
+      prerelease:
+        description: "Mark the manual GitHub Release as a pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-release-apk:
+    name: Build & Publish Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 platforms;android-36.1 platforms;android-37.0 build-tools;36.0.0 build-tools;37.0.0
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=""
+          if [ -d "$SDK_DIR/cmdline-tools" ]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Gradle wrapper & debug keystore
+        run: |
+          chmod +x gradlew
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Run unit tests (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_tests }}
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Prepare Release signing keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/release-keystore.jks"
+          rm -f "$KEYSTORE_FILE"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$SECRET_STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+              echo "::error::Decoded KEYSTORE_BASE64 failed validation: ensure it is a valid JKS/PKCS12 keystore containing key alias 'upload' and matching STORE_PASSWORD."
+              exit 1
+            fi
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "mode=production" >> "$GITHUB_OUTPUT"
+            echo "Using repository release signing keystore (alias: upload)."
+          else
+            if [ -f "$GITHUB_WORKSPACE/debug.keystore" ]; then
+              echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/debug.keystore" >> "$GITHUB_ENV"
+              echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+              echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+              echo "KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+              echo "mode=project-debug" >> "$GITHUB_OUTPUT"
+              echo "::notice::No release signing secrets configured; signing with the repository's debug.keystore (alias androiddebugkey) so CI builds update existing debug installs in place."
+            else
+              if [ -n "$KEYSTORE_BASE64" ] || [ -n "$SECRET_STORE_PASSWORD" ] || [ -n "$SECRET_KEY_PASSWORD" ]; then
+                echo "::warning::Only part of (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) is configured. Falling back to an ephemeral CI keystore until all three secrets are set."
+              fi
+              EPHEMERAL_PASS="$(openssl rand -hex 24)"
+              echo "::add-mask::$EPHEMERAL_PASS"
+              keytool -genkeypair -v \
+                -keystore "$KEYSTORE_FILE" \
+                -storetype PKCS12 \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 3650 \
+                -alias upload \
+                -storepass "$EPHEMERAL_PASS" \
+                -keypass "$EPHEMERAL_PASS" \
+                -dname "CN=Infinity Code, OU=Mobile, O=Infinity codes free, L=Local, ST=Local, C=US"
+              chmod 600 "$KEYSTORE_FILE"
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+              echo "STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+              echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+              echo "mode=ci-signed" >> "$GITHUB_OUTPUT"
+              echo "::notice::Signed with an ephemeral CI release keystore. Configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD repository secrets for persistent key continuity."
+            fi
+          fi
+
+      - name: Assemble Signed ABI APKs
+        run: ./gradlew :app:assembleRelease -PabiSplits=true -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --stacktrace
+
+      - name: Verify Signed ABI APKs & native libraries
+        id: verify
+        run: |
+          APK_DIR="app/build/outputs/apk/release"
+          ARM64_APK="$APK_DIR/app-arm64-v8a-release.apk"
+          ARMV7_APK="$APK_DIR/app-armeabi-v7a-release.apk"
+          for apk in "$ARM64_APK" "$ARMV7_APK"; do
+            if [ ! -f "$apk" ]; then
+              echo "::error::Expected ABI release APK not found: $apk"
+              find "$APK_DIR" -maxdepth 2 -type f -name '*.apk' -print || true
+              exit 1
+            fi
+          done
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner binary not found under $SDK_DIR/build-tools"
+            exit 1
+          fi
+
+          for apk in "$ARM64_APK" "$ARMV7_APK"; do
+            "$APKSIGNER" verify --verbose "$apk"
+          done
+
+          for spec in \
+            "$ARM64_APK|arm64-v8a|libproot.so libproot-loader.so libproot-loader32.so libtalloc.so libandroid-shmem.so" \
+            "$ARMV7_APK|armeabi-v7a|libproot.so libproot-loader.so libproot-loader32.so libtalloc.so libandroid-shmem.so"; do
+            APK="${spec%%|*}"
+            REST="${spec#*|}"
+            ABI="${REST%%|*}"
+            LIBS="${REST#*|}"
+            ZIP_LIST="$(unzip -l "$APK")"
+            for library in $LIBS; do
+              required_lib="lib/$ABI/$library"
+              if ! grep -F "$required_lib" <<< "$ZIP_LIST" >/dev/null; then
+                echo "::error::Missing native library in $APK: $required_lib"
+                exit 1
+              fi
+            done
+            WRONG_ABI="arm64-v8a"
+            if [ "$ABI" = "arm64-v8a" ]; then WRONG_ABI="armeabi-v7a"; fi
+            if grep -F "lib/$WRONG_ABI/" <<< "$ZIP_LIST" >/dev/null; then
+              echo "::error::APK $APK unexpectedly contains $WRONG_ABI libraries"
+              exit 1
+            fi
+          done
+
+          echo "arm64_apk=$ARM64_APK" >> "$GITHUB_OUTPUT"
+          echo "armv7_apk=$ARMV7_APK" >> "$GITHUB_OUTPUT"
+
+      - name: Package ABI APKs & SHA-256 checksums
+        id: package
+        env:
+          ARM64_APK: ${{ steps.verify.outputs.arm64_apk }}
+          ARMV7_APK: ${{ steps.verify.outputs.armv7_apk }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_NUMBER: ${{ github.run_number }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          IS_DEFAULT_BRANCH_PUSH="false"
+          if [ "$EVENT_NAME" = "push" ] && [ -n "$DEFAULT_BRANCH" ] && [ "$FULL_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            IS_DEFAULT_BRANCH_PUSH="true"
+          fi
+
+          SHOULD_PUBLISH="false"
+          IS_ROLLING_LATEST="false"
+          IS_PRERELEASE="false"
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            RELEASE_TAG="$REF_NAME"
+            SHOULD_PUBLISH="true"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_RELEASE_TAG" ]; then
+              RELEASE_TAG="$INPUT_RELEASE_TAG"
+            else
+              RELEASE_TAG="v1.0.${RUN_NUMBER}"
+            fi
+            if [ "$INPUT_PUBLISH_RELEASE" = "true" ]; then
+              SHOULD_PUBLISH="true"
+            fi
+            if [ "$INPUT_PRERELEASE" = "true" ]; then
+              IS_PRERELEASE="true"
+            fi
+          elif [ "$IS_DEFAULT_BRANCH_PUSH" = "true" ]; then
+            RELEASE_TAG="latest"
+            SHOULD_PUBLISH="true"
+            IS_ROLLING_LATEST="true"
+            IS_PRERELEASE="true"
+          else
+            RELEASE_TAG="v1.0.${RUN_NUMBER}"
+          fi
+
+          SAFE_LABEL="$(printf '%s' "$RELEASE_TAG" | sed 's/[^A-Za-z0-9._-]/-/g')"
+          OUT_DIR="${{ runner.temp }}/release-assets"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+
+          ARM64_NAME="InfinityCode-${SAFE_LABEL}-arm64-v8a-release.apk"
+          ARMV7_NAME="InfinityCode-${SAFE_LABEL}-armeabi-v7a-unsupported-release.apk"
+          LATEST_ARM64_NAME="InfinityCode-release.apk"
+          LATEST_LEGACY_ARM64_NAME="InfinityCode-latest-release.apk"
+          LATEST_ARMV7_NAME="InfinityCode-armeabi-v7a-unsupported-release.apk"
+          cp "$ARM64_APK" "$OUT_DIR/$ARM64_NAME"
+          cp "$ARMV7_APK" "$OUT_DIR/$ARMV7_NAME"
+          cp "$ARM64_APK" "$OUT_DIR/$LATEST_ARM64_NAME"
+          cp "$ARM64_APK" "$OUT_DIR/$LATEST_LEGACY_ARM64_NAME"
+          cp "$ARMV7_APK" "$OUT_DIR/$LATEST_ARMV7_NAME"
+          (
+            cd "$OUT_DIR"
+            sha256sum "$ARM64_NAME" > "${ARM64_NAME}.sha256"
+            sha256sum "$ARMV7_NAME" > "${ARMV7_NAME}.sha256"
+            sha256sum "$LATEST_ARM64_NAME" > "${LATEST_ARM64_NAME}.sha256"
+            sha256sum "$LATEST_LEGACY_ARM64_NAME" > "${LATEST_LEGACY_ARM64_NAME}.sha256"
+            sha256sum "$LATEST_ARMV7_NAME" > "${LATEST_ARMV7_NAME}.sha256"
+          )
+
+          ARM64_BYTES="$(wc -c < "$OUT_DIR/$ARM64_NAME" | tr -d ' ')"
+          ARM64_SHA256="$(awk '{print $1}' "$OUT_DIR/${ARM64_NAME}.sha256")"
+          ARMV7_BYTES="$(wc -c < "$OUT_DIR/$ARMV7_NAME" | tr -d ' ')"
+          ARMV7_SHA256="$(awk '{print $1}' "$OUT_DIR/${ARMV7_NAME}.sha256")"
+
+          {
+            echo "out_dir=$OUT_DIR"
+            echo "arm64_path=$OUT_DIR/$ARM64_NAME"
+            echo "arm64_sha_path=$OUT_DIR/${ARM64_NAME}.sha256"
+            echo "armv7_path=$OUT_DIR/$ARMV7_NAME"
+            echo "armv7_sha_path=$OUT_DIR/${ARMV7_NAME}.sha256"
+            echo "latest_arm64_path=$OUT_DIR/$LATEST_ARM64_NAME"
+            echo "latest_arm64_sha_path=$OUT_DIR/${LATEST_ARM64_NAME}.sha256"
+            echo "latest_legacy_arm64_path=$OUT_DIR/$LATEST_LEGACY_ARM64_NAME"
+            echo "latest_legacy_arm64_sha_path=$OUT_DIR/${LATEST_LEGACY_ARM64_NAME}.sha256"
+            echo "latest_armv7_path=$OUT_DIR/$LATEST_ARMV7_NAME"
+            echo "latest_armv7_sha_path=$OUT_DIR/${LATEST_ARMV7_NAME}.sha256"
+            echo "arm64_name=$ARM64_NAME"
+            echo "armv7_name=$ARMV7_NAME"
+            echo "arm64_bytes=$ARM64_BYTES"
+            echo "armv7_bytes=$ARMV7_BYTES"
+            echo "arm64_sha256=$ARM64_SHA256"
+            echo "armv7_sha256=$ARMV7_SHA256"
+            echo "release_tag=$RELEASE_TAG"
+            echo "should_publish=$SHOULD_PUBLISH"
+            echo "is_rolling_latest=$IS_ROLLING_LATEST"
+            echo "is_prerelease=$IS_PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+          ls -lh "$OUT_DIR"
+
+      - name: Clean up temporary release keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/release-keystore.jks"
+
+      - name: Upload Release APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: InfinityCode-Release-APK
+          path: |
+            ${{ steps.package.outputs.arm64_path }}
+            ${{ steps.package.outputs.arm64_sha_path }}
+            ${{ steps.package.outputs.armv7_path }}
+            ${{ steps.package.outputs.armv7_sha_path }}
+            ${{ steps.package.outputs.latest_arm64_path }}
+            ${{ steps.package.outputs.latest_arm64_sha_path }}
+            ${{ steps.package.outputs.latest_legacy_arm64_path }}
+            ${{ steps.package.outputs.latest_legacy_arm64_sha_path }}
+            ${{ steps.package.outputs.latest_armv7_path }}
+            ${{ steps.package.outputs.latest_armv7_sha_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ steps.package.outputs.should_publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.package.outputs.release_tag }}
+          IS_ROLLING_LATEST: ${{ steps.package.outputs.is_rolling_latest }}
+          IS_PRERELEASE: ${{ steps.package.outputs.is_prerelease }}
+          ARM64_PATH: ${{ steps.package.outputs.arm64_path }}
+          ARM64_SHA_PATH: ${{ steps.package.outputs.arm64_sha_path }}
+          ARMV7_PATH: ${{ steps.package.outputs.armv7_path }}
+          ARMV7_SHA_PATH: ${{ steps.package.outputs.armv7_sha_path }}
+          LATEST_ARM64_PATH: ${{ steps.package.outputs.latest_arm64_path }}
+          LATEST_ARM64_SHA_PATH: ${{ steps.package.outputs.latest_arm64_sha_path }}
+          LATEST_LEGACY_ARM64_PATH: ${{ steps.package.outputs.latest_legacy_arm64_path }}
+          LATEST_LEGACY_ARM64_SHA_PATH: ${{ steps.package.outputs.latest_legacy_arm64_sha_path }}
+          LATEST_ARMV7_PATH: ${{ steps.package.outputs.latest_armv7_path }}
+          LATEST_ARMV7_SHA_PATH: ${{ steps.package.outputs.latest_armv7_sha_path }}
+          ARM64_NAME: ${{ steps.package.outputs.arm64_name }}
+          ARMV7_NAME: ${{ steps.package.outputs.armv7_name }}
+          ARM64_SHA256: ${{ steps.package.outputs.arm64_sha256 }}
+          ARMV7_SHA256: ${{ steps.package.outputs.armv7_sha256 }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          if [ "$SIGNING_MODE" = "production" ]; then
+            SIGN_NOTE='Signed with repository release keystore (`KEYSTORE_BASE64`, alias `upload`).'
+          elif [ "$SIGNING_MODE" = "project-debug" ]; then
+            SIGN_NOTE='Signed with the repository debug keystore (`debug.keystore`, alias `androiddebugkey`) so it updates existing debug installs in place.'
+          else
+            SIGN_NOTE='Signed with ephemeral CI release keystore (configure `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` repository secrets for persistent key updates).'
+          fi
+
+          NOTES_FILE="${{ runner.temp }}/release-notes.md"
+          {
+            printf 'Android Release APKs for **Infinity Code** (`com.infinitycode`, `%s`, commit `%s`).\n\n' "$TAG" "${GITHUB_SHA::7}"
+            printf -- '- **arm64-v8a APK**: `%s` (supported; R8 minified & resource-shrunk)\n' "$ARM64_NAME"
+            printf -- '- **armeabi-v7a APK**: `%s` (experimental/unsupported: Linux setup requires arm64 and OpenCode has no 32-bit ARM binary)\n' "$ARMV7_NAME"
+            printf -- '- **Signing**: %s\n' "$SIGN_NOTE"
+            printf -- '- **arm64-v8a SHA-256**: `%s` (verify with `sha256sum -c %s.sha256`)\n' "$ARM64_SHA256" "$ARM64_NAME"
+            printf -- '- **armeabi-v7a SHA-256**: `%s` (verify with `sha256sum -c %s.sha256`)\n' "$ARMV7_SHA256" "$ARMV7_NAME"
+          } > "$NOTES_FILE"
+
+          if [ "$IS_ROLLING_LATEST" = "true" ]; then
+            TITLE="Infinity Code (Latest Build)"
+          else
+            TITLE="Infinity Code $TAG"
+          fi
+
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$IS_ROLLING_LATEST" = "true" ]; then
+              git tag -f "$TAG" "$GITHUB_SHA"
+              git push -f origin "refs/tags/$TAG" || echo "::warning::Could not force-update tag $TAG; uploading assets to existing release."
+            fi
+            gh release upload "$TAG" \
+              "$ARM64_PATH" "$ARM64_SHA_PATH" "$ARMV7_PATH" "$ARMV7_SHA_PATH" \
+              "$LATEST_ARM64_PATH" "$LATEST_ARM64_SHA_PATH" \
+              "$LATEST_LEGACY_ARM64_PATH" "$LATEST_LEGACY_ARM64_SHA_PATH" \
+              "$LATEST_ARMV7_PATH" "$LATEST_ARMV7_SHA_PATH" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" $PRERELEASE_FLAG
+          else
+            gh release create "$TAG" \
+              "$ARM64_PATH" "$ARM64_SHA_PATH" "$ARMV7_PATH" "$ARMV7_SHA_PATH" \
+              "$LATEST_ARM64_PATH" "$LATEST_ARM64_SHA_PATH" \
+              "$LATEST_LEGACY_ARM64_PATH" "$LATEST_LEGACY_ARM64_SHA_PATH" \
+              "$LATEST_ARMV7_PATH" "$LATEST_ARMV7_SHA_PATH" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              $PRERELEASE_FLAG
+          fi
+
+      - name: Write workflow summary
+        if: always()
+        env:
+          ARM64_NAME: ${{ steps.package.outputs.arm64_name }}
+          ARM64_BYTES: ${{ steps.package.outputs.arm64_bytes }}
+          ARM64_SHA256: ${{ steps.package.outputs.arm64_sha256 }}
+          ARMV7_NAME: ${{ steps.package.outputs.armv7_name }}
+          ARMV7_BYTES: ${{ steps.package.outputs.armv7_bytes }}
+          ARMV7_SHA256: ${{ steps.package.outputs.armv7_sha256 }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
+          SHOULD_PUBLISH: ${{ steps.package.outputs.should_publish }}
+        run: |
+          {
+            echo "## Infinity Code Release APK Build"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **arm64 APK** | \`${ARM64_NAME:-build failed}\` (\`${ARM64_BYTES:-n/a}\` bytes, SHA-256 \`${ARM64_SHA256:-n/a}\`) |"
+            echo "| **armeabi-v7a APK** | \`${ARMV7_NAME:-build failed}\` (\`${ARMV7_BYTES:-n/a}\` bytes, SHA-256 \`${ARMV7_SHA256:-n/a}\`; unsupported for Linux setup) |"
+            echo "| **Signing Mode** | \`${SIGNING_MODE:-n/a}\` |"
+            echo "| **GitHub Release** | \`${SHOULD_PUBLISH:-false}\` (tag: \`${RELEASE_TAG:-n/a}\`) |"
+          } >> "$GITHUB_STEP_SUMMARY"

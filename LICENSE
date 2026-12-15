@@ -1,0 +1,19 @@
+# Infinity Code — License & Third-Party Compatibility Notice
+
+Copyright (c) 2026 Infinity codes free (https://t.me/Infinitycodesfree)
+
+## License Selection & Compatibility Audit
+
+Before finalizing a single SPDX identifier in this file (`GPL-3.0-or-later`, `Apache-2.0`, or `MIT`), review the audit against the bundled native binaries and JVM libraries below:
+
+1. **Rosemoe Sora Editor (`io.github.rosemoe:editor:0.24.7`, `language-textmate:0.24.7`) — `LGPL-2.1`**:
+   - Linked directly into the Android APK's DEX bytecode.
+   - **Conflict with `proprietary` (Closed-Source)**: Under LGPL-2.1 Section 6, distributing an Android APK that statically/DEX-links an LGPL-2.1 library requires providing source code or relinkable build artifacts so users can modify Sora Editor and rebuild/re-sign the APK. A closed-source proprietary license without relinking artifacts conflicts with LGPL-2.1.
+   - **Compatible Options**: `GPL-3.0-or-later`, `Apache-2.0`, and `MIT` (when the repository source and Gradle build scripts remain available so users can rebuild with a modified Sora Editor).
+
+2. **PRoot (`libproot.so` v5.1.107.104) — `GPL-2.0-or-later` & talloc (`libtalloc.so` v2.5.0) — `LGPL-3.0-or-later`**:
+   - Executed strictly as a separate OS child process via `ProcessBuilder` / `execve()` from `applicationInfo.nativeLibraryDir` (not linked into the Android app JVM/Kotlin process).
+   - Distributing these binaries inside the APK requires providing or linking to their upstream source code and build recipes (documented in `THIRD_PARTY_NOTICES.md`).
+
+3. **Default Project License (`GPL-3.0-or-later` / Open-Source)**:
+   - Unless replaced by the project owner with `Apache-2.0` or `MIT`, Infinity Code's own source code is provided under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** (see https://www.gnu.org/licenses/gpl-3.0.html for the canonical license text), which is 100% compatible with `LGPL-2.1` (Sora Editor), `EPL-2.0` (Eclipse TM4E), `LGPL-3.0-or-later` (`libtalloc`), `Apache-2.0` (`libandroid-shmem`, AndroidX, OkHttp, Kotlin), and standalone `GPL-2.0-or-later` (`PRoot`).

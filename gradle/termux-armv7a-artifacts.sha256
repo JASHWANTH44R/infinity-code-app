@@ -1,0 +1,15 @@
+# armeabi-v7a native libraries sourced from official Termux ARM .deb packages.
+# Source: https://packages.termux.dev/apt/termux-main/
+# The .deb packages are not checked into the repository; these comment entries record their
+# downloaded package hashes. Verify the extracted binaries with `sha256sum -c` from the repo root.
+# ARMv7 PRoot's DT_NEEDED was rewritten with patchelf to use the JNI-packaged libtalloc.so filename.
+#
+# Source package SHA-256:
+# 5832fd11dca9be2a288dd8fbc2b2799b289c812c7a8764f1f8234c425aa64ce5  libandroid-shmem_0.7_arm.deb
+# 98ace4f1fcbb04b75e859a12b689a9ae4ac91ff8fd34ab221e5359c95ba47f52  libtalloc_2.5.0_arm.deb
+# 6f09d7c90c516b1d83a4260fa7cb6735d3b80bb672b2a7a94cecb2f72382d72e  proot_5.1.107.105_arm.deb
+ef35602fa6c8bca9081af1594fabeacbd98b6e8921dd6be54484291933b8040f  app/src/main/jniLibs/armeabi-v7a/libandroid-shmem.so
+ec1f7a8553fbabe1af500ac77d7f2f4a827e8b6c823d89d3decd799499b08367  app/src/main/jniLibs/armeabi-v7a/libproot.so
+7c3d9f74b8c8a87c46766d8bbeebeabf24cc4de507690ab04ba7f0190a598500  app/src/main/jniLibs/armeabi-v7a/libproot-loader.so
+7c3d9f74b8c8a87c46766d8bbeebeabf24cc4de507690ab04ba7f0190a598500  app/src/main/jniLibs/armeabi-v7a/libproot-loader32.so
+a376ac7cbd18e6777657328c701b4979610473811761edc0fdb0ec388d8504af  app/src/main/jniLibs/armeabi-v7a/libtalloc.so

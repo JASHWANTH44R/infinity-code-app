@@ -1,0 +1,12 @@
+# SHA-256 checksums for the pinned Termux AARs (JitPack v0.118.3).
+#
+# How these were obtained:
+#   1. `./gradlew :app:dependencies --configuration debugRuntimeClasspath` resolved the artifacts;
+#   2. the two .aar files were located in the Gradle cache
+#      (~/.gradle/caches/modules-2/files-2.1/com.github.termux.termux-app/...);
+#   3. `sha256sum <aar>` was run on each resolved file.
+#
+# `verifyTermuxArtifacts` in app/build.gradle.kts re-hashes the resolved files on every build and
+# fails the build if either differs, so a changed or replaced artifact cannot slip in silently.
+cbb915c4d7c51883f85397b46b74bf4b82fd32a8bbf0baeba1e0bc6d990d3e8a  terminal-emulator-v0.118.3.aar
+adb476c5002fa4a1c99f324d9e3b48846e0cb132434e9000d065f8a8f3aea441  terminal-view-v0.118.3.aar
