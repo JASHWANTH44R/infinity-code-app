@@ -41,4 +41,8 @@ class TermuxBridgeSessionAdapter(
     override fun onPasteTextFromClipboard() {
         bridge.output.onPasteTextFromClipboard()
     }
+
+    override fun onCopyTextToClipboard(text: String) {
+        bridge.output.onCopyTextToClipboard(text)
+    }
 }

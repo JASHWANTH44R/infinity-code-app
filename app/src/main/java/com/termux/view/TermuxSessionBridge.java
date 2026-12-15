@@ -16,4 +16,6 @@ public interface TermuxSessionBridge {
     void updateSize(int columns, int rows);
 
     void onPasteTextFromClipboard();
+
+    void onCopyTextToClipboard(String text);
 }
