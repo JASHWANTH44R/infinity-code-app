@@ -368,6 +368,13 @@ class PtyTerminalSession(
         }
     }
 
+    /** Log without ever letting a logging failure (e.g. stub android.jar in plain JUnit) kill the pump. */
+    private fun logPumpFailure(message: String, error: Throwable?) {
+        runCatching {
+            if (error != null) Log.e(TAG, message, error) else Log.i(TAG, message)
+        }
+    }
+
     private fun pumpStream(stream: InputStream, isStderr: Boolean) {
         val buf = ByteArray(4096)
         try {
