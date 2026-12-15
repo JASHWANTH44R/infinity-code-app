@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.infinitycode.data.db.InstalledPluginEntity
@@ -99,7 +100,7 @@ fun PluginManagerScreen(
                         onClick = { showRawManifestDialog = true },
                         modifier = Modifier.testTag("plugin_paste_manifest_button"),
                     ) {
-                        Text("Local JSON")
+                        Text("Local JSON", maxLines = 1, softWrap = false)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -115,15 +116,15 @@ fun PluginManagerScreen(
                 .padding(horizontal = 16.dp)
                 .widthIn(max = 720.dp)
                 .testTag("plugin_manager_screen"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Trust Boundary Disclosure
+            // Trust Boundary Disclosure (shown once, directly below the header)
             item {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("plugin_trust_boundary"),
                 ) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
                         Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
@@ -144,7 +145,7 @@ fun PluginManagerScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth().testTag("plugin_source_card"),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Load Real Plugin Catalog or Manifest URL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
                             text = "No fake marketplace entries are bundled. Enter a real HTTPS plugin catalog JSON URL, direct manifest URL, or use Local JSON above.",
@@ -157,13 +158,17 @@ fun PluginManagerScreen(
                             label = { Text("Catalog or Manifest URL") },
                             placeholder = { Text("https://example.org/opencode-plugins.json") },
                             singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth().testTag("plugin_url_input"),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Button(
                                 onClick = { viewModel.fetchCatalogFromUrl(sourceUrlInput) },
                                 enabled = !ui.isFetching && sourceUrlInput.isNotBlank(),
-                                modifier = Modifier.testTag("plugin_fetch_button"),
+                                modifier = Modifier.fillMaxWidth().height(44.dp).testTag("plugin_fetch_button"),
                             ) {
                                 if (ui.isFetching) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -224,7 +229,7 @@ fun PluginManagerScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier.fillMaxWidth().testTag("plugin_manifest_${manifest.id}"),
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("${manifest.name} v${manifest.version}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = "Publisher: ${manifest.publisher} · Compat: ${manifest.compatibility}",
@@ -282,35 +287,6 @@ fun PluginManagerScreen(
                 )
             }
 
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("plugin_trust_boundary"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Security,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = PluginManagerEngine.TRUST_BOUNDARY_DISCLOSURE,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
             if (ui.installedPlugins.isEmpty()) {
                 item {
                     Card(
@@ -319,16 +295,27 @@ fun PluginManagerScreen(
                         modifier = Modifier.fillMaxWidth().testTag("plugin_empty_installed"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(20.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Rounded.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("No plugins installed yet", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Icon(
+                                Icons.Rounded.Extension,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Text(
+                                text = "No plugins installed yet",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                            )
                             Text(
                                 text = "Fetch a real catalog/manifest URL or import a validated local JSON manifest above.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -344,7 +331,7 @@ fun PluginManagerScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier.fillMaxWidth().testTag("installed_plugin_${plugin.id}"),
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("${plugin.name} v${plugin.version}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -389,7 +376,7 @@ fun PluginManagerScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(16.dp)) }
         }
     }
 

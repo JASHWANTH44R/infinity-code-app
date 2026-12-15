@@ -4,16 +4,18 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -347,7 +349,8 @@ fun FileManagerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -447,7 +450,14 @@ fun FileManagerScreen(
                         OutlinedTextField(
                             value = uiState.searchQuery,
                             onValueChange = onSearchChange,
-                            placeholder = { Text(if (uiState.searchContents) "Search names & contents" else "Search file names") },
+                            placeholder = {
+                                Text(
+                                    text = if (uiState.searchContents) "Search names & contents" else "Search file names",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (uiState.searchQuery.isNotEmpty()) {
@@ -458,6 +468,7 @@ fun FileManagerScreen(
                             },
                             singleLine = true,
                             shape = MaterialTheme.shapes.medium,
+                            textStyle = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("file_manager_search_input"),
@@ -465,7 +476,7 @@ fun FileManagerScreen(
                         FilterChip(
                             selected = uiState.searchContents,
                             onClick = onToggleSearchContents,
-                            label = { Text("Contents") },
+                            label = { Text("Contents", style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.testTag("file_manager_search_contents_chip"),
                         )
                     }
@@ -533,7 +544,7 @@ private fun LinuxProjectFilesPane(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -706,6 +717,7 @@ private fun LinuxProjectFilesPane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AndroidSafFilesPane(
     uiState: FileManagerUiState,
@@ -717,12 +729,12 @@ private fun AndroidSafFilesPane(
     onRename: (AndroidDocItem) -> Unit,
     onDelete: (AndroidDocItem) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    // Wrapping row: on narrow screens the folder chips move to a second line
+    // instead of being clipped off the right edge.
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedButton(
             onClick = onApproveFolder,
@@ -730,13 +742,21 @@ private fun AndroidSafFilesPane(
         ) {
             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Approve Android folder")
+            Text("Approve Android folder", maxLines = 1, softWrap = false)
         }
         uiState.approvedFolders.forEach { folder ->
             FilterChip(
                 selected = uiState.activeAndroidRoot?.uri == folder.uri,
                 onClick = { onSelectRoot(folder) },
-                label = { Text(folder.label) },
+                label = {
+                    Text(
+                        text = folder.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
         }
     }

@@ -745,7 +745,7 @@ fun MainWorkspaceShell(
                             modifier = Modifier
                                 .windowInsetsPadding(WindowInsets.navigationBars)
                                 .fillMaxWidth()
-                                .height(60.dp)
+                                .height(56.dp)
                                 .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),

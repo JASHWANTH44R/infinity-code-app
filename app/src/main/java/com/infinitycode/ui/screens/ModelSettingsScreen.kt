@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -155,7 +156,7 @@ fun ModelSettingsScreen(
                     Column {
                         Text(
                             text = "Model Settings",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
@@ -203,19 +204,19 @@ fun ModelSettingsScreen(
                     .widthIn(max = 720.dp)
                     .align(Alignment.TopCenter)
                     .testTag("model_settings_screen"),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // 1. Current Default & Active Project Override Summary
                 item(key = "active_model_routing_card") {
                     Card(
-                        shape = MaterialTheme.shapes.large,
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier.fillMaxWidth().testTag("model_defaults_card"),
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Active Model Routing",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
@@ -268,7 +269,7 @@ fun ModelSettingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(10.dp),
+                                        modifier = Modifier.padding(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
@@ -276,7 +277,10 @@ fun ModelSettingsScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        TextButton(onClick = onOpenProviders) { Text("Add Key") }
+                                        TextButton(
+                                            onClick = onOpenProviders,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) { Text("Add Key", style = MaterialTheme.typography.labelSmall) }
                                     }
                                 }
                             }
@@ -287,14 +291,14 @@ fun ModelSettingsScreen(
                 // 2. Typed Model ID with Live Validation before saving
                 item(key = "typed_model_validation_card") {
                     Card(
-                        shape = MaterialTheme.shapes.large,
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier.fillMaxWidth().testTag("typed_model_validation_card"),
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Validate & Save Custom Model ID",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
@@ -309,8 +313,10 @@ fun ModelSettingsScreen(
                                         typedProviderId = it
                                         onClearValidation()
                                     },
-                                    label = { Text("Provider ID") },
+                                    label = { Text("Provider ID", style = MaterialTheme.typography.labelSmall) },
                                     singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    textStyle = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(0.42f).testTag("typed_provider_id_input"),
                                 )
                                 OutlinedTextField(
@@ -319,9 +325,11 @@ fun ModelSettingsScreen(
                                         typedModelId = it
                                         onClearValidation()
                                     },
-                                    label = { Text("Model ID") },
-                                    placeholder = { Text("e.g. gpt-4.1") },
+                                    label = { Text("Model ID", style = MaterialTheme.typography.labelSmall) },
+                                    placeholder = { Text("e.g. gpt-4.1", style = MaterialTheme.typography.bodySmall) },
                                     singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    textStyle = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(0.58f).testTag("typed_model_id_input"),
                                 )
                             }
@@ -330,12 +338,12 @@ fun ModelSettingsScreen(
                                     FilterChip(
                                         selected = !applyTypedToProject,
                                         onClick = { applyTypedToProject = false },
-                                        label = { Text("Global Default") },
+                                        label = { Text("Global Default", style = MaterialTheme.typography.labelSmall) },
                                     )
                                     FilterChip(
                                         selected = applyTypedToProject,
                                         onClick = { applyTypedToProject = true },
-                                        label = { Text("Project: ${uiState.activeProjectName ?: "Active"}") },
+                                        label = { Text("Project: ${uiState.activeProjectName ?: "Active"}", style = MaterialTheme.typography.labelSmall) },
                                     )
                                 }
                             }
@@ -358,10 +366,10 @@ fun ModelSettingsScreen(
                                     modifier = Modifier.fillMaxWidth().testTag("model_validation_result"),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(10.dp),
+                                        modifier = Modifier.padding(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                                        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(text = detail, style = MaterialTheme.typography.bodySmall)
                                     }
@@ -376,13 +384,16 @@ fun ModelSettingsScreen(
                                     )
                                 },
                                 enabled = !uiState.isValidating && typedProviderId.isNotBlank() && typedModelId.isNotBlank(),
-                                modifier = Modifier.testTag("validate_save_model_button"),
+                                modifier = Modifier.height(42.dp).testTag("validate_save_model_button"),
                             ) {
                                 if (uiState.isValidating) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(8.dp))
                                 }
-                                Text(if (applyTypedToProject) "Validate & Set for Project" else "Validate & Set Default")
+                                Text(
+                                    text = if (applyTypedToProject) "Validate & Set for Project" else "Validate & Set Default",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                         }
                     }
@@ -394,8 +405,10 @@ fun ModelSettingsScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search models or providers…") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            placeholder = { Text("Search models or providers…", style = MaterialTheme.typography.bodySmall) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            shape = MaterialTheme.shapes.medium,
+                            textStyle = MaterialTheme.typography.bodySmall,
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = { searchQuery = "" }) {
@@ -413,14 +426,14 @@ fun ModelSettingsScreen(
                             FilterChip(
                                 selected = activeFilter == ModelCatalogFilter.ALL || activeFilter == ModelCatalogFilter.READY_TO_USE,
                                 onClick = { activeFilter = ModelCatalogFilter.ALL },
-                                label = { Text("All (${visibleModels.size})") },
+                                label = { Text("All (${visibleModels.size})", style = MaterialTheme.typography.labelSmall) },
                                 modifier = Modifier.testTag("model_filter_all_chip"),
                             )
                             if (freeCount > 0) {
                                 FilterChip(
                                     selected = activeFilter == ModelCatalogFilter.FREE,
                                     onClick = { activeFilter = ModelCatalogFilter.FREE },
-                                    label = { Text("Free ($freeCount)") },
+                                    label = { Text("Free ($freeCount)", style = MaterialTheme.typography.labelSmall) },
                                     modifier = Modifier.testTag("model_filter_free_chip"),
                                 )
                             }
@@ -434,17 +447,20 @@ fun ModelSettingsScreen(
                                     .testTag("model_settings_api_key_hint"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
                                         text = "Only OpenCode free models are shown. Enter a provider API key in Providers to view and use models from other providers.",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    TextButton(onClick = onOpenProviders) { Text("Add Key") }
+                                    TextButton(
+                                        onClick = onOpenProviders,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) { Text("Add Key", style = MaterialTheme.typography.labelSmall) }
                                 }
                             }
                         }
@@ -455,20 +471,20 @@ fun ModelSettingsScreen(
                 if (groupedModels.isEmpty()) {
                     item(key = "model_catalog_empty_state_item") {
                         Card(
-                            shape = MaterialTheme.shapes.large,
+                            shape = MaterialTheme.shapes.medium,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                             modifier = Modifier.fillMaxWidth().testTag("model_catalog_empty_state"),
                         ) {
                             Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Icon(
                                     Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(24.dp),
                                 )
                                 Text(
                                     text = if (visibleModels.isEmpty()) {
@@ -480,10 +496,10 @@ fun ModelSettingsScreen(
                                     } else {
                                         "No models match your current filter."
                                     },
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilledTonalButton(
                                         onClick = onRefreshModels,
                                         modifier = Modifier.testTag("model_catalog_retry_button"),
@@ -513,13 +529,13 @@ fun ModelSettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
                                         text = "$provName ($provId)",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -540,7 +556,7 @@ fun ModelSettingsScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     val usableNow = com.infinitycode.data.ModelCatalogRepository.isUsableNow(model, savedProviders)
                                     CatalogModelRow(
                                         model = model,
@@ -572,7 +588,7 @@ fun ModelSettingsScreen(
                     }
                 }
 
-                item(key = "model_settings_bottom_spacer") { Spacer(Modifier.height(20.dp)) }
+                item(key = "model_settings_bottom_spacer") { Spacer(Modifier.height(16.dp)) }
             }
         }
     }
@@ -599,9 +615,9 @@ private fun CatalogModelRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 2.dp)
             .testTag("catalog_model_${model.providerId}_${model.modelId}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -611,7 +627,7 @@ private fun CatalogModelRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = model.modelName,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
@@ -715,6 +731,7 @@ private fun CatalogModelRow(
             if (!usableNow) {
                 TextButton(
                     onClick = onSetupProvider,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.testTag("setup_provider_btn_${model.providerId}_${model.modelId}"),
                 ) {
                     Text("Set up provider")
@@ -724,12 +741,16 @@ private fun CatalogModelRow(
                     TextButton(
                         onClick = onSetDefault,
                         enabled = !isRetired,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
                         Text(if (isRetired) "Retired" else "Set Default")
                     }
                 }
                 if (hasActiveProject && !isProjectOverride && !isRetired) {
-                    TextButton(onClick = onSetForProject) {
+                    TextButton(
+                        onClick = onSetForProject,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
                         Text("Use for Project")
                     }
                 }
