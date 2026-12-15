@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,6 +154,13 @@ fun TerminalPane(
 
     LaunchedEffect(activeTab?.id) {
         hasSelection = false
+    }
+
+    // The vendored Termux view redraws only on invalidate: follow the bridge revision
+    // (bumped on every emulator update) like the IDE pane does.
+    val activeBridgeRevision = emulatorFor(activeTab?.id)?.revision?.collectAsStateWithLifecycle(0L)?.value ?: 0L
+    LaunchedEffect(activeBridgeRevision) {
+        terminalView.value?.invalidate()
     }
 
     // When the keyboard opens the pane shrinks; keep the live prompt/output in view instead of
