@@ -800,6 +800,9 @@ fun InfinityCodeApp(
 
         composable(Routes.FILE_MANAGER) {
             val fileManagerState by fileManagerViewModel.uiState.collectAsStateWithLifecycle()
+            // Refresh on entry so the listing always reflects the currently bound project
+            // (binding alone only runs when the active project changes).
+            LaunchedEffect(Unit) { fileManagerViewModel.refreshActiveTab() }
             FileManagerScreen(
                 uiState = fileManagerState,
                 onBack = { navController.popBackStack() },
