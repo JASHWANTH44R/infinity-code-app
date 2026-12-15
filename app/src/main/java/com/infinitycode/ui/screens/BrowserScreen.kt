@@ -809,17 +809,17 @@ private fun BrowserWebViewHost(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    builtInZoomControls = true
-                    displayZoomControls = false
-                    loadsImagesAutomatically = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    mediaPlaybackRequiresUserGesture = false
+                    this.javaScriptEnabled = true
+                    this.domStorageEnabled = true
+                    this.allowFileAccess = false
+                    this.allowContentAccess = false
+                    this.builtInZoomControls = true
+                    this.displayZoomControls = false
+                    this.loadsImagesAutomatically = true
+                    this.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    this.mediaPlaybackRequiresUserGesture = false
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        safeBrowsingEnabled = true
+                        this.safeBrowsingEnabled = true
                     }
                 }
                 webViewClient = object : WebViewClient() {
@@ -932,7 +932,7 @@ private fun BrowserWebViewHost(
                         url: String?,
                         message: String?,
                         defaultValue: String?,
-                        result: JsResult?,
+                        result: android.webkit.JsPromptResult?,
                     ): Boolean {
                         val r = result ?: return false
                         return onJsDialog(latestTabId, "prompt", message.orEmpty(), defaultValue.orEmpty(), r)

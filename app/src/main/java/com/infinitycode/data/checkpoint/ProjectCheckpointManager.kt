@@ -59,7 +59,7 @@ class ProjectCheckpointManager(
     internal fun listMetas(chatLocalId: String): List<CheckpointMeta> =
         metaDir(chatLocalId).listFiles()
             ?.filter { it.name.endsWith(".json") }
-            ?.mapNotNull { f -> runCatching { parseMeta(f.readText()) }.getOrNull() }
+            ?.mapNotNull { f -> runCatching { parseCheckpointMeta(f.readText()) }.getOrNull() }
             ?.sortedByDescending { it.createdAtMs }
             .orEmpty()
 

@@ -3,6 +3,7 @@ package com.infinitycode.viewmodel
 import android.app.Application
 import android.content.Context
 import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -453,7 +454,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(pendingJsDialog = null) }
         if (result != null) {
             if (accepted) {
-                if (promptText != null) result.confirm(promptText) else result.confirm()
+                if (promptText != null && result is JsPromptResult) {
+                    result.confirm(promptText)
+                } else {
+                    result.confirm()
+                }
             } else {
                 result.cancel()
             }

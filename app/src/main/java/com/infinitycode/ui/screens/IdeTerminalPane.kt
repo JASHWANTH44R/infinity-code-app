@@ -85,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.infinitycode.R
@@ -416,7 +417,7 @@ fun IdeTerminalPane(
                             leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
                             onClick = {
                                 overflowOpen = false
-                                val text = terminalView.value?.copyAll().orEmpty()
+                                val text = activeBridge?.transcriptText().orEmpty()
                                 if (text.isNotEmpty()) {
                                     clipboard.setText(AnnotatedString(text))
                                     Toast.makeText(context, R.string.terminal_copied, Toast.LENGTH_SHORT).show()
@@ -520,7 +521,7 @@ fun IdeTerminalPane(
             Box(modifier = Modifier.weight(1f)) {
                 AndroidView(
                     factory = { ctx ->
-                        TerminalView(ctx).also { view ->
+                        TerminalView(ctx, null).also { view ->
                             terminalView.value = view
                             view.setTerminalViewClient(
                                 TermuxBridgeViewClient(

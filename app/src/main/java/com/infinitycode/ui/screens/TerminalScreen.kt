@@ -526,7 +526,7 @@ fun TerminalPane(
                             .testTag("terminal_output")
                             .semantics { contentDescription = terminalHint },
                         factory = { ctx ->
-                            TerminalView(ctx).also { view ->
+                            TerminalView(ctx, null).also { view ->
                                 terminalView.value = view
                                 view.setTerminalViewClient(
                                     TermuxBridgeViewClient(

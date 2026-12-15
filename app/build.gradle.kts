@@ -183,6 +183,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation(platform(libs.sora.editor.bom))
   implementation(libs.sora.editor)
+  implementation(libs.sora.language.java)
   implementation(libs.termux.terminal.emulator)
   // terminal-view is vendored from AntiGem (app/src/main/java/com/termux/view) — see THIRD_PARTY_NOTICES.
   coreLibraryDesugaring(libs.desugar.jdk.libs)
