@@ -33,6 +33,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.infinitycode.announcements.AnnouncementPushManager
 import com.infinitycode.data.ModelCatalogRepository
+import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.model.SettingsHubStatus
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
@@ -963,6 +964,7 @@ fun InfinityCodeApp(
                 onAcknowledge = { settingsViewModel.setAnalysisAcknowledged(true) },
                 onOpenMcpServers = { navController.navigate(Routes.MCP_SERVERS) },
                 onBack = { navController.popBackStack() },
+                archSupported = DevicePreflightChecker.currentArch().isOpenCodeSupported,
             )
         }
 

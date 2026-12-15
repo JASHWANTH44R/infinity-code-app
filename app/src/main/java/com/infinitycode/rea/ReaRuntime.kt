@@ -111,7 +111,7 @@ class ReaViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             if (!DevicePreflightChecker.currentArch().isOpenCodeSupported) {
-                emit("REA requires an ARM64 device: its pinned Node.js and Craft Anything binaries are arm64-only.")
+                emit("REA requires OpenCode, which has no 32-bit ARM build. Use an ARM64 device for REA and AI chats; Linux terminal, editor and files still work here.")
                 return@launch
             }
             val prefs = prefsRepo.getSnapshot()

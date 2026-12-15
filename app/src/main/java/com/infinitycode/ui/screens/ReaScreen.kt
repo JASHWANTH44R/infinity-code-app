@@ -73,6 +73,7 @@ fun ReaScreen(
     onAcknowledge: () -> Unit,
     onOpenMcpServers: () -> Unit,
     onBack: () -> Unit,
+    archSupported: Boolean = true,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -88,11 +89,11 @@ fun ReaScreen(
     var pendingRemoval by rememberSaveable { mutableStateOf("") } // "rea" | "craft" | "all"
     var warningCsv by rememberSaveable { mutableStateOf("") }
 
-    val rows = remember(state.installed, checked, distro) {
-        ReaScreenLogic.componentRows(state.installed, checked, distro)
+    val rows = remember(state.installed, checked, distro, archSupported) {
+        ReaScreenLogic.componentRows(state.installed, checked, distro, archSupported)
     }
-    val gate = remember(acknowledged, state.running, checked, state.installed, distro, state.freeBytes) {
-        ReaScreenLogic.gate(acknowledged, state.running, checked, state.installed, distro, state.freeBytes)
+    val gate = remember(acknowledged, state.running, checked, state.installed, distro, state.freeBytes, archSupported) {
+        ReaScreenLogic.gate(acknowledged, state.running, checked, state.installed, distro, state.freeBytes, archSupported)
     }
     val status = remember(state.installed, distro, state.running, state.freeBytes) {
         ReaScreenLogic.statusData(
@@ -129,7 +130,13 @@ fun ReaScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!acknowledged) {
+            if (!archSupported) {
+                InfoCard(
+                    title = stringResource(R.string.rea_unsupported_title),
+                    body = stringResource(R.string.rea_unsupported_body),
+                    tag = "rea_unsupported_card",
+                )
+            } else if (!acknowledged) {
                 NoticeCard(onAcknowledge = onAcknowledge)
             }
 
@@ -155,28 +162,30 @@ fun ReaScreen(
                 onInstall = { id -> checkedCsv = id; pendingInstall = "selected" },
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { pendingInstall = "required" },
-                    enabled = acknowledged && !state.running,
-                    modifier = Modifier.testTag("rea_install_required"),
-                ) { Text(stringResource(R.string.rea_install_required)) }
-                OutlinedButton(
-                    onClick = { pendingInstall = "selected" },
-                    enabled = gate.allowed && checked.isNotEmpty(),
-                    modifier = Modifier.testTag("rea_install_selected"),
-                ) { Text(stringResource(R.string.rea_install_selected_count, checked.size)) }
-            }
-            if (acknowledged && !state.running && gate.reason == com.infinitycode.rea.ReaGateReason.NO_SPACE) {
-                Text(
-                    text = stringResource(
-                        R.string.rea_needed_free,
-                        ReaScreenLogic.sizeLabel(gate.requiredBytes),
-                        ReaScreenLogic.sizeLabel(gate.freeBytes),
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+            if (archSupported) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { pendingInstall = "required" },
+                        enabled = acknowledged && !state.running,
+                        modifier = Modifier.testTag("rea_install_required"),
+                    ) { Text(stringResource(R.string.rea_install_required)) }
+                    OutlinedButton(
+                        onClick = { pendingInstall = "selected" },
+                        enabled = gate.allowed && checked.isNotEmpty(),
+                        modifier = Modifier.testTag("rea_install_selected"),
+                    ) { Text(stringResource(R.string.rea_install_selected_count, checked.size)) }
+                }
+                if (acknowledged && !state.running && gate.reason == com.infinitycode.rea.ReaGateReason.NO_SPACE) {
+                    Text(
+                        text = stringResource(
+                            R.string.rea_needed_free,
+                            ReaScreenLogic.sizeLabel(gate.requiredBytes),
+                            ReaScreenLogic.sizeLabel(gate.freeBytes),
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
 
             if (state.running || state.log.isNotEmpty()) {
@@ -192,64 +201,70 @@ fun ReaScreen(
                 )
             }
 
-            DoctorCard(
-                doctor = state.doctor,
-                onRun = viewModel::runDoctor,
-                onCopy = {
-                    val report = state.doctor
-                    clipboard.setText(
-                        AnnotatedString(
-                            if (report == null) "" else "ok=${report.ok} missing=${report.missing.joinToString(",")} failed=${report.failed}",
+            if (archSupported) {
+                DoctorCard(
+                    doctor = state.doctor,
+                    onRun = viewModel::runDoctor,
+                    onCopy = {
+                        val report = state.doctor
+                        clipboard.setText(
+                            AnnotatedString(
+                                if (report == null) "" else "ok=${report.ok} missing=${report.missing.joinToString(",")} failed=${report.failed}",
+                            ),
+                        )
+                    },
+                )
+
+                FamiliesCard(
+                    selection = state.selection,
+                    warningCsv = warningCsv,
+                    onClickSave = { proposed ->
+                        val current = state.selection
+                        val warnings = ReaScreenLogic.warningFamilies(current, proposed)
+                        if (warnings.isNotEmpty()) {
+                            warningCsv = "${warnings.joinToString(",")}|${proposed.families.joinToString(",")}|${proposed.outputSchemaProfile}|${proposed.maxResponseBytes}"
+                        } else {
+                            viewModel.updateSelection(proposed)
+                        }
+                    },
+                )
+
+                CraftCard(
+                    toolsets = state.craftToolsets,
+                    onSave = viewModel::updateCraftToolsets,
+                )
+
+                SkillsCard(
+                    installedEngines = state.installed,
+                    installedSkills = state.installedSkills,
+                    busy = state.skillsBusy,
+                    onInstall = viewModel::installSkills,
+                )
+
+                AgentCard(
+                    agent = state.agent ?: com.infinitycode.engine.ReverseEngineerAgentState(
+                        status = com.infinitycode.model.BundledOpenCodeAgents.BundledAgentStatus.MISSING,
+                        availability = com.infinitycode.rea.ReverseEngineerAgent.availability(
+                            reaInstalled = "rea" in state.installed,
+                            craftInstalled = "craft" in state.installed,
                         ),
-                    )
-                },
-            )
-
-            FamiliesCard(
-                selection = state.selection,
-                warningCsv = warningCsv,
-                onClickSave = { proposed ->
-                    val current = state.selection
-                    val warnings = ReaScreenLogic.warningFamilies(current, proposed)
-                    if (warnings.isNotEmpty()) {
-                        warningCsv = "${warnings.joinToString(",")}|${proposed.families.joinToString(",")}|${proposed.outputSchemaProfile}|${proposed.maxResponseBytes}"
-                    } else {
-                        viewModel.updateSelection(proposed)
-                    }
-                },
-            )
-
-            CraftCard(
-                toolsets = state.craftToolsets,
-                onSave = viewModel::updateCraftToolsets,
-            )
-
-            SkillsCard(
-                installedEngines = state.installed,
-                installedSkills = state.installedSkills,
-                busy = state.skillsBusy,
-                onInstall = viewModel::installSkills,
-            )
-
-            AgentCard(
-                agent = state.agent ?: com.infinitycode.engine.ReverseEngineerAgentState(
-                    status = com.infinitycode.model.BundledOpenCodeAgents.BundledAgentStatus.MISSING,
-                    availability = com.infinitycode.rea.ReverseEngineerAgent.availability(
-                        reaInstalled = "rea" in state.installed,
-                        craftInstalled = "craft" in state.installed,
+                        slug = com.infinitycode.rea.ReverseEngineerAgent.SLUG,
                     ),
-                    slug = com.infinitycode.rea.ReverseEngineerAgent.SLUG,
-                ),
-                busy = state.agentBusy,
-                onCreate = { viewModel.createReverseEngineerAgent() },
-                onReset = { viewModel.createReverseEngineerAgent(reset = true) },
-            )
+                    busy = state.agentBusy,
+                    onCreate = { viewModel.createReverseEngineerAgent() },
+                    onReset = { viewModel.createReverseEngineerAgent(reset = true) },
+                )
+            }
 
-            RemoveCard(
-                onRemove = { pendingRemoval = it },
-            )
+            if (state.installed.isNotEmpty()) {
+                RemoveCard(
+                    onRemove = { pendingRemoval = it },
+                )
+            }
 
-            TextButton(onClick = onOpenMcpServers) { Text(stringResource(R.string.settings_mcp_servers)) }
+            if (archSupported) {
+                TextButton(onClick = onOpenMcpServers) { Text(stringResource(R.string.settings_mcp_servers)) }
+            }
         }
     }
 

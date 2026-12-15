@@ -88,6 +88,8 @@
     <string name="rea_status_title">Status</string>
     <string name="rea_alpine_title">Not available on Alpine Linux</string>
     <string name="rea_alpine_body">The REA runtime and Craft Anything are not available on this Linux base (musl). Analysis tools still work.</string>
+    <string name="rea_unsupported_title">Not available on 32-bit ARM</string>
+    <string name="rea_unsupported_body">REA runs inside OpenCode, and OpenCode publishes no 32-bit ARM (armv7) build. The Linux terminal, editor, files and package management still work on this device; use an ARM64 phone for REA and AI chats.</string>
     <string name="rea_components_title">Components</string>
     <string name="rea_component_installed">Installed</string>
     <string name="rea_component_available">Not installed</string>

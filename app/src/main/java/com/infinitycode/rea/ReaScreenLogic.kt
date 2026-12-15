@@ -18,7 +18,7 @@ data class ReaComponentRow(
 )
 
 enum class ReaGateReason {
-    NONE, NOT_ACKNOWLEDGED, RUNNING, UNSUPPORTED_BASE, NOTHING_SELECTED, NO_SPACE,
+    NONE, UNSUPPORTED_ARCH, NOT_ACKNOWLEDGED, RUNNING, UNSUPPORTED_BASE, NOTHING_SELECTED, NO_SPACE,
 }
 
 data class ReaInstallGate(
@@ -47,10 +47,11 @@ object ReaScreenLogic {
         installed: Set<String>,
         selected: Set<String>,
         distro: ReaDistro,
+        archSupported: Boolean = true,
     ): List<ReaComponentRow> = ReaCatalog.components.map { component ->
         val state = when {
             component.id in installed -> ReaRowState.INSTALLED
-            distro !in component.supportedDistros -> ReaRowState.UNAVAILABLE
+            !archSupported || distro !in component.supportedDistros -> ReaRowState.UNAVAILABLE
             else -> ReaRowState.AVAILABLE
         }
         val missingDeps = component.dependsOn
@@ -77,10 +78,12 @@ object ReaScreenLogic {
         installed: Set<String>,
         distro: ReaDistro,
         freeBytes: Long,
+        archSupported: Boolean = true,
     ): ReaInstallGate {
         val plan = ReaInstallPlanner.plan(selected, installed, distro)
         val required = (plan.totalDownloadBytes * ReaInstallPlanner.DISK_HEADROOM_RATIO).toLong()
         val reason = when {
+            !archSupported -> ReaGateReason.UNSUPPORTED_ARCH
             !acknowledged -> ReaGateReason.NOT_ACKNOWLEDGED
             running -> ReaGateReason.RUNNING
             plan.unsupportedForDistro.isNotEmpty() -> ReaGateReason.UNSUPPORTED_BASE

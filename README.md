@@ -47,7 +47,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 
 ### Runtime & Feature Scope Notes
 - **Alpine Linux is Experimental**: Official OpenCode binaries target glibc (`Ubuntu 24.04 LTS` / `Debian 13`); Alpine (`musl`) may fail to launch `opencode` with `exit 127` / relocation errors. Use **Ubuntu 24.04 LTS** or **Debian 13** for daily work.
-- **32-bit ARM (armeabi-v7a)**: PRoot, Ubuntu armhf, Debian armhf, Alpine armv7, the terminal, editor, file manager and package management work. The OpenCode AI agent is ARM64-only upstream, so chat/model features require an ARM64 device.
+- **32-bit ARM (armeabi-v7a)**: PRoot, Ubuntu armhf, Debian armhf, Alpine armv7, the terminal, editor, file manager and package management work. The OpenCode AI agent and the REA reverse-engineering toolset run inside OpenCode, which is ARM64-only upstream, so chat/model/REA features require an ARM64 device; the REA screen explains this instead of offering unavailable installs.
 - **Editor Highlighting**: Rosemoe Sora Editor provides syntax highlighting, line numbers, search/replace, themes, and AI diffs; it is **syntax highlighting only** (no bundled LSP server).
 - **Loopback Only**: OpenCode binds exclusively to `127.0.0.1:4096` with Keystore-encrypted HTTP Basic Auth and is never exposed to LAN/Wi-Fi interfaces.
 

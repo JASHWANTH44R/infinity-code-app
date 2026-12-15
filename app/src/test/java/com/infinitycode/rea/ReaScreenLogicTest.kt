@@ -44,6 +44,39 @@ class ReaScreenLogicTest {
     }
 
     @Test
+    fun unsupportedArchMarksComponentsUnavailableAndBlocksInstall() {
+        val rows = ReaScreenLogic.componentRows(
+            installed = emptySet(),
+            selected = setOf("rea"),
+            distro = ReaDistro.UBUNTU,
+            archSupported = false,
+        )
+        assertTrue(rows.all { it.state == ReaRowState.UNAVAILABLE })
+        assertTrue(rows.none { it.installEnabled })
+
+        val gate = ReaScreenLogic.gate(
+            acknowledged = true,
+            running = false,
+            selected = setOf("rea"),
+            installed = emptySet(),
+            distro = ReaDistro.UBUNTU,
+            freeBytes = free,
+            archSupported = false,
+        )
+        assertEquals(ReaGateReason.UNSUPPORTED_ARCH, gate.reason)
+        assertFalse(gate.allowed)
+
+        // A component installed before an arch change must still be removable.
+        val installedRows = ReaScreenLogic.componentRows(
+            installed = setOf("rea"),
+            selected = emptySet(),
+            distro = ReaDistro.UBUNTU,
+            archSupported = false,
+        )
+        assertEquals(ReaRowState.INSTALLED, installedRows.first { it.id == "rea" }.state)
+    }
+
+    @Test
     fun componentRowsReportStateRequiredAndDependencyHints() {
         val rows = ReaScreenLogic.componentRows(
             installed = setOf("base", "base-tools"),
