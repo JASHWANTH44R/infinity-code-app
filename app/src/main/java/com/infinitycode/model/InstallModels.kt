@@ -168,9 +168,6 @@ data class PersistedInstallState(
     val defaultCatalogModelId: String = "",
     val editorFontSizeSp: Int = 14,
     val terminalFontSizeSp: Int = 12,
-    /** Stage 2: the AntiGem-derived terminal/editor are the default; switch off for the classic UI. */
-    val useIdeTerminal: Boolean = true,
-    val useIdeEditor: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val announcementBannersEnabled: Boolean = true,

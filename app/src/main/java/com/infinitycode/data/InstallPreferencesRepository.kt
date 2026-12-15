@@ -58,8 +58,6 @@ class InstallPreferencesRepository(
         val DEFAULT_CATALOG_MODEL_ID = stringPreferencesKey("default_catalog_model_id")
         val EDITOR_FONT_SIZE_SP = intPreferencesKey("editor_font_size_sp")
         val TERMINAL_FONT_SIZE_SP = intPreferencesKey("terminal_font_size_sp")
-        val USE_IDE_TERMINAL = booleanPreferencesKey("use_ide_terminal")
-        val USE_IDE_EDITOR = booleanPreferencesKey("use_ide_editor")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ANNOUNCEMENT_BANNERS_ENABLED = booleanPreferencesKey("announcement_banners_enabled")
@@ -120,8 +118,6 @@ class InstallPreferencesRepository(
             defaultCatalogModelId = prefs[Keys.DEFAULT_CATALOG_MODEL_ID].orEmpty(),
             editorFontSizeSp = (prefs[Keys.EDITOR_FONT_SIZE_SP] ?: 14).coerceIn(10, 24),
             terminalFontSizeSp = (prefs[Keys.TERMINAL_FONT_SIZE_SP] ?: 12).coerceIn(9, 20),
-            useIdeTerminal = prefs[Keys.USE_IDE_TERMINAL] ?: true,
-            useIdeEditor = prefs[Keys.USE_IDE_EDITOR] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             announcementBannersEnabled = prefs[Keys.ANNOUNCEMENT_BANNERS_ENABLED] ?: true,
@@ -371,14 +367,6 @@ class InstallPreferencesRepository(
 
     suspend fun setTerminalFontSizeSp(sizeSp: Int) {
         context.installDataStore.edit { it[Keys.TERMINAL_FONT_SIZE_SP] = sizeSp.coerceIn(9, 20) }
-    }
-
-    suspend fun setUseIdeTerminal(enabled: Boolean) {
-        context.installDataStore.edit { it[Keys.USE_IDE_TERMINAL] = enabled }
-    }
-
-    suspend fun setUseIdeEditor(enabled: Boolean) {
-        context.installDataStore.edit { it[Keys.USE_IDE_EDITOR] = enabled }
     }
 
     suspend fun setResponseTimeoutSec(seconds: Int) {

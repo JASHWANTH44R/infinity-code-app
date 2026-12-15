@@ -43,8 +43,8 @@ import com.infinitycode.ui.screens.ChatHistoryScreen
 import com.infinitycode.ui.screens.ChooseLinuxScreen
 import com.infinitycode.ui.screens.DataLossProtectionScreen
 import com.infinitycode.ui.screens.DiagnosticsScreen
-import com.infinitycode.ui.screens.EditorScreen
 import com.infinitycode.ui.screens.FileManagerScreen
+import com.infinitycode.ui.screens.IdeEditorScreen
 import com.infinitycode.ui.screens.GitScreen
 import com.infinitycode.ui.screens.InstallCompleteScreen
 import com.infinitycode.ui.screens.InstallingLinuxScreen
@@ -558,25 +558,19 @@ fun InfinityCodeApp(
                 onTerminalNewTab = { terminalViewModel.createTab() },
                 onTerminalSelectTab = terminalViewModel::selectTab,
                 onTerminalCloseTab = terminalViewModel::closeTab,
-                onTerminalSendInput = terminalViewModel::sendInputText,
                 onTerminalSendRawBytes = terminalViewModel::sendSpecialSequence,
-                onTerminalSendCtrlC = terminalViewModel::sendCtrlC,
                 onTerminalToggleCtrl = terminalViewModel::toggleCtrlSticky,
                 onTerminalToggleAlt = terminalViewModel::toggleAltSticky,
                 onTerminalResize = terminalViewModel::resizeActiveTab,
                 onTerminalClear = terminalViewModel::clearActiveTab,
                 onTerminalKill = terminalViewModel::killActiveProcess,
                 onTerminalRestart = terminalViewModel::restartActiveTab,
-                onTerminalCopyText = terminalViewModel::getActiveCopyText,
-                useIdeTerminal = persistedState.useIdeTerminal,
                 terminalEmulatorFor = terminalViewModel::emulatorFor,
                 onTerminalRename = terminalViewModel::renameTab,
                 onRefreshStorage = settingsViewModel::refreshStorage,
                 onSetThemeMode = settingsViewModel::setThemeMode,
                 onSetEditorFontSize = settingsViewModel::setEditorFontSizeSp,
                 onSetTerminalFontSize = settingsViewModel::setTerminalFontSizeSp,
-                onSetUseIdeTerminal = settingsViewModel::setUseIdeTerminal,
-                onSetUseIdeEditor = settingsViewModel::setUseIdeEditor,
                 onSetHapticsEnabled = settingsViewModel::setHapticsEnabled,
                 onSetNotificationsEnabled = settingsViewModel::setNotificationsEnabled,
                 onClearCache = settingsViewModel::clearCaches,
@@ -859,7 +853,7 @@ fun InfinityCodeApp(
                     editorViewModel.importAndroidFolderUri(uri)
                 }
             }
-            EditorScreen(
+            IdeEditorScreen(
                 state = editorState,
                 onBack = { navController.popBackStack() },
                 onOpenFiles = { navController.navigate(Routes.FILE_MANAGER) },
@@ -939,7 +933,6 @@ fun InfinityCodeApp(
                     }
                     navController.navigate(Routes.FILE_MANAGER)
                 },
-                ideMode = persistedState.useIdeEditor,
                 onCreateProject = { name, template ->
                     projectsViewModel.createProject(name, template) { created ->
                         projectsViewModel.openProject(created)

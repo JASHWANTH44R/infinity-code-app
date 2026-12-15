@@ -159,14 +159,6 @@ class SettingsViewModel(
         viewModelScope.launch { prefsRepo.setTerminalFontSizeSp(sizeSp) }
     }
 
-    fun setUseIdeTerminal(enabled: Boolean) {
-        viewModelScope.launch { prefsRepo.setUseIdeTerminal(enabled) }
-    }
-
-    fun setUseIdeEditor(enabled: Boolean) {
-        viewModelScope.launch { prefsRepo.setUseIdeEditor(enabled) }
-    }
-
     fun setModelPickerProviderId(providerId: String) {
         viewModelScope.launch { prefsRepo.setModelPickerProviderId(providerId) }
     }

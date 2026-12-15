@@ -120,8 +120,6 @@ fun SettingsAboutScreen(
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetEditorFontSize: (Int) -> Unit,
     onSetTerminalFontSize: (Int) -> Unit,
-    onSetUseIdeTerminal: (Boolean) -> Unit = {},
-    onSetUseIdeEditor: (Boolean) -> Unit = {},
     onSetHapticsEnabled: (Boolean) -> Unit,
     onSetResponseTimeoutSec: (Int) -> Unit = {},
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -797,25 +795,7 @@ fun SettingsAboutScreen(
                 }
             }
 
-            // 5. Developer previews
-            SettingsCard(title = stringResource(R.string.settings_developer), contentPadding = 12.dp, spacing = 2.dp) {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_use_ide_terminal),
-                    subtitle = stringResource(R.string.settings_use_ide_terminal_subtitle),
-                    checked = persistedState.useIdeTerminal,
-                    onCheckedChange = onSetUseIdeTerminal,
-                    tag = "settings_use_ide_terminal",
-                )
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_use_ide_editor),
-                    subtitle = stringResource(R.string.settings_use_ide_editor_subtitle),
-                    checked = persistedState.useIdeEditor,
-                    onCheckedChange = onSetUseIdeEditor,
-                    tag = "settings_use_ide_editor",
-                )
-            }
-
-            // 6. About
+            // 5. About
             SettingsCard(title = "About") {
                 SettingsNavRow(
                     icon = Icons.Rounded.Info,

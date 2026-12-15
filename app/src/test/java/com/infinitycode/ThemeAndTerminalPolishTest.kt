@@ -21,14 +21,13 @@ import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.DevicePreflight
 import com.infinitycode.model.InstallSessionUiState
 import com.infinitycode.model.PersistedInstallState
-import com.infinitycode.terminal.TerminalTabState
 import com.infinitycode.ui.components.AtmosphericPastelBackdrop
 import com.infinitycode.ui.components.InfinityTopHeader
 import com.infinitycode.ui.screens.ComposerAttachmentBottomSheet
 import com.infinitycode.ui.screens.DiagnosticsScreen
-import com.infinitycode.ui.screens.EditorScreen
+import com.infinitycode.ui.screens.IdeEditorScreen
 import com.infinitycode.ui.screens.SplashScreen
-import com.infinitycode.ui.screens.TerminalPane
+
 import com.infinitycode.ui.theme.InfinityCodeTheme
 import com.infinitycode.ui.theme.LocalInfinityDarkTheme
 import com.infinitycode.ui.theme.WorkspaceCreamBg
@@ -194,139 +193,10 @@ class ThemeAndTerminalPolishTest {
     }
 
     @Test
-    fun terminalPane_showsErrorBanner_retriesOnTap_andSendsSpecialKeysAndCommands() {
-        var restartClicks = 0
-        val rawBytesSent = mutableListOf<ByteArray>()
-        val inputsSent = mutableListOf<Pair<String, Boolean>>()
-        val resizeEvents = mutableListOf<Pair<Int, Int>>()
-
-        var tabState by mutableStateOf(
-            TerminalTabState(
-                id = "tab_1",
-                title = "bash · workspace",
-                shellName = "bash",
-                packageManager = "apt",
-                ptyMode = "Kernel PTY (python3)",
-                isRunning = false,
-                errorBanner = "PRoot exited unexpectedly (exit 127)",
-            )
-        )
-
-        composeRule.setContent {
-            InfinityCodeTheme(themeMode = AppThemeMode.DARK) {
-                TerminalPane(
-                    state = TerminalUiState(
-                        tabs = listOf(tabState),
-                        activeTabId = tabState.id,
-                    ),
-                    onEnsureTab = {},
-                    onNewTab = {},
-                    onSelectTab = {},
-                    onCloseTab = {},
-                    onSendInput = { text, appendNewline -> inputsSent += text to appendNewline },
-                    onSendRawBytes = { bytes -> rawBytesSent += bytes },
-                    onSendCtrlC = {},
-                    onToggleCtrl = {},
-                    onToggleAlt = {},
-                    onResize = { cols, rows -> resizeEvents += cols to rows },
-                    onClear = {},
-                    onKill = {},
-                    onRestart = { restartClicks++ },
-                    onCopyText = { "" },
-                )
-            }
-        }
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("terminal_error_banner").assertIsDisplayed()
-        composeRule.onNodeWithText("PRoot exited unexpectedly (exit 127)").assertIsDisplayed()
-        composeRule.onNodeWithText("Shell stopped · tap Restart above").assertIsDisplayed()
-        composeRule.onNodeWithTag("terminal_error_retry_button").performClick()
-        assertEquals(1, restartClicks)
-
-        tabState = tabState.copy(isRunning = true, errorBanner = null)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("terminal_error_banner").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("term_key_enter").performScrollTo().performClick()
-        composeRule.onNodeWithTag("term_key_backspace").performScrollTo().performClick()
-        composeRule.onNodeWithTag("term_key_ctrl_l").performScrollTo().performClick()
-        composeRule.onNodeWithTag("term_key_ctrl_d").performScrollTo().performClick()
-
-        assertEquals(4, rawBytesSent.size)
-        assertArrayEquals(byteArrayOf('\r'.code.toByte()), rawBytesSent[0])
-        assertArrayEquals(byteArrayOf(0x7F), rawBytesSent[1])
-        assertArrayEquals(byteArrayOf(0x0C), rawBytesSent[2])
-        assertArrayEquals(byteArrayOf(0x04), rawBytesSent[3])
-
-        composeRule.onNodeWithTag("terminal_input_field").performTextInput("ls -la")
-        composeRule.onNodeWithTag("terminal_send_button").performClick()
-        assertTrue(inputsSent.contains("ls -la" to true))
-        assertTrue(resizeEvents.isNotEmpty())
-        assertTrue(resizeEvents.last().first in 24..200)
-        assertTrue(resizeEvents.last().second in 6..90)
-    }
-
-    @Test
-    fun terminalPane_accountsForFontScaleInPtyResize() {
-        val resizeNormal = mutableListOf<Pair<Int, Int>>()
-        val resizeLarge = mutableListOf<Pair<Int, Int>>()
-        var useLargeFont by mutableStateOf(false)
-
-        val tab = TerminalTabState(
-            id = "tab_scale",
-            title = "bash",
-            shellName = "bash",
-            packageManager = "apt",
-            ptyMode = "Kernel PTY (python3)",
-            isRunning = true,
-        )
-
-        composeRule.setContent {
-            val scale = if (useLargeFont) 1.5f else 1.0f
-            CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = scale)) {
-                InfinityCodeTheme(themeMode = AppThemeMode.DARK) {
-                    TerminalPane(
-                        state = TerminalUiState(tabs = listOf(tab), activeTabId = tab.id),
-                        onEnsureTab = {},
-                        onNewTab = {},
-                        onSelectTab = {},
-                        onCloseTab = {},
-                        onSendInput = { _, _ -> },
-                        onSendRawBytes = {},
-                        onSendCtrlC = {},
-                        onToggleCtrl = {},
-                        onToggleAlt = {},
-                        onResize = { cols, rows ->
-                            if (useLargeFont) resizeLarge += cols to rows else resizeNormal += cols to rows
-                        },
-                        onClear = {},
-                        onKill = {},
-                        onRestart = {},
-                        onCopyText = { "" },
-                    )
-                }
-            }
-        }
-        composeRule.waitForIdle()
-
-        useLargeFont = true
-        composeRule.waitForIdle()
-
-        assertTrue(resizeNormal.isNotEmpty())
-        assertTrue(resizeLarge.isNotEmpty())
-        val (normalCols, normalRows) = resizeNormal.last()
-        val (largeCols, largeRows) = resizeLarge.last()
-        assertTrue("Large font scale should fit fewer or equal columns ($largeCols <= $normalCols)", largeCols <= normalCols)
-        assertTrue("Large font scale should fit fewer or equal rows ($largeRows <= $normalRows)", largeRows <= normalRows)
-        assertTrue(largeCols < normalCols || largeRows < normalRows)
-    }
-
-    @Test
     fun editor_hasNoBottomPanelTerminalProblemsOrOutput() {
         composeRule.setContent {
             InfinityCodeTheme(themeMode = AppThemeMode.DARK) {
-                EditorScreen(
+                IdeEditorScreen(
                     state = EditorUiState(),
                     onBack = {},
                     onOpenFiles = {},

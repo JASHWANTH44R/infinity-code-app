@@ -23,10 +23,8 @@ import com.infinitycode.model.PersistedInstallState
 import com.infinitycode.model.RuntimeHealthState
 import com.infinitycode.security.LogRedactor
 import com.infinitycode.terminal.GuestEnvironmentDetector
-import com.infinitycode.terminal.TerminalTabState
 import com.infinitycode.ui.screens.HomeChatScreen
 import com.infinitycode.ui.screens.MainWorkspaceShell
-import com.infinitycode.ui.screens.TerminalPane
 import com.infinitycode.ui.theme.InfinityCodeTheme
 import com.infinitycode.viewmodel.ChatAgentMode
 import com.infinitycode.viewmodel.ChatPermissionPolicy
@@ -272,16 +270,13 @@ class FixPack3QaTest {
                     onTerminalNewTab = {},
                     onTerminalSelectTab = {},
                     onTerminalCloseTab = {},
-                    onTerminalSendInput = { _, _ -> },
                     onTerminalSendRawBytes = {},
-                    onTerminalSendCtrlC = {},
                     onTerminalToggleCtrl = {},
                     onTerminalToggleAlt = {},
                     onTerminalResize = { _, _ -> },
                     onTerminalClear = {},
                     onTerminalKill = {},
                     onTerminalRestart = {},
-                    onTerminalCopyText = { "" },
                     onRefreshStorage = {},
                     onSetThemeMode = {},
                     onSetEditorFontSize = {},
@@ -449,54 +444,9 @@ class FixPack3QaTest {
     }
 
     @Test
-    fun qa_terminalCtrlCIsSeparatedAndTriggersCleanlyOnlyOnTap() {
-        var ctrlCCount = 0
-        val tab = TerminalTabState(
-            id = "tab_1",
-            title = "bash · workspace",
-            shellName = "bash",
-            packageManager = "apt",
-            ptyMode = "Kernel PTY (python3)",
-            isRunning = true,
-        )
-
-        composeRule.setContent {
-            InfinityCodeTheme {
-                TerminalPane(
-                    state = TerminalUiState(
-                        tabs = listOf(tab),
-                        activeTabId = tab.id,
-                    ),
-                    onEnsureTab = {},
-                    onNewTab = {},
-                    onSelectTab = {},
-                    onCloseTab = {},
-                    onSendInput = { _, _ -> },
-                    onSendRawBytes = {},
-                    onSendCtrlC = { ctrlCCount++ },
-                    onToggleCtrl = {},
-                    onToggleAlt = {},
-                    onResize = { _, _ -> },
-                    onClear = {},
-                    onKill = {},
-                    onRestart = {},
-                    onCopyText = { "" },
-                )
-            }
-        }
-        composeRule.waitForIdle()
-
-        assertEquals("Ctrl+C must never fire automatically on render", 0, ctrlCCount)
-        composeRule.onNodeWithTag("term_key_ctrl_c").assertIsDisplayed()
-        composeRule.onNodeWithTag("term_key_esc").assertIsDisplayed()
-        composeRule.onNodeWithTag("terminal_input_field").assertIsDisplayed()
-
-        // Explicit tap triggers Ctrl+C exactly once
-        composeRule.onNodeWithTag("term_key_ctrl_c").performClick()
-        composeRule.waitForIdle()
-        assertEquals(1, ctrlCCount)
-
-        // Verify Python PTY supervisor configures termios ISIG and VINTR = \x03
+    fun qa_pythonPtySupervisorConfiguresTermiosIsigAndVintr() {
+        // The terminal sends Ctrl+C as a raw \x03 byte so the guest PTY line discipline
+        // (ISIG/VINTR) turns it into SIGINT; the supervisor must configure that.
         assertTrue(GuestEnvironmentDetector.PYTHON_PTY_SUPERVISOR.contains("termios.ISIG"))
         assertTrue(GuestEnvironmentDetector.PYTHON_PTY_SUPERVISOR.contains("termios.VINTR"))
     }

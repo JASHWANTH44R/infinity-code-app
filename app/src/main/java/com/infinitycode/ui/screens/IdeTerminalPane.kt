@@ -108,9 +108,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Stage 1 terminal UI: our own PRoot PTY (via [TerminalUiState]) rendered by the Termux emulator and
- * renderer. Kept behind the developer switch until the editor is ready, so the old pane stays the
- * default path and can be compared side by side.
+ * Terminal UI: our own PRoot PTY (via [TerminalUiState]) rendered by the Termux emulator and
+ * renderer, with a sessions drawer, extra keys and full-screen app support.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

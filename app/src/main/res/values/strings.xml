@@ -502,11 +502,6 @@
     <string name="terminal_extra_keys_apply_label">Set label</string>
     <string name="terminal_extra_keys_export">Copy layout</string>
     <string name="terminal_extra_keys_import">Paste layout</string>
-    <string name="settings_developer">Developer</string>
-    <string name="settings_use_ide_terminal">New terminal</string>
-    <string name="settings_use_ide_terminal_subtitle">Termux-backed terminal with sessions drawer, extra keys and full-screen apps. Turn off to use the classic terminal.</string>
-    <string name="settings_use_ide_editor">New editor</string>
-    <string name="settings_use_ide_editor_subtitle">IDE-style editor with tabs, project sidebar, search and draft recovery. Turn off to use the classic editor.</string>
     <string name="ide_editor_new_project">New project</string>
     <string name="ide_editor_project_name">Project name</string>
     <string name="ide_editor_template">Template</string>
