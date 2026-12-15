@@ -647,7 +647,11 @@ private fun BrowserStartPage(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(16.dp).verticalScroll(rememberScrollState()).testTag("browser_start_page"),
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.background)
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState())
+            .testTag("browser_start_page"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Speed dial", style = MaterialTheme.typography.titleMedium)
