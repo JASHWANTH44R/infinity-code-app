@@ -413,7 +413,7 @@ class BuiltInBrowserTest {
 
         composeRule.onNodeWithTag("settings_search_input").performTextReplacement("haptics")
         // Appearance card (haptics toggle) stays; unrelated cards are filtered out.
-        composeRule.onNodeWithTag("settings_haptics_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_haptics_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Runtime & AI Management").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_search_no_results").assertDoesNotExist()
 

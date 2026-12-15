@@ -253,8 +253,10 @@ internal fun parseCheckpointDiff(
     for (line in lines) {
         val trimmed = line.trim()
         when {
-            trimmed.startsWith("Files ") && trimmed.contains(" and ") && trimmed.endsWith(" differ") -> {
-                val left = trimmed.removePrefix("Files ").substringBefore(" and ").trim()
+            (trimmed.startsWith("Files ") || trimmed.startsWith("Binary files ")) &&
+                trimmed.contains(" and ") && trimmed.endsWith(" differ") -> {
+                val left = trimmed.removePrefix("Files ").removePrefix("Binary files ")
+                    .substringBefore(" and ").trim()
                 val rel = left.removePrefix(snapshotPath.trimEnd('/')).removePrefix(projectPath.trimEnd('/'))
                     .trimStart('/')
                 if (rel.isNotBlank()) modified += rel

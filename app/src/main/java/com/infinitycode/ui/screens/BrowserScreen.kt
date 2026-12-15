@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -468,6 +469,9 @@ fun BrowserScreen(
                     )
                 }
                 enableLiveWebView -> {
+                    // Keyed by tab so AndroidView's factory re-runs per tab and reparents
+                    // that tab's pooled WebView instead of keeping the previous tab's view.
+                    key(tab.id) {
                     BrowserWebViewHost(
                         tab = tab,
                         webViewPool = webViewPool,
@@ -490,6 +494,7 @@ fun BrowserScreen(
                         onFindResult = onFindResult,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    }
                 }
                 else -> Box(modifier = Modifier.fillMaxSize().testTag("browser_webview_placeholder"))
             }
