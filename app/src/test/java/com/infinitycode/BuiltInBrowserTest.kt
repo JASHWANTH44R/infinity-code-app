@@ -402,6 +402,7 @@ class BuiltInBrowserTest {
                     onOpenPluginManager = {},
                     onOpenGitClient = {},
                     onOpenLinuxEnvironment = {},
+                    onOpenFileManager = {},
                     onOpenCodeEditor = {},
                     onOpenChatHistory = {},
                     onOpenDiagnostics = {},
