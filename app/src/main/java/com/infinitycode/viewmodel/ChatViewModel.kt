@@ -457,8 +457,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }.distinctUntilChanged().collect { snapshot ->
                 FloatingChatBridge.publishSnapshot(snapshot)
-                // A streaming chat counts as one live session in the service notification.
-                EnvironmentCoordinator.updateChatWorking(snapshot.isStreaming)
+                // Each running chat turn counts as one live session in the service notification.
+                val runningChats = _chatUiState.value.runningChatIds.size
+                EnvironmentCoordinator.updateChatSessionCount(
+                    if (runningChats == 0 && snapshot.isStreaming) 1 else runningChats,
+                )
             }
         }
         // "Exit" from the notification: stop any in-flight agent work.
@@ -623,7 +626,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        EnvironmentCoordinator.updateChatWorking(false)
+        EnvironmentCoordinator.updateChatSessionCount(0)
         super.onCleared()
         val callback = registeredNetworkCallback
         registeredNetworkCallback = null

@@ -370,12 +370,12 @@ class LinuxEnvironmentService : Service() {
     private fun currentNotificationState(): RuntimeNotificationState {
         val sessions = EnvironmentCoordinator.runtimeSessions.value
         val health = EnvironmentCoordinator.runtimeHealthFlow.value
-        return buildNotificationState(sessions.terminalSessions, sessions.chatWorking, health, wakeLockHeld.value)
+        return buildNotificationState(sessions.terminalSessions, sessions.chatSessions, health, wakeLockHeld.value)
     }
 
     private fun buildNotificationState(
         terminalSessions: Int,
-        chatWorking: Boolean,
+        chatSessions: Int,
         health: RuntimeHealthState,
         held: Boolean,
     ): RuntimeNotificationState {
@@ -393,7 +393,7 @@ class LinuxEnvironmentService : Service() {
         return RuntimeNotificationStateBuilder.build(
             RuntimeNotificationInput(
                 terminalSessions = terminalSessions,
-                chatWorking = chatWorking,
+                chatSessions = chatSessions,
                 wakeLockHeld = held,
                 status = status,
                 port = OpenCodeClient.DEFAULT_PORT,
