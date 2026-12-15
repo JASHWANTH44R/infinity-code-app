@@ -99,7 +99,7 @@ class LinuxEnvironmentLifecycleTest {
             parentFile?.mkdirs()
             writeText("print('precious user code')\n")
         }
-        val stalePart = File(cacheDir, "downloads/${LinuxDistro.UBUNTU_24_04.archiveFileName}.part").apply {
+        val stalePart = File(cacheDir, "downloads/${LinuxDistro.UBUNTU_24_04.archiveFileNameFor(com.infinitycode.model.DeviceArch.fromSupportedAbis(android.os.Build.SUPPORTED_ABIS.toList()))}.part").apply {
             parentFile?.mkdirs()
             writeText("partial")
         }

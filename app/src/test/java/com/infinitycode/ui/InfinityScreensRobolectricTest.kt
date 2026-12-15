@@ -76,6 +76,7 @@ class InfinityScreensRobolectricTest {
                     onNavigateToPermissions = {},
                     onNavigateToOpenCodeInstall = { wentToOpenCode = true },
                     onNavigateToDashboard = {},
+                    deviceArch = com.infinitycode.model.DeviceArch.ARM64,
                 )
             }
         }

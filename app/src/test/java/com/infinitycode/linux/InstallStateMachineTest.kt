@@ -100,7 +100,7 @@ class InstallStateMachineTest {
         val executed = mutableListOf<String>()
         sm2.runStage(resumed, LinuxStage.DOWNLOAD.name, onSkipped = {}) { updateBytes ->
             executed.add(LinuxStage.DOWNLOAD.name)
-            val archive = File(tempFilesDir, "downloads/${distro.archiveFileName}")
+            val archive = File(tempFilesDir, "downloads/${distro.archiveFileNameFor(com.infinitycode.model.DeviceArch.fromSupportedAbis(android.os.Build.SUPPORTED_ABIS.toList()))}")
             archive.parentFile?.mkdirs()
             archive.writeBytes(ByteArray(128) { 1 })
             updateBytes(archive.length())
@@ -115,7 +115,7 @@ class InstallStateMachineTest {
 
     @Test
     fun killMidExtraction_relaunchSkipsDownloadAndChecksumAndAtomicallyExtracts() = runTest {
-        val archive = File(tempFilesDir, "downloads/${distro.archiveFileName}")
+        val archive = File(tempFilesDir, "downloads/${distro.archiveFileNameFor(com.infinitycode.model.DeviceArch.fromSupportedAbis(android.os.Build.SUPPORTED_ABIS.toList()))}")
         archive.parentFile?.mkdirs()
         writeSampleRootfsTarGz(archive)
 
@@ -172,7 +172,7 @@ class InstallStateMachineTest {
 
     @Test
     fun killMidConfigurationAndReboot_relaunchRerunsOnlyConfigureAndDownstream() = runTest {
-        val archive = File(tempFilesDir, "downloads/${distro.archiveFileName}")
+        val archive = File(tempFilesDir, "downloads/${distro.archiveFileNameFor(com.infinitycode.model.DeviceArch.fromSupportedAbis(android.os.Build.SUPPORTED_ABIS.toList()))}")
         archive.parentFile?.mkdirs()
         writeSampleRootfsTarGz(archive)
         val rootfs = File(tempFilesDir, distro.rootfsDirName)

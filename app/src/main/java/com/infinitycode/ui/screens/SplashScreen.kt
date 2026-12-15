@@ -56,6 +56,9 @@ fun SplashScreen(
     onNavigateToPermissions: () -> Unit,
     onNavigateToOpenCodeInstall: () -> Unit,
     onNavigateToDashboard: () -> Unit,
+    deviceArch: com.infinitycode.model.DeviceArch = com.infinitycode.model.DeviceArch.fromSupportedAbis(
+        android.os.Build.SUPPORTED_ABIS.toList(),
+    ),
 ) {
     val isDark = LocalInfinityDarkTheme.current
     val primaryInk = if (isDark) MaterialTheme.colorScheme.onBackground else DeepNavyInk
@@ -66,9 +69,7 @@ fun SplashScreen(
         if (!persistedState.isLoaded) return@LaunchedEffect
         // Brief transition after DataStore state is actually read so the user sees startup feedback.
         delay(450L)
-        val openCodeSupported = com.infinitycode.model.DeviceArch.fromSupportedAbis(
-            android.os.Build.SUPPORTED_ABIS.toList(),
-        ).isOpenCodeSupported
+        val openCodeSupported = deviceArch.isOpenCodeSupported
         when {
             persistedState.setupComplete ||
                 (persistedState.linuxInstalled && !openCodeSupported) -> {
