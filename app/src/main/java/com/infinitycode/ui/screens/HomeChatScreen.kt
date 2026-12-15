@@ -326,7 +326,8 @@ fun HomeChatScreen(
             ?: providers.firstOrNull()
     }
 
-    val isConversationActive = chatState.messages.isNotEmpty() || chatState.isStreaming
+    val isTurnForThisChat = chatState.isStreaming && chatState.activeTurnChatId == chatState.activeChatId
+    val isConversationActive = chatState.messages.isNotEmpty() || isTurnForThisChat
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     // Use derivedStateOf so HomeChatScreen does NOT recompose on every frame of the IME animation;
@@ -623,7 +624,7 @@ fun HomeChatScreen(
                         )
                     }
 
-                    if (chatState.isStreaming) {
+                    if (isTurnForThisChat) {
                         item(key = "streaming_assistant_bubble") {
                             StreamingAssistantBubble(
                                 streamingText = chatState.streamingText,
@@ -750,7 +751,7 @@ fun HomeChatScreen(
                 activeModelLabel = resolvedActiveModelLabel,
                 activeModelIsFree = chatState.activeModelIsFree,
                 isRefreshingModels = modelCatalogState.isRefreshing,
-                isStreaming = chatState.isStreaming,
+                isStreaming = isTurnForThisChat,
                 hasSpeechRecognizer = hasSpeechRecognizer,
                 onTextChange = onComposerChange,
                 onOpenAttachMenu = { showAttachmentSheet = true },

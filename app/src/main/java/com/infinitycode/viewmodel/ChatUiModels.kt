@@ -108,10 +108,11 @@ data class PendingForm(
     val fields: List<OpenCodeFormField> = emptyList(),
 )
 
-/** A prompt typed while a turn was running; dispatched when the current turn finishes. */
+/** A prompt typed while a turn was running; dispatched when that chat's turn finishes. */
 data class QueuedPrompt(
     val text: String,
     val attachments: List<ComposerAttachment> = emptyList(),
+    val chatLocalId: String? = null,
 )
 
 /** One project checkpoint (snapshot taken before a message), shown in the checkpoints dialog. */
@@ -174,6 +175,10 @@ data class ChatScreenUiState(
     val hasOlderMessages: Boolean = false,
     val checkpoints: List<CheckpointUiState> = emptyList(),
     val checkpointPreview: CheckpointPreviewUiState? = null,
+    /** Chat whose turn is currently streaming (may differ from the displayed chat). */
+    val activeTurnChatId: String? = null,
+    /** Chats with a turn currently running (for background indicators). */
+    val runningChatIds: Set<String> = emptySet(),
 )
 
 data class ModelCatalogUiState(
@@ -203,6 +208,7 @@ data class HistoryScreenUiState(
     val items: List<ChatSearchHit> = emptyList(),
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
+    val runningChatIds: Set<String> = emptySet(),
 )
 
 data class ProviderUiState(

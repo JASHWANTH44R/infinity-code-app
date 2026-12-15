@@ -456,6 +456,29 @@ class OpenCodeClientMilestone2Test {
     }
 
     @Test
+    fun parseSessionMessagesJson_handlesWrappedAndLegacyShapes() {
+        val wrapped = client.parseSessionMessagesJson(
+            """{"data":[{"id":"m1","type":"assistant","content":[{"type":"reasoning","text":"thinking"},{"type":"text","text":"hello"},{"type":"tool","name":"bash"}]},{"id":"m2","type":"user","content":[{"type":"text","text":"hi"}]}]}""",
+        )
+        assertEquals(2, wrapped.size)
+        assertEquals("m1", wrapped[0].id)
+        assertEquals("assistant", wrapped[0].role)
+        assertEquals("hello", wrapped[0].text)
+        assertEquals("thinking", wrapped[0].reasoning)
+        assertEquals("user", wrapped[1].role)
+        assertEquals("hi", wrapped[1].text)
+
+        val legacy = client.parseSessionMessagesJson(
+            """[{"id":"m3","role":"assistant","parts":[{"type":"text","text":"legacy"}]}]""",
+        )
+        assertEquals(1, legacy.size)
+        assertEquals("legacy", legacy[0].text)
+
+        assertTrue(client.parseSessionMessagesJson("garbage").isEmpty())
+        assertTrue(client.parseSessionMessagesJson("""{"data":[]}""").isEmpty())
+    }
+
+    @Test
     fun sessionLifecycle_createGetMissingAndInterruptAgainstLoopbackServer() = runTest {
         val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
         val port = server.localPort

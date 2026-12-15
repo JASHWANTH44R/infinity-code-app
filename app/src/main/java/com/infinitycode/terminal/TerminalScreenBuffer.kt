@@ -438,6 +438,7 @@ class TerminalScreenBuffer(
     }
 
     private fun putText(text: String, width: Int) {
+        if (cursorRow !in grid.indices) return
         if (width <= 0) {
             appendCombining(text)
             return

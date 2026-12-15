@@ -211,7 +211,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             chatRepo.observeDistinctProjects().catch { emit(emptyList()) },
             _searchQuery,
             _historyError,
-        ) { hits, projects, liveQuery, err ->
+            _chatUiState.map { it.runningChatIds }.distinctUntilChanged(),
+        ) { hits, projects, liveQuery, err, runningIds ->
             HistoryScreenUiState(
                 filter = filter,
                 searchQuery = liveQuery,
@@ -220,6 +221,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 items = hits,
                 isLoading = false,
                 errorMessage = err,
+                runningChatIds = runningIds,
             )
         }
     }.stateIn(
@@ -1061,7 +1063,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * real OpenCode session on first message send.
      */
     fun startNewChat(eagerCreateRemoteSession: Boolean = false) {
-        stopStreaming()
+        // A turn running in the previous chat keeps going in the background.
         _activeChatId.value = null
         lastFailedPromptText = null
         lastFailedAttachments = emptyList()
@@ -1072,11 +1074,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 messages = emptyList(),
                 composerText = "",
                 attachments = emptyList(),
-                isStreaming = false,
-                streamingText = "",
-                streamingReasoning = "",
-                reasoningStartedAtMs = null,
-                streamingStatus = "",
+                // isStreaming/streaming* intentionally untouched: a turn running in the
+                // previous chat continues in the background and finishes into its history.
                 selectedCatalogProviderId = null,
                 selectedCatalogModelId = null,
                 selectedReasoningVariant = null,
@@ -1130,7 +1129,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * preserving every previously saved Room message (never faking restored context).
      */
     fun openChat(localId: String) {
-        stopStreaming()
+        // Switching chats must not kill a turn running in the previous chat: it keeps
+        // streaming into its own session in the background (AntiGem-style per-chat turns).
         _activeChatId.value = localId
         _chatUiState.update {
             it.copy(
@@ -1169,6 +1169,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     _chatUiState.update {
                         it.copy(isSessionMissingOnServer = false, missingSessionMessage = null)
                     }
+                    reconcileChatFromServer(session)
+                    if (!_chatUiState.value.isStreaming) drainQueuedPrompt()
                 }
                 is OpenCodeSessionLookup.Missing -> {
                     _chatUiState.update {
@@ -1261,7 +1263,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isBlank() && attachments.isEmpty()) return
         _chatUiState.update {
             it.copy(
-                queuedPrompts = it.queuedPrompts + QueuedPrompt(text, attachments),
+                queuedPrompts = it.queuedPrompts + QueuedPrompt(text, attachments, chatLocalId = _activeChatId.value),
                 errorMessage = null,
             )
         }
@@ -1279,6 +1281,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun drainQueuedPrompt() {
         val next = _chatUiState.value.queuedPrompts.firstOrNull() ?: return
+        // Queued prompts belong to their chat: never dispatch one into a different chat.
+        val targetChatId = next.chatLocalId
+        if (targetChatId != null && targetChatId != _activeChatId.value) return
         _chatUiState.update { it.copy(queuedPrompts = it.queuedPrompts.drop(1)) }
         dispatchPrompt(next.text, next.attachments, persistUserMessage = true, clearComposer = false)
     }
@@ -1477,6 +1482,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopStreaming() {
         val session = _chatUiState.value.activeSession
+        val turnChatId = _chatUiState.value.activeTurnChatId
+        val stopTools = _chatUiState.value.activeToolCards
         val partialText = _chatUiState.value.streamingText
         val partialReasoning = _chatUiState.value.streamingReasoning
         val reasoningStart = _chatUiState.value.reasoningStartedAtMs
@@ -1484,8 +1491,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         activeStreamJob = null
 
         if (_chatUiState.value.isStreaming) {
-            _chatUiState.update {
-                it.copy(
+            _chatUiState.update { state ->
+                state.copy(
                     isStreaming = false,
                     streamingText = "",
                     streamingReasoning = "",
@@ -1493,25 +1500,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     streamingStatus = "",
                     pendingPermission = null,
                     pendingForm = null,
-                    queuedPrompts = emptyList(),
+                    // Only the stopped turn's queue is cleared; other chats keep theirs.
+                    queuedPrompts = if (turnChatId != null) {
+                        state.queuedPrompts.filter { it.chatLocalId != turnChatId }
+                    } else {
+                        state.queuedPrompts
+                    },
                     activeToolCards = emptyList(),
+                    activeTurnChatId = null,
+                    runningChatIds = if (turnChatId != null) state.runningChatIds - turnChatId else state.runningChatIds,
                 )
             }
             viewModelScope.launch {
-                val remoteId = session?.openCodeSessionId
+                val targetChatId = turnChatId ?: session?.localId
+                val remoteId = targetChatId?.let { chatRepo.getSession(it)?.openCodeSessionId }
+                    ?: session?.openCodeSessionId
                 val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
                 if (!remoteId.isNullOrBlank() && health.isServerAlive) {
                     val password = prefsRepo.ensureServerPassword()
                     openCodeClient.interruptSession(remoteId, port = health.port, password = password)
                 }
-                if (session != null && partialText.isNotBlank()) {
+                // Persist tool-only turns too: a stopped turn with tool calls but no text
+                // must leave its tool cards in history instead of vanishing entirely.
+                if (targetChatId != null && (partialText.isNotBlank() || stopTools.isNotEmpty())) {
                     chatRepo.appendMessage(
-                        chatLocalId = session.localId,
+                        chatLocalId = targetChatId,
                         role = MessageRole.ASSISTANT,
-                        content = partialText,
+                        content = partialText.ifBlank { "Stopped." },
                         reasoningText = partialReasoning.takeIf { it.isNotBlank() },
                         reasoningDurationMs = reasoningStart?.let { (System.currentTimeMillis() - it).coerceAtLeast(1L) },
                         agentLabel = currentAgentHeaderLabel(),
+                        toolsJson = serializeToolCards(stopTools),
                     )
                 }
             }
@@ -1624,6 +1643,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 password = password,
             )
         }
+    }
+
+    private val reconciledChatIds = mutableSetOf<String>()
+
+    /**
+     * Reconciles local history with the server-stored messages of [session] (once per chat
+     * per process): replies that finished while the app was away or the stream dropped are
+     * appended locally, mirroring AntiGem's reload-on-attach. Assistant messages only.
+     */
+    private suspend fun reconcileChatFromServer(session: ChatSessionEntity) {
+        val remoteId = session.openCodeSessionId?.takeIf { it.isNotBlank() } ?: return
+        if (!reconciledChatIds.add(session.localId)) return
+        val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+        if (!health.isServerAlive) {
+            reconciledChatIds.remove(session.localId)
+            return
+        }
+        val password = prefsRepo.ensureServerPassword()
+        val serverMessages = openCodeClient.fetchSessionMessages(
+            sessionId = remoteId,
+            port = health.port,
+            password = password,
+        ).getOrNull() ?: return
+        val knownIds = chatRepo.getMessages(session.localId).mapNotNull { it.openCodeMessageId }.toSet()
+        serverMessages
+            .filter { it.role == "assistant" && it.id !in knownIds && it.text.isNotBlank() }
+            .forEach { msg ->
+                chatRepo.appendMessage(
+                    chatLocalId = session.localId,
+                    role = MessageRole.ASSISTANT,
+                    content = msg.text,
+                    openCodeMessageId = msg.id,
+                    reasoningText = msg.reasoning.takeIf { it.isNotBlank() },
+                    agentLabel = currentAgentHeaderLabel(),
+                )
+            }
     }
 
     // ------------------------------------------------------------------ checkpoints
@@ -1932,6 +1987,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val capturedLocalId = localSession.localId
         val capturedAgentLabel = currentAgentHeaderLabel()
         val selectedVariant = _chatUiState.value.selectedReasoningVariant
+        _chatUiState.update {
+            it.copy(activeTurnChatId = capturedLocalId, runningChatIds = it.runningChatIds + capturedLocalId)
+        }
         activeStreamJob = viewModelScope.launch {
             val segments = LinkedHashMap<String, StringBuilder>()
             val reasoningSegments = LinkedHashMap<String, StringBuilder>()
@@ -2319,7 +2377,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         terminalHandled = true
                         val finalReply = combinedText()
                         val finalReasoning = combinedReasoning().takeIf { it.isNotBlank() }
-                        if (finalReply.isNotBlank()) {
+                        if (finalReply.isNotBlank() || toolCards.isNotEmpty()) {
                             chatRepo.appendMessage(
                                 chatLocalId = capturedLocalId,
                                 role = MessageRole.ASSISTANT,
@@ -2356,7 +2414,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         terminalHandled = true
                         val partial = combinedText()
                         val finalReasoning = combinedReasoning().takeIf { it.isNotBlank() }
-                        if (partial.isNotBlank()) {
+                        if (partial.isNotBlank() || toolCards.isNotEmpty()) {
                             chatRepo.appendMessage(
                                 chatLocalId = capturedLocalId,
                                 role = MessageRole.ASSISTANT,
@@ -2391,7 +2449,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         if (completionHapticsOn) buzzTurnComplete()
                         val partial = combinedText()
                         val finalReasoning = combinedReasoning().takeIf { it.isNotBlank() }
-                        if (partial.isNotBlank()) {
+                        if (partial.isNotBlank() || toolCards.isNotEmpty()) {
                             chatRepo.appendMessage(
                                 chatLocalId = capturedLocalId,
                                 role = MessageRole.ASSISTANT,
@@ -2469,7 +2527,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 // the flag, so never append twice (collector failures still persist once).
                 // Forced (stall/retry) finalization runs in a cancelled collector, so shield
                 // the Room write with NonCancellable.
-                if (partial.isNotBlank() &&
+                if ((partial.isNotBlank() || toolCards.isNotEmpty()) &&
                     (collectorFailed || forcedFailureMessage != null || _chatUiState.value.isStreaming)
                 ) {
                     val persistPartial = suspend {
@@ -2508,6 +2566,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            _chatUiState.update { state ->
+                state.copy(
+                    activeTurnChatId = if (state.activeTurnChatId == capturedLocalId) null else state.activeTurnChatId,
+                    runningChatIds = state.runningChatIds - capturedLocalId,
+                )
+            }
             if (!collectorFailed) drainQueuedPrompt()
         }
     }
@@ -2525,10 +2589,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun serializeToolCards(cards: Map<String, ToolCardUiState>): String? {
+    private fun serializeToolCards(cards: Collection<ToolCardUiState>): String? {
         if (cards.isEmpty()) return null
         val arr = JSONArray()
-        cards.values.forEach { card ->
+        cards.forEach { card ->
             arr.put(
                 JSONObject().apply {
                     put("id", card.id)

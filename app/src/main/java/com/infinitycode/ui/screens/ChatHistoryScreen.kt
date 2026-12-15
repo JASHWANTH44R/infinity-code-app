@@ -524,6 +524,7 @@ fun ChatHistoryScreen(
                                     ChatHistoryRow(
                                         chat = chat,
                                         searchQuery = historyState.searchQuery,
+                                        isRunning = chat.localId in historyState.runningChatIds,
                                         onClick = { onOpenChat(chat.localId) },
                                         onForkClick = { chatToFork = chat },
                                         onRenameClick = { chatToRename = chat },
@@ -545,6 +546,7 @@ fun ChatHistoryScreen(
 private fun ChatHistoryRow(
     chat: ChatSearchHit,
     searchQuery: String,
+    isRunning: Boolean = false,
     onClick: () -> Unit,
     onForkClick: () -> Unit,
     onRenameClick: () -> Unit,
@@ -667,6 +669,21 @@ private fun ChatHistoryRow(
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        if (isRunning) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(com.infinitycode.ui.theme.SuccessGreen, androidx.compose.foundation.shape.CircleShape)
+                                    .testTag("history_running_dot_${chat.localId}"),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Running",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = com.infinitycode.ui.theme.SuccessGreen,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text(
                             text = formatChatTime(chat.updatedAtMs),
                             style = MaterialTheme.typography.labelSmall,

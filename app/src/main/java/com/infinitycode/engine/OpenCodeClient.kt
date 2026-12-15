@@ -59,6 +59,14 @@ data class OpenCodeFormField(
     val custom: Boolean = false,
 )
 
+/** One message as stored server-side for a session (`GET /api/session/{id}/message`). */
+data class ServerSessionMessage(
+    val id: String,
+    val role: String,
+    val text: String = "",
+    val reasoning: String = "",
+)
+
 /** One still-unanswered permission request on a session (`GET /api/session/{id}/permission`). */
 data class OpenCodePendingPermission(
     val requestId: String,
@@ -2518,6 +2526,73 @@ class OpenCodeClient(
                 }
                 parsePendingPermissionsJson(body, sessionId)
             }
+        }
+    }
+
+    /**
+     * Fetches the server-stored messages of a session (latest first), used to reconcile
+     * replies that finished while the app/process was away or the stream was dropped.
+     */
+    suspend fun fetchSessionMessages(
+        sessionId: String,
+        port: Int = DEFAULT_PORT,
+        username: String = DEFAULT_USERNAME,
+        password: String = "",
+        limit: Int = 200,
+    ): Result<List<ServerSessionMessage>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl(port)}/api/session/$sessionId/message?order=desc&limit=$limit")
+                .withOpenCodeAuth(username, password)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IOException("List session messages failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
+                }
+                parseSessionMessagesJson(body).reversed()
+            }
+        }
+    }
+
+    internal fun parseSessionMessagesJson(body: String): List<ServerSessionMessage> {
+        val arr = try {
+            val trimmed = body.trim()
+            when {
+                trimmed.startsWith("[") -> JSONArray(trimmed)
+                trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("data")
+                else -> null
+            }
+        } catch (_: Throwable) {
+            null
+        } ?: return emptyList()
+
+        fun partsText(parts: JSONArray?, type: String): String {
+            if (parts == null) return ""
+            val out = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optString("type", "") != type) continue
+                val text = part.optString("text", "")
+                if (text.isNotBlank()) {
+                    if (out.isNotEmpty()) out.append("\n\n")
+                    out.append(text)
+                }
+            }
+            return out.toString()
+        }
+
+        return (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = item.optString("id", "")
+            if (id.isBlank()) return@mapNotNull null
+            val role = item.optString("role", "").ifBlank { item.optString("type", "") }
+            val content = item.optJSONArray("content")
+            val legacyParts = item.optJSONArray("parts")
+            val text = partsText(content, "text").ifBlank { partsText(legacyParts, "text") }
+            val reasoning = partsText(content, "reasoning").ifBlank { partsText(legacyParts, "reasoning") }
+            ServerSessionMessage(id = id, role = role, text = text, reasoning = reasoning)
         }
     }
 

@@ -1,5 +1,6 @@
 package com.infinitycode.terminal
 
+import android.util.Log
 import androidx.compose.ui.text.AnnotatedString
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.model.LinuxDistro
@@ -373,17 +374,23 @@ class PtyTerminalSession(
             while (scope.isActive) {
                 val n = stream.read(buf)
                 if (n <= 0) break
+                // Raw tap first: the Termux emulator must receive the bytes even if the legacy
+                // screen-buffer parser ever chokes on an unusual sequence. Each consumer is
+                // isolated so one failure can never kill the pump (the old silent catch here
+                // left terminals frozen at their banner while the shell stayed alive).
+                runCatching { rawSink?.invoke(buf, n) }
+                    .onFailure { Log.e(TAG, "rawSink failed; continuing pump", it) }
                 val decoder = if (isStderr) stderrDecoder else stdoutDecoder
-                val text = decoder.decode(buf, n)
-                // Feed the shell output verbatim. Wrapping each read in an SGR colour corrupted
-                // multi-byte ANSI sequences and full-screen applications; the renderer keeps
-                // stderr readable through the same palette as a real terminal.
-                screenBuffer.feed(text)
-                rawSink?.invoke(buf, n)
+                val text = runCatching { decoder.decode(buf, n) }
+                    .getOrElse { String(buf, 0, n, Charsets.UTF_8) }
+                runCatching { screenBuffer.feed(text) }
+                    .onFailure { Log.e(TAG, "screenBuffer.feed failed; continuing pump", it) }
                 publishSnapshot(isRunning = process?.isAlive == true, exitCode = null, error = null)
             }
-        } catch (_: Throwable) {
-            // Stream closed on process termination.
+            Log.i(TAG, "terminal pump ended (stderr=$isStderr, processAlive=${process?.isAlive == true})")
+        } catch (t: Throwable) {
+            // Stream closed on process termination (or a genuine read failure: log it).
+            Log.i(TAG, "terminal pump stopped (stderr=$isStderr): ${t.message}")
         }
     }
 
@@ -491,6 +498,8 @@ class PtyTerminalSession(
     }
 
     companion object {
+        private const val TAG = "InfinityTerminal"
+
         fun defaultProotProcessFactory(prootRunner: ProotRunner): TerminalProcessFactory =
             TerminalProcessFactory { distro, guestEnv, workingDir, cols, rows, extraEnv ->
                 val guestCommand = when {
