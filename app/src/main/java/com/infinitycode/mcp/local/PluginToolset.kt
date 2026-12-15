@@ -1,8 +1,6 @@
 package com.infinitycode.mcp.local
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import com.infinitycode.data.db.InfinityDatabase
 import com.infinitycode.engine.ManifestValidationResult
 import com.infinitycode.engine.PluginManagerEngine
@@ -26,13 +24,13 @@ class PluginToolset(context: Context) : LocalMcpToolset {
         "Inspect installed plugins and validate plugin manifests before the user installs them. " +
             "Installation itself stays in the Plugin Manager screen where permissions are approved."
 
-    override fun tools(): List<AutomationToolSchema> = listOf(
-        AutomationToolSchema(
+    override fun tools(): List<McpToolSchema> = listOf(
+        McpToolSchema(
             name = TOOL_LIST,
             description = "List the plugins currently installed in Infinity Code.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_VALIDATE,
             description = "Validate a plugin manifest from raw JSON or a URL. Returns the parsed manifest or the reason it is invalid.",
             inputSchema = McpSchemas.objectSchema(
@@ -42,14 +40,14 @@ class PluginToolset(context: Context) : LocalMcpToolset {
                 ),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_TRUST,
             description = "Return Infinity Code's plugin trust-boundary disclosure.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
     )
 
-    override suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult =
+    override suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult =
         when (toolName) {
             TOOL_LIST -> listInstalled()
             TOOL_VALIDATE -> validate(arguments)
@@ -57,7 +55,7 @@ class PluginToolset(context: Context) : LocalMcpToolset {
             else -> mcpFail("Unknown plugin tool '$toolName'.")
         }
 
-    private suspend fun listInstalled(): AutomationToolCallResult {
+    private suspend fun listInstalled(): McpToolCallResult {
         val plugins = db.pluginDao().getAll()
         val array = JSONArray()
         plugins.forEach { plugin ->
@@ -74,7 +72,7 @@ class PluginToolset(context: Context) : LocalMcpToolset {
         return mcpJson(JSONObject().put("count", plugins.size).put("plugins", array))
     }
 
-    private suspend fun validate(arguments: JSONObject): AutomationToolCallResult {
+    private suspend fun validate(arguments: JSONObject): McpToolCallResult {
         val rawJson = arguments.optString("manifest_json", "").trim()
         if (rawJson.isNotEmpty()) {
             return when (val result = PluginManagerEngine.validateManifestJson(rawJson)) {

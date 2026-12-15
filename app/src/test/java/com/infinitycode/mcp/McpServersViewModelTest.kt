@@ -127,8 +127,8 @@ class McpServersViewModelTest {
 
     @Test
     fun dbOwnedServerIsLockedInState() = runTest {
-        val store = FakeStore(servers = mutableListOf(server("infinity_automation_mcp")))
-        val vm = viewModel(store, dbNames = { setOf("infinity_automation_mcp") })
+        val store = FakeStore(servers = mutableListOf(server("managed_mcp")))
+        val vm = viewModel(store, dbNames = { setOf("managed_mcp") })
         advanceUntilIdle()
 
         val row = vm.state.value.rows.single()
@@ -380,11 +380,11 @@ class McpServersViewModelTest {
         val store = FakeStore()
         val vm = viewModel(store, localEndpoint = { 5099 to "key-1" })
         advanceUntilIdle()
-        val browser = vm.state.value.presets.first { it.spec.id == "browser" }
+        val terminal = vm.state.value.presets.first { it.spec.id == "terminal" }
 
-        vm.openPreset(browser.spec)
+        vm.openPreset(terminal.spec)
 
-        assertEquals("http://127.0.0.1:5099/browser", vm.state.value.dialog!!.draft.url)
+        assertEquals("http://127.0.0.1:5099/terminal", vm.state.value.dialog!!.draft.url)
         assertEquals("X-Device-Id: key-1", vm.state.value.dialog!!.draft.headers)
     }
 }

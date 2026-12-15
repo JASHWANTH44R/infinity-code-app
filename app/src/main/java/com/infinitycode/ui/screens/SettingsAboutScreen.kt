@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -95,8 +94,6 @@ import com.infinitycode.BuildConfig
 import com.infinitycode.R
 import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.floatingchat.FloatingChatBubbleController
-import com.infinitycode.automation.DeviceShellAccess
-import com.infinitycode.engine.DeviceAccessDetector
 import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.InstallSessionUiState
 import com.infinitycode.model.PersistedInstallState
@@ -138,7 +135,6 @@ fun SettingsAboutScreen(
     onOpenMcpManager: () -> Unit,
     onOpenMcpServers: () -> Unit = {},
     mcpServerCount: Int? = null,
-    onOpenAdbConnect: () -> Unit = {},
     onOpenPluginManager: () -> Unit,
     onOpenGitClient: () -> Unit,
     onOpenLinuxEnvironment: () -> Unit,
@@ -153,9 +149,7 @@ fun SettingsAboutScreen(
     onSetPushAnnouncementsEnabled: (Boolean) -> Unit = {},
     onPushPermissionResult: (Boolean) -> Unit = {},
     onOpenAbout: () -> Unit = {},
-    onOpenAutomation: () -> Unit = {},
     onOpenDataLossProtection: () -> Unit = {},
-    onOpenBrowser: () -> Unit = {},
     onOpenRea: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -363,7 +357,6 @@ fun SettingsAboutScreen(
     }
 
     val health = runtimeHealth
-    val deviceAccess = remember { DeviceAccessDetector.detect(context) }
     val versionSuffix = persistedState.openCodeVersion
         .takeIf { it.isNotBlank() }
         ?.let { stringResource(R.string.settings_opencode_version_suffix, it) }
@@ -383,21 +376,6 @@ fun SettingsAboutScreen(
         .takeIf { it.isNotBlank() }
         ?.let { stringResource(R.string.settings_models_default, it) }
         ?: stringResource(R.string.settings_models_none)
-    val automationSubtitle = when {
-        !settingsHubStatus.automationAccessibilityEnabled -> stringResource(R.string.settings_automation_off)
-        settingsHubStatus.automationServiceConnected ->
-            stringResource(R.string.settings_automation_connected, settingsHubStatus.automationProtectedPackageCount)
-        else -> stringResource(R.string.settings_automation_waiting)
-    }
-    val adbSubtitle = when {
-        persistedState.automationShellAccessEnabled && deviceAccess.anyAccessAvailable ->
-            stringResource(R.string.settings_adb_shell_on, DeviceShellAccess.describe(context))
-        deviceAccess.anyAccessAvailable -> stringResource(R.string.settings_adb_shell_off)
-        deviceAccess.wirelessAdbSupported && deviceAccess.wirelessAdbEnabled ->
-            stringResource(R.string.settings_adb_wireless_on)
-        deviceAccess.wirelessAdbSupported -> stringResource(R.string.settings_adb_wireless_off)
-        else -> stringResource(R.string.settings_adb_none)
-    }
     val pluginSubtitle = if (settingsHubStatus.installedPluginCount == 0) {
         stringResource(R.string.settings_plugins_none)
     } else {
@@ -415,24 +393,6 @@ fun SettingsAboutScreen(
             modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            var settingsQuery by remember { mutableStateOf("") }
-            val runtimeKeywords = listOf("runtime", "ai", "opencode", "server", "provider", "model", "manager", "health", "linux")
-            val workspaceKeywords = listOf("workspace", "tools", "browser", "projects", "editor", "terminal", "git", "files", "automation")
-            val appearanceKeywords = listOf("appearance", "theme", "font", "haptics", "notifications", "announcements", "timeout", "response", "floating", "bubble", "dark", "light")
-            val storageKeywords = listOf("storage", "maintenance", "cache", "clear", "data", "logs", "export", "backup", "loss", "protection")
-            val developerKeywords = listOf("developer", "ide", "terminal", "editor", "preview", "experimental")
-            val aboutKeywords = listOf("about", "version", "developer info", "licenses")
-            val anySettingsMatch = listOf(
-                runtimeKeywords, workspaceKeywords, appearanceKeywords,
-                storageKeywords, developerKeywords, aboutKeywords,
-            ).any { settingsCardMatches(settingsQuery, it) }
-            OutlinedTextField(
-                value = settingsQuery,
-                onValueChange = { settingsQuery = it },
-                placeholder = { Text("Search settings") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("settings_search_input"),
-            )
             settingsState.bannerMessage?.let { msg ->
                 SettingsStatusBanner(msg = msg, isError = false, onDismiss = onDismissBanner)
             }
@@ -441,7 +401,7 @@ fun SettingsAboutScreen(
             }
 
             // 1. Runtime & AI Management
-            SettingsCard(title = "Runtime & AI Management", visible = settingsCardMatches(settingsQuery, runtimeKeywords)) {
+            SettingsCard(title = "Runtime & AI Management") {
                 val healthLine = if (health.isServerAlive) {
                     "OpenCode healthy on 127.0.0.1:${health.port}"
                 } else {
@@ -523,20 +483,6 @@ fun SettingsAboutScreen(
                     onClick = onOpenRea,
                 )
                 SettingsNavRow(
-                    icon = Icons.Rounded.AccessibilityNew,
-                    title = "Automation",
-                    subtitle = automationSubtitle,
-                    tag = "settings_automation_button",
-                    onClick = onOpenAutomation,
-                )
-                SettingsNavRow(
-                    icon = Icons.Rounded.Terminal,
-                    title = stringResource(R.string.settings_adb_connect),
-                    subtitle = adbSubtitle,
-                    tag = "settings_adb_connect_button",
-                    onClick = onOpenAdbConnect,
-                )
-                SettingsNavRow(
                     icon = Icons.Rounded.Extension,
                     title = "Plugin Manager",
                     subtitle = pluginSubtitle,
@@ -553,14 +499,7 @@ fun SettingsAboutScreen(
             }
 
             // 2. Workspace Tools (FlowRow prevents truncation like "Fi..." / "E..." at any screen width or font scale)
-            SettingsCard(title = "Workspace Tools", visible = settingsCardMatches(settingsQuery, workspaceKeywords)) {
-                SettingsNavRow(
-                    icon = Icons.Rounded.Public,
-                    title = "Browser",
-                    subtitle = "Local dev server preview, console logs & agent browser tools",
-                    tag = "settings_browser_button",
-                    onClick = onOpenBrowser,
-                )
+            SettingsCard(title = "Workspace Tools") {
                 val toolPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                 FlowRow(
                     modifier = Modifier
@@ -618,7 +557,7 @@ fun SettingsAboutScreen(
             }
 
             // 3. Appearance & Preferences
-            SettingsCard(title = "Appearance & Preferences", contentPadding = 12.dp, spacing = 2.dp, visible = settingsCardMatches(settingsQuery, appearanceKeywords)) {
+            SettingsCard(title = "Appearance & Preferences", contentPadding = 12.dp, spacing = 2.dp) {
                 Text("Theme", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -787,7 +726,7 @@ fun SettingsAboutScreen(
             }
 
             // 4. Storage, Diagnostics Export & Maintenance
-            SettingsCard(title = "Storage & Maintenance", contentPadding = 12.dp, spacing = 2.dp, visible = settingsCardMatches(settingsQuery, storageKeywords)) {
+            SettingsCard(title = "Storage & Maintenance", contentPadding = 12.dp, spacing = 2.dp) {
                 val st = settingsState.storage
                 val inv = settingsState.dataLossInventory
                 val rootfsDisplay = formatBytesMb(inv.totalRootfsBytes.takeIf { it > 0L } ?: st.linuxRootfsBytes)
@@ -859,7 +798,7 @@ fun SettingsAboutScreen(
             }
 
             // 5. Developer previews
-            SettingsCard(title = stringResource(R.string.settings_developer), contentPadding = 12.dp, spacing = 2.dp, visible = settingsCardMatches(settingsQuery, developerKeywords)) {
+            SettingsCard(title = stringResource(R.string.settings_developer), contentPadding = 12.dp, spacing = 2.dp) {
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_use_ide_terminal),
                     subtitle = stringResource(R.string.settings_use_ide_terminal_subtitle),
@@ -877,7 +816,7 @@ fun SettingsAboutScreen(
             }
 
             // 6. About
-            SettingsCard(title = "About", visible = settingsCardMatches(settingsQuery, aboutKeywords)) {
+            SettingsCard(title = "About") {
                 SettingsNavRow(
                     icon = Icons.Rounded.Info,
                     title = "About",
@@ -888,14 +827,6 @@ fun SettingsAboutScreen(
                 )
             }
 
-            if (settingsQuery.isNotBlank() && !anySettingsMatch) {
-                Text(
-                    text = "No settings match \"$settingsQuery\".",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("settings_search_no_results"),
-                )
-            }
 
             Spacer(Modifier.height(20.dp))
         }
@@ -1045,22 +976,13 @@ private fun SettingsToggleRow(
     }
 }
 
-/** True when [query] is blank or appears in any of the card's [keywords] (AntiGem-style settings search). */
-private fun settingsCardMatches(query: String, keywords: List<String>): Boolean {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return true
-    return keywords.any { it.lowercase().contains(q) }
-}
-
 @Composable
 private fun SettingsCard(
     title: String,
     contentPadding: Dp = 12.dp,
     spacing: Dp = 4.dp,
-    visible: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (!visible) return
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,

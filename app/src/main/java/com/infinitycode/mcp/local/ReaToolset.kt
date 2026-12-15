@@ -1,7 +1,5 @@
 package com.infinitycode.mcp.local
 
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import org.json.JSONObject
 
 /**
@@ -13,10 +11,10 @@ import org.json.JSONObject
  */
 object ReaRuntimeBridge {
     @Volatile
-    var tools: List<AutomationToolSchema> = emptyList()
+    var tools: List<McpToolSchema> = emptyList()
 
     @Volatile
-    var executor: (suspend (String, JSONObject) -> AutomationToolCallResult)? = null
+    var executor: (suspend (String, JSONObject) -> McpToolCallResult)? = null
 }
 
 /**
@@ -30,9 +28,9 @@ class ReaToolset : LocalMcpToolset {
         "Static APK and native-library analysis. Only analyze apps and files you own or are " +
             "authorized to analyze. Start with analysis_read_manifest, then decompile or inspect symbols."
 
-    override fun tools(): List<AutomationToolSchema> = ReaRuntimeBridge.tools
+    override fun tools(): List<McpToolSchema> = ReaRuntimeBridge.tools
 
-    override suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult {
+    override suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult {
         if (ReaRuntimeBridge.tools.none { it.name == toolName }) {
             return mcpFail("Unknown analysis tool '$toolName'.")
         }

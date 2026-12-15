@@ -175,8 +175,6 @@ data class ChatSessionEntity(
     val modelId: String? = null,
     val reasoningVariant: String? = null,
     val isArchived: Boolean = false,
-    @ColumnInfo(defaultValue = "0")
-    val automationEnabled: Boolean = false,
     val lastPreview: String = "",
     val createdAtMs: Long,
     val updatedAtMs: Long,
@@ -521,31 +519,5 @@ data class InstallStageRecordEntity(
     val stageStatus: InstallStageStatus
         get() = InstallStageStatus.fromId(status)
 }
-
-/**
- * Audit log entry for every `infinity_automation_mcp` tool attempt (allowed, denied, or blocked).
- * Typed text is redacted in [summary] by default; [typedTextRaw] is only revealed per entry on user tap.
- */
-@Entity(
-    tableName = "automation_logs",
-    indices = [
-        Index(value = ["timestampMs"]),
-    ],
-)
-data class AutomationLogEntity(
-    @PrimaryKey
-    val id: String,
-    val timestampMs: Long,
-    val chatLocalId: String? = null,
-    val toolName: String,
-    val targetPackage: String,
-    /** "ALLOWED", "DENIED", "BLOCKED", "ERROR" */
-    val outcome: String,
-    /** Always safe/redacted summary (never contains raw typed text). */
-    val summary: String,
-    /** Optional raw typed text for `automation_type_text`; hidden in UI until explicit per-entry "Show". */
-    val typedTextRaw: String? = null,
-)
-
 
 

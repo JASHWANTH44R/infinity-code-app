@@ -309,7 +309,6 @@ private fun PresetTile(
 ) {
     val accent = when (tile.spec.id) {
         "plugin_developer" -> MaterialTheme.colorScheme.secondary
-        "browser" -> MaterialTheme.colorScheme.primary
         "terminal" -> MaterialTheme.colorScheme.tertiary
         "notes" -> MaterialTheme.colorScheme.secondary
         "theme" -> MaterialTheme.colorScheme.tertiary
@@ -323,7 +322,6 @@ private fun PresetTile(
     }
     val icon = when (tile.spec.id) {
         "plugin_developer" -> Icons.Rounded.Extension
-        "browser" -> Icons.Rounded.Language
         "terminal" -> Icons.Rounded.Terminal
         "notes" -> Icons.Rounded.EditNote
         "theme" -> Icons.Rounded.Palette
@@ -734,7 +732,6 @@ private fun statusColor(status: McpStatus) = when (McpScreenLogic.toneOf(status)
 
 private fun presetNameRes(id: String): Int = when (com.infinitycode.rea.ReaScreenLogic.presetDisplayNameKey(id)) {
     "plugin_developer" -> R.string.mcp_preset_plugin_developer
-    "browser" -> R.string.mcp_preset_browser
     "terminal" -> R.string.mcp_preset_terminal
     "notes" -> R.string.mcp_preset_notes
     "theme" -> R.string.mcp_preset_theme
@@ -748,7 +745,6 @@ private fun presetNameRes(id: String): Int = when (com.infinitycode.rea.ReaScree
 
 private fun presetSubtitleRes(id: String): Int = when (id) {
     "plugin_developer" -> R.string.mcp_preset_plugin_developer_subtitle
-    "browser" -> R.string.mcp_preset_browser_subtitle
     "terminal" -> R.string.mcp_preset_terminal_subtitle
     "notes" -> R.string.mcp_preset_notes_subtitle
     "theme" -> R.string.mcp_preset_theme_subtitle

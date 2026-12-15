@@ -1,6 +1,5 @@
 package com.infinitycode.mcp
 
-import com.infinitycode.automation.AutomationMcpCatalog
 import com.infinitycode.data.db.McpServerEntity
 import com.infinitycode.data.db.McpTransport
 import java.util.Locale
@@ -22,8 +21,6 @@ object McpConfigSync {
     fun sync(
         repository: OpenCodeMcpRepository,
         servers: List<McpServerEntity>,
-        builtinUrl: String,
-        builtinBearerToken: String,
     ): Result<Unit> = runCatching {
         val listed = repository.listServers().getOrThrow().associateBy { it.name }
         val managed = repository.managedNames().getOrThrow()
@@ -37,7 +34,7 @@ object McpConfigSync {
             runCatching {
                 if (isActive(server)) {
                     // upsert keeps `disabled` when the user turned this server off in the new screen.
-                    repository.upsert(draftFor(server, builtinUrl, builtinBearerToken)).getOrThrow()
+                    repository.upsert(draftFor(server)).getOrThrow()
                 } else if (existing != null && name in managed && existing.status != McpStatus.DISABLED) {
                     repository.setEnabled(name, false).getOrThrow()
                 }
@@ -72,11 +69,7 @@ object McpConfigSync {
     }
 
     /** Converts a database server into the draft shape the repository writes. */
-    fun draftFor(
-        server: McpServerEntity,
-        builtinUrl: String,
-        builtinBearerToken: String,
-    ): McpDraft {
+    fun draftFor(server: McpServerEntity): McpDraft {
         val name = configName(server)
         return if (server.mcpTransport == McpTransport.STDIO) {
             McpDraft(
@@ -85,16 +78,11 @@ object McpConfigSync {
                 command = McpLogic.joinCommand(listOf(server.command.trim()) + parseArgs(server.argsJson)),
             )
         } else {
-            val builtin = server.id == AutomationMcpCatalog.BUILTIN_SERVER_ID
             McpDraft(
                 name = name,
                 remote = true,
-                url = if (builtin) builtinUrl else server.endpointUrl.trim(),
-                headers = if (builtin && builtinBearerToken.isNotBlank()) {
-                    "Authorization: Bearer $builtinBearerToken"
-                } else {
-                    ""
-                },
+                url = server.endpointUrl.trim(),
+                headers = "",
             )
         }
     }
@@ -109,8 +97,7 @@ object McpConfigSync {
 
     private fun isActive(server: McpServerEntity): Boolean {
         if (!server.enabled) return false
-        val needsConsent = server.mcpTransport == McpTransport.STDIO ||
-            server.id == AutomationMcpCatalog.BUILTIN_SERVER_ID
+        val needsConsent = server.mcpTransport == McpTransport.STDIO
         return !needsConsent || server.userConsented
     }
 

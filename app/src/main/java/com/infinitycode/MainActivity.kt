@@ -33,16 +33,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.infinitycode.announcements.AnnouncementPushManager
 import com.infinitycode.data.ModelCatalogRepository
-import com.infinitycode.mcp.local.BrowserRuntimeBridge
 import com.infinitycode.model.SettingsHubStatus
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
 import com.infinitycode.service.EnvironmentCoordinator
 import com.infinitycode.service.LinuxEnvironmentService
 import com.infinitycode.ui.screens.AboutScreen
-import com.infinitycode.ui.screens.AdbConnectScreen
-import com.infinitycode.ui.screens.AutomationSettingsScreen
-import com.infinitycode.ui.screens.BrowserScreen
 import com.infinitycode.ui.screens.ChatHistoryScreen
 import com.infinitycode.ui.screens.ChooseLinuxScreen
 import com.infinitycode.ui.screens.DataLossProtectionScreen
@@ -71,8 +67,6 @@ import com.infinitycode.ui.screens.ProviderEditorScreen
 import com.infinitycode.ui.screens.ReaScreen
 import com.infinitycode.ui.screens.SplashScreen
 import com.infinitycode.ui.theme.InfinityCodeTheme
-import com.infinitycode.viewmodel.AutomationViewModel
-import com.infinitycode.viewmodel.BrowserViewModel
 import com.infinitycode.viewmodel.ChatViewModel
 import com.infinitycode.viewmodel.EditorViewModel
 import com.infinitycode.viewmodel.FileManagerViewModel
@@ -121,10 +115,7 @@ object Routes {
     const val LINUX_ENVIRONMENT = "linux_environment"
     const val DIAGNOSTICS = "diagnostics"
     const val ABOUT = "about"
-    const val AUTOMATION_SETTINGS = "automation_settings"
-    const val ADB_CONNECT = "adb_connect"
     const val DATA_LOSS_PROTECTION = "data_loss_protection"
-    const val BROWSER = "browser"
     const val REA = "rea"
 }
 
@@ -187,8 +178,6 @@ fun InfinityCodeAppRoot(
     pluginViewModel: PluginViewModel = viewModel(),
     gitViewModel: GitViewModel = viewModel(),
     settingsViewModel: SettingsViewModel = viewModel(),
-    automationViewModel: AutomationViewModel = viewModel(),
-    browserViewModel: BrowserViewModel = viewModel(),
     pushRefreshNonce: Int = 0,
     expandFromBubbleNonce: Int = 0,
     floatRequestNonce: Int = 0,
@@ -223,8 +212,6 @@ fun InfinityCodeAppRoot(
             pluginViewModel = pluginViewModel,
             gitViewModel = gitViewModel,
             settingsViewModel = settingsViewModel,
-            automationViewModel = automationViewModel,
-            browserViewModel = browserViewModel,
             pushRefreshNonce = pushRefreshNonce,
             expandFromBubbleNonce = expandFromBubbleNonce,
             floatRequestNonce = floatRequestNonce,
@@ -247,8 +234,6 @@ fun InfinityCodeApp(
     pluginViewModel: PluginViewModel = viewModel(),
     gitViewModel: GitViewModel = viewModel(),
     settingsViewModel: SettingsViewModel = viewModel(),
-    automationViewModel: AutomationViewModel = viewModel(),
-    browserViewModel: BrowserViewModel = viewModel(),
     openCodeSkillsViewModel: OpenCodeSkillsViewModel = viewModel(),
     openCodeProvidersViewModel: OpenCodeProvidersViewModel = viewModel(),
     pushRefreshNonce: Int = 0,
@@ -287,32 +272,13 @@ fun InfinityCodeApp(
         mcpServersViewModel.state.map { it.hubCount }.distinctUntilChanged()
     }
     val mcpServerCount by mcpServerCountFlow.collectAsStateWithLifecycle(initialValue = null)
-    val settingsHubStatusFlow = remember(pluginViewModel, automationViewModel) {
-        combine(
-            pluginViewModel.uiState.map { it.installedPlugins.size },
-            automationViewModel.uiState.map { state ->
-                Triple(state.isServiceEnabledInSettings, state.isServiceConnected, state.sensitivePackages.size)
-            },
-        ) { pluginCount, automation ->
-            SettingsHubStatus(
-                installedPluginCount = pluginCount,
-                automationAccessibilityEnabled = automation.first,
-                automationServiceConnected = automation.second,
-                automationProtectedPackageCount = automation.third,
-            )
-        }.distinctUntilChanged()
+    val settingsHubStatusFlow = remember(pluginViewModel) {
+        pluginViewModel.uiState
+            .map { SettingsHubStatus(installedPluginCount = it.installedPlugins.size) }
+            .distinctUntilChanged()
     }
     val settingsHubStatus by settingsHubStatusFlow
         .collectAsStateWithLifecycle(initialValue = SettingsHubStatus())
-
-    LaunchedEffect(browserViewModel) { BrowserRuntimeBridge.viewModel = browserViewModel }
-    DisposableEffect(browserViewModel) {
-        onDispose {
-            if (BrowserRuntimeBridge.viewModel === browserViewModel) {
-                BrowserRuntimeBridge.viewModel = null
-            }
-        }
-    }
 
     LaunchedEffect(pushRefreshNonce) {
         if (pushRefreshNonce > 0) {
@@ -535,10 +501,6 @@ fun InfinityCodeApp(
                 onPermissionReply = chatViewModel::replyToPendingPermission,
                 onRemoveQueuedPrompt = chatViewModel::removeQueuedPrompt,
                 onLoadOlderMessages = chatViewModel::loadOlderMessages,
-                onPreviewCheckpoint = chatViewModel::previewCheckpoint,
-                onRestoreCheckpoint = chatViewModel::restoreCheckpoint,
-                onDeleteCheckpoint = chatViewModel::deleteCheckpoint,
-                onDismissCheckpointPreview = chatViewModel::dismissCheckpointPreview,
                 onSubmitForm = chatViewModel::submitPendingForm,
                 onCancelPendingForm = chatViewModel::cancelPendingForm,
                 onEditUserMessage = chatViewModel::editUserMessage,
@@ -644,10 +606,7 @@ fun InfinityCodeApp(
                 onSelectReasoningVariant = chatViewModel::selectReasoningVariant,
                 onRefreshSlashCommands = chatViewModel::refreshSlashCommands,
                 onExecuteSlashCommand = chatViewModel::executeSlashCommand,
-                onOpenAutomation = { navController.navigate(Routes.AUTOMATION_SETTINGS) },
-                onOpenAdbConnect = { navController.navigate(Routes.ADB_CONNECT) },
                 onOpenDataLossProtection = { navController.navigate(Routes.DATA_LOSS_PROTECTION) },
-                onToggleActiveChatAutomation = chatViewModel::setActiveChatAutomationEnabled,
                 onForkActiveChat = { title ->
                     chatViewModel.forkActiveChatFromMessage(messageId = null, customTitle = title)
                 },
@@ -659,12 +618,13 @@ fun InfinityCodeApp(
                 onOpenTerminalConsumed = { pendingOpenTerminal = false },
                 openSettingsRequested = pendingOpenSettings,
                 onOpenSettingsConsumed = { pendingOpenSettings = false },
-                onOpenBrowser = {
-                    navController.navigate(Routes.BROWSER) { launchSingleTop = true }
-                },
-                onOpenUrlInBrowser = { url ->
-                    browserViewModel.openUrlInBrowserTab(url)
-                    navController.navigate(Routes.BROWSER) { launchSingleTop = true }
+                onOpenExternalUrl = { url ->
+                    runCatching {
+                        appContext.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
                 },
             )
         }
@@ -798,7 +758,6 @@ fun InfinityCodeApp(
             McpManagerScreen(
                 viewModel = mcpViewModel,
                 onBack = { navController.popBackStack() },
-                onOpenAutomationSettings = { navController.navigate(Routes.AUTOMATION_SETTINGS) },
             )
         }
 
@@ -1127,26 +1086,6 @@ fun InfinityCodeApp(
             )
         }
 
-        composable(Routes.ADB_CONNECT) {
-            AdbConnectScreen(
-                onBack = { navController.popBackStack() },
-            )
-        }
-
-        composable(Routes.AUTOMATION_SETTINGS) {
-            val automationUi by automationViewModel.uiState.collectAsStateWithLifecycle()
-            AutomationSettingsScreen(
-                uiState = automationUi,
-                onRefreshStatus = automationViewModel::refreshServiceStatus,
-                onAddSensitivePackage = automationViewModel::addSensitivePackage,
-                onRemoveSensitivePackage = automationViewModel::removeSensitivePackage,
-                onClearLogs = automationViewModel::clearLogs,
-                onDismissMessages = automationViewModel::dismissMessages,
-                onOpenMcpManager = { navController.navigate(Routes.MCP_MANAGER) },
-                onBack = { navController.popBackStack() },
-            )
-        }
-
         composable(Routes.DATA_LOSS_PROTECTION) {
             val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
             DataLossProtectionScreen(
@@ -1162,49 +1101,5 @@ fun InfinityCodeApp(
             )
         }
 
-        composable(Routes.BROWSER) {
-            val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
-            BrowserScreen(
-                uiState = browserState,
-                onAddressInputChange = browserViewModel::updateAddressInput,
-                onNavigate = { url -> browserViewModel.navigateTo(url) },
-                onBack = browserViewModel::requestBack,
-                onForward = browserViewModel::requestForward,
-                onReload = browserViewModel::requestReload,
-                onStop = browserViewModel::requestStop,
-                onNewTab = { browserViewModel.openNewTab() },
-                onSelectTab = browserViewModel::selectTab,
-                onCloseTab = browserViewModel::closeTab,
-                onCloseAllTabs = browserViewModel::closeAllTabs,
-                onUndoCloseAllTabs = browserViewModel::undoCloseAllTabs,
-                onDismissUndoCloseAll = browserViewModel::dismissUndoCloseAll,
-                onToggleBookmark = browserViewModel::toggleBookmarkForActiveTab,
-                onAddBookmark = browserViewModel::addBookmark,
-                onRemoveBookmark = browserViewModel::removeBookmark,
-                onClearHistory = browserViewModel::clearHistory,
-                onClearConsole = browserViewModel::clearConsoleForActiveTab,
-                onSetFindActive = browserViewModel::setFindActive,
-                onFindQueryChange = browserViewModel::updateFindQuery,
-                onFindResult = browserViewModel::recordFindResult,
-                onSetDesktopMode = browserViewModel::setDesktopMode,
-                onSetJavaScriptEnabled = browserViewModel::setJavaScriptEnabled,
-                onClearBrowsingData = browserViewModel::requestClearBrowsingData,
-                onZoomIn = browserViewModel::zoomIn,
-                onZoomOut = browserViewModel::zoomOut,
-                onResetZoom = browserViewModel::resetZoom,
-                onSetLoadImages = browserViewModel::setLoadImages,
-                onShowMessage = browserViewModel::showMessage,
-                onWebPageStarted = browserViewModel::recordWebPageStarted,
-                onWebProgress = browserViewModel::recordWebProgress,
-                onWebPageFinished = browserViewModel::recordWebPageFinished,
-                onWebError = browserViewModel::recordWebError,
-                onConsoleMessage = browserViewModel::recordConsoleMessage,
-                onJsDialog = browserViewModel::onJsDialog,
-                onAnswerJsDialog = browserViewModel::answerJsDialog,
-                onUnlockAgent = browserViewModel::unlockAgentControl,
-                onConsumeUploadPath = browserViewModel::consumePendingUploadPath,
-                onExitBrowser = { navController.popBackStack() },
-            )
-        }
     }
 }

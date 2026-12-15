@@ -14,14 +14,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Android 11+ package visibility so automation_list_apps can enumerate launchable apps. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-    </queries>
-
     <application
         android:name=".InfinityApplication"
         android:allowBackup="false"
@@ -33,15 +25,6 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
-
-        <!-- Shizuku hands its binder to this provider so shell access can run as the shell user. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <activity
             android:name=".MainActivity"
@@ -75,26 +58,6 @@
                 android:value="Runs a user-initiated local PRoot Linux userspace and loopback-only (127.0.0.1:4096) OpenCode coding server so interactive terminal, editor, and AI coding sessions remain active while switching apps." />
         </service>
 
-        <service
-            android:name=".automation.InfinityAutomationAccessibilityService"
-            android:exported="true"
-            android:label="@string/automation_accessibility_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/infinity_automation_accessibility_config" />
-        </service>
-
-        <activity
-            android:name=".automation.AutomationConfirmationActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 
 </manifest>

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Code
@@ -161,10 +160,6 @@ fun MainWorkspaceShell(
     onPermissionReply: (decision: String) -> Unit = {},
     onRemoveQueuedPrompt: (Int) -> Unit = {},
     onLoadOlderMessages: () -> Unit = {},
-    onPreviewCheckpoint: (String) -> Unit = {},
-    onRestoreCheckpoint: (String) -> Unit = {},
-    onDeleteCheckpoint: (String) -> Unit = {},
-    onDismissCheckpointPreview: () -> Unit = {},
     onSubmitForm: (Map<String, FormAnswerValue>) -> Unit = {},
     onCancelPendingForm: () -> Unit = {},
     onEditUserMessage: (String) -> Unit = {},
@@ -259,10 +254,7 @@ fun MainWorkspaceShell(
     onSelectReasoningVariant: (String?) -> Unit = {},
     onRefreshSlashCommands: () -> Unit = {},
     onExecuteSlashCommand: (OpenCodeCommand, String) -> Unit = { _, _ -> },
-    onOpenAutomation: () -> Unit = {},
-    onOpenAdbConnect: () -> Unit = {},
     onOpenDataLossProtection: () -> Unit = {},
-    onToggleActiveChatAutomation: (Boolean) -> Unit = {},
     onForkActiveChat: (customTitle: String) -> Unit = {},
     onForkFromMessage: (messageId: String, customTitle: String) -> Unit = { _, _ -> },
     expandToHomeNonce: Int = 0,
@@ -270,8 +262,7 @@ fun MainWorkspaceShell(
     onOpenTerminalConsumed: () -> Unit = {},
     openSettingsRequested: Boolean = false,
     onOpenSettingsConsumed: () -> Unit = {},
-    onOpenBrowser: () -> Unit = {},
-    onOpenUrlInBrowser: (String) -> Unit = {},
+    onOpenExternalUrl: (String) -> Unit = {},
 ) {
     val blockingMaintenance = announcementState.blockingMaintenanceNotice
     if (blockingMaintenance != null) {
@@ -658,34 +649,6 @@ fun MainWorkspaceShell(
                                             },
                                             modifier = Modifier.testTag("home_overflow_export"),
                                         )
-                                        val chatAutomationOn = chatState.activeSession?.automationEnabled == true
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (chatAutomationOn) {
-                                                        "Disable phone control for this chat"
-                                                    } else {
-                                                        "Allow this chat to control my phone"
-                                                    },
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Rounded.AccessibilityNew,
-                                                    contentDescription = null,
-                                                    tint = if (chatAutomationOn) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                )
-                                            },
-                                            onClick = {
-                                                showChatOverflowMenu = false
-                                                onToggleActiveChatAutomation(!chatAutomationOn)
-                                            },
-                                            modifier = Modifier.testTag("home_overflow_automation_toggle"),
-                                        )
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
@@ -876,10 +839,6 @@ fun MainWorkspaceShell(
                         onPermissionReply = onPermissionReply,
                         onRemoveQueuedPrompt = onRemoveQueuedPrompt,
                         onLoadOlderMessages = onLoadOlderMessages,
-                        onPreviewCheckpoint = onPreviewCheckpoint,
-                        onRestoreCheckpoint = onRestoreCheckpoint,
-                        onDeleteCheckpoint = onDeleteCheckpoint,
-                        onDismissCheckpointPreview = onDismissCheckpointPreview,
                         onSubmitForm = onSubmitForm,
                         onCancelForm = onCancelPendingForm,
                         onEditUserMessage = onEditUserMessage,
@@ -908,7 +867,6 @@ fun MainWorkspaceShell(
                         onForkFromMessage = onForkFromMessage,
                         onRefreshSlashCommands = onRefreshSlashCommands,
                         onExecuteSlashCommand = onExecuteSlashCommand,
-                        onToggleActiveChatAutomation = onToggleActiveChatAutomation,
                         openCommandsNonce = openCommandsNonce,
                     )
                 }
@@ -955,7 +913,7 @@ fun MainWorkspaceShell(
                             onRestart = onTerminalRestart,
                             fontSizeSp = persistedState.terminalFontSizeSp.toFloat(),
                             modifier = tabModifier,
-                            onOpenLink = onOpenUrlInBrowser,
+                            onOpenLink = onOpenExternalUrl,
                         )
                     } else {
                         TerminalPane(
@@ -978,7 +936,7 @@ fun MainWorkspaceShell(
                             compactMode = false,
                             fontSizeSp = persistedState.terminalFontSizeSp.toFloat(),
                             modifier = tabModifier,
-                            onOpenLocalServerInBrowser = onOpenUrlInBrowser,
+                            onOpenLocalServer = onOpenExternalUrl,
                         )
                     }
                 }
@@ -1024,10 +982,7 @@ fun MainWorkspaceShell(
                         onSetPushAnnouncementsEnabled = onSetPushAnnouncementsEnabled,
                         onPushPermissionResult = onPushPermissionResult,
                         onOpenAbout = onOpenAbout,
-                        onOpenAutomation = onOpenAutomation,
-                        onOpenAdbConnect = onOpenAdbConnect,
                         onOpenDataLossProtection = onOpenDataLossProtection,
-                        onOpenBrowser = onOpenBrowser,
                     )
                 }
             }

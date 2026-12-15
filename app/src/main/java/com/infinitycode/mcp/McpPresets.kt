@@ -25,9 +25,7 @@ object McpPresets {
     /** Returns every preset in the order the settings screen shows them. */
     fun all(): List<McpPresetSpec> = listOf(
         McpPresetSpec("plugin_developer", "plugin_developer_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/plugin_developer"),
-        McpPresetSpec("browser", "browser_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/browser"),
         McpPresetSpec("terminal", "terminal_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/terminal"),
-        McpPresetSpec("android", "android_automation_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/android"),
         McpPresetSpec("notes", "notes_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/notes"),
         McpPresetSpec("theme", "theme_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/theme"),
         McpPresetSpec("language", "language_mcp", McpPresetKind.LOCAL_LOOPBACK, path = "/language"),

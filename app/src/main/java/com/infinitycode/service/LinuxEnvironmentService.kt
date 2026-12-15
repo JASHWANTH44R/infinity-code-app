@@ -19,10 +19,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.infinitycode.MainActivity
 import com.infinitycode.R
-import com.infinitycode.automation.AutomationMcpCatalog
-import com.infinitycode.automation.AutomationMcpHttpServer
-import com.infinitycode.automation.AutomationRuntimeBridge
-import com.infinitycode.automation.AutomationToolExecutor
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.data.ProviderRepository
 import com.infinitycode.data.db.InfinityDatabase
@@ -138,7 +134,6 @@ class LinuxEnvironmentService : Service() {
     private var serverJob: Job? = null
     private var serverProcess: Process? = null
     private var healthMonitorJob: Job? = null
-    private var automationMcpServer: AutomationMcpHttpServer? = null
 
     private val notificationStrings by lazy { AndroidRuntimeNotificationStrings(applicationContext) }
     private val wakeLockHeld = MutableStateFlow(false)
@@ -185,56 +180,23 @@ class LinuxEnvironmentService : Service() {
         ensureNotificationChannel()
         observeRuntimeForNotification()
         startUptimeTicker()
-        AutomationRuntimeBridge.initialize(applicationContext)
-        com.infinitycode.automation.shizuku.ShizukuShell.init(applicationContext)
         com.infinitycode.analysis.AnalysisRuntimeBridge.manager =
             com.infinitycode.analysis.AnalysisToolManager(applicationContext)
         com.infinitycode.mcp.local.ReaRuntimeBridge.tools = com.infinitycode.analysis.AnalysisToolCatalog.tools
         com.infinitycode.mcp.local.ReaRuntimeBridge.executor = { name, args ->
             com.infinitycode.analysis.AnalysisRuntimeBridge.manager?.execute(name, args)
-                ?: com.infinitycode.automation.AutomationToolCallResult(
+                ?: com.infinitycode.mcp.local.McpToolCallResult(
                     isError = true,
                     contentText = "Android Analysis Tools are not available: the foreground service is not running.",
                 )
         }
-        startAutomationMcpServerLocked()
         startLocalMcpServerLocked()
         serviceScope.launch {
             prefsRepo.stateFlow.collect { state ->
                 statusNotificationsEnabled = state.notificationsEnabled
             }
         }
-        serviceScope.launch {
-            runCatching { AutomationRuntimeBridge.refreshFromStorage(applicationContext) }
-        }
         EnvironmentCoordinator.updateRuntimeHealth { it.copy(isServiceRunning = true) }
-    }
-
-    private fun startAutomationMcpServerLocked() {
-        runCatching {
-            val server = automationMcpServer ?: AutomationMcpHttpServer(
-                executor = AutomationToolExecutor(),
-                preferredPort = AutomationMcpCatalog.DEFAULT_LOOPBACK_PORT,
-            ).also { automationMcpServer = it }
-            val boundPort = server.start()
-            AutomationRuntimeBridge.setForegroundServiceActive(active = true, loopbackPort = boundPort)
-            EnvironmentCoordinator.appendLog(
-                "AUTOMATION-MCP",
-                "Started loopback infinity_automation_mcp on 127.0.0.1:$boundPort (foreground-service scoped).",
-            )
-        }.onFailure { t ->
-            EnvironmentCoordinator.appendLog(
-                "AUTOMATION-MCP",
-                "Failed to start loopback automation MCP server: ${t.message ?: t.javaClass.simpleName}",
-                isError = true,
-            )
-        }
-    }
-
-    private fun stopAutomationMcpServerLocked() {
-        runCatching { automationMcpServer?.stop() }
-        automationMcpServer = null
-        AutomationRuntimeBridge.setForegroundServiceActive(active = false)
     }
 
     private fun startLocalMcpServerLocked() {
@@ -243,7 +205,7 @@ class LinuxEnvironmentService : Service() {
             EnvironmentCoordinator.appendLog(
                 "LOCAL-MCP",
                 "Started preset MCP tool servers on 127.0.0.1:${LocalMcpRuntime.boundPort} " +
-                    "(browser, terminal, notes, theme, language, plugin developer, REA).",
+                    "(terminal, notes, theme, language, plugin developer, REA).",
             )
         }.onFailure { t ->
             EnvironmentCoordinator.appendLog(
@@ -322,7 +284,6 @@ class LinuxEnvironmentService : Service() {
             isError = true,
         )
         stopOpenCodeServerInternal(setStoppedPhase = true)
-        stopAutomationMcpServerLocked()
         stopLocalMcpServerLocked()
         EnvironmentCoordinator.updateRuntimeHealth {
             it.copy(
@@ -348,7 +309,6 @@ class LinuxEnvironmentService : Service() {
         wifiLock = null
         cancelActiveInstallation()
         stopOpenCodeServerInternal()
-        stopAutomationMcpServerLocked()
         stopLocalMcpServerLocked()
         EnvironmentCoordinator.updateRuntimeHealth {
             it.copy(
@@ -595,7 +555,6 @@ class LinuxEnvironmentService : Service() {
             cancelActiveInstallation()
             stopOpenCodeServerInternal(setStoppedPhase = true)
             releaseWakeLock(showToast = false)
-            stopAutomationMcpServerLocked()
             stopLocalMcpServerLocked()
             EnvironmentCoordinator.updateRuntimeHealth {
                 it.copy(
@@ -1093,8 +1052,6 @@ class LinuxEnvironmentService : Service() {
             McpConfigSync.sync(
                 repository = OpenCodeMcpRepository(OpenCodeConfigPaths.defaultConfig(rootfs)),
                 servers = allMcpServers,
-                builtinUrl = "http://127.0.0.1:${AutomationRuntimeBridge.scopeState.value.loopbackPort}${AutomationMcpCatalog.ENDPOINT_PATH}",
-                builtinBearerToken = AutomationRuntimeBridge.loopbackBearerToken,
             ).onFailure { t ->
                 EnvironmentCoordinator.appendLog(
                     "MCP",

@@ -1,6 +1,5 @@
 package com.infinitycode.mcp
 
-import com.infinitycode.automation.AutomationMcpCatalog
 import com.infinitycode.data.db.McpServerEntity
 import com.infinitycode.data.db.McpTransport
 import java.io.File
@@ -27,8 +26,8 @@ class McpConfigSyncTest {
     private lateinit var configFile: File
     private lateinit var repository: OpenCodeMcpRepository
 
-    private val builtinName = AutomationMcpCatalog.BUILTIN_SERVER_NAME
-    private val builtinUrl = "http://127.0.0.1:4097/mcp"
+    private val serverName = "tools_mcp"
+    private val serverUrl = "http://127.0.0.1:4097/mcp"
 
     @Before
     fun setUp() {
@@ -38,14 +37,14 @@ class McpConfigSyncTest {
     }
 
     private fun server(
-        id: String = AutomationMcpCatalog.BUILTIN_SERVER_ID,
-        name: String = builtinName,
+        id: String = "mcp_tools",
+        name: String = serverName,
         transport: McpTransport = McpTransport.HTTP,
         enabled: Boolean = true,
         consented: Boolean = true,
         command: String = "",
         argsJson: String = "[]",
-        endpointUrl: String = builtinUrl,
+        endpointUrl: String = serverUrl,
     ): McpServerEntity = McpServerEntity(
         id = id,
         name = name,
@@ -73,44 +72,41 @@ class McpConfigSyncTest {
     private fun sidecar(): File = File(configDir, "infinity-mcp.json")
 
     private fun sync(servers: List<McpServerEntity>): Result<Unit> =
-        McpConfigSync.sync(repository, servers, builtinUrl, "token-123")
+        McpConfigSync.sync(repository, servers)
 
     @Test
-    fun syncAddsMissingBuiltinAndIsIdempotent() {
+    fun syncAddsMissingServerAndIsIdempotent() {
         assertTrue(sync(listOf(server())).isSuccess)
 
-        val entry = entry(builtinName)
+        val entry = entry(serverName)
         assertEquals("remote", entry["type"]!!.jsonPrimitive.content)
-        assertEquals(builtinUrl, entry["url"]!!.jsonPrimitive.content)
-        assertEquals(
-            "Bearer token-123",
-            (entry["headers"] as JsonObject)["Authorization"]!!.jsonPrimitive.content,
-        )
+        assertEquals(serverUrl, entry["url"]!!.jsonPrimitive.content)
+        assertFalse(entry.containsKey("headers"))
         assertFalse(entry.containsKey("disabled"))
-        assertEquals(setOf(builtinName), repository.managedNames().getOrThrow())
+        assertEquals(setOf(serverName), repository.managedNames().getOrThrow())
 
         val firstConfig = configFile.readBytes()
         val firstSidecar = sidecar().readBytes()
         assertTrue(sync(listOf(server())).isSuccess)
         assertArrayEquals(firstConfig, configFile.readBytes())
         assertArrayEquals(firstSidecar, sidecar().readBytes())
-        assertEquals(setOf(builtinName), repository.managedNames().getOrThrow())
+        assertEquals(setOf(serverName), repository.managedNames().getOrThrow())
     }
 
     @Test
     fun syncDoesNotReEnableAServerDisabledInTheRepository() {
         assertTrue(sync(listOf(server())).isSuccess)
-        assertTrue(repository.setEnabled(builtinName, false).isSuccess)
-        assertTrue(entry(builtinName)["disabled"]!!.jsonPrimitive.boolean)
+        assertTrue(repository.setEnabled(serverName, false).isSuccess)
+        assertTrue(entry(serverName)["disabled"]!!.jsonPrimitive.boolean)
 
         assertTrue(sync(listOf(server())).isSuccess)
-        assertTrue(entry(builtinName)["disabled"]!!.jsonPrimitive.boolean)
+        assertTrue(entry(serverName)["disabled"]!!.jsonPrimitive.boolean)
     }
 
     @Test
     fun syncDoesNotOverwriteAUserEditedEntry() {
         writeConfig(
-            """{"mcp":{"servers":{"$builtinName":{"type":"remote","url":"https://user-edited.example/mcp"}}}}""",
+            """{"mcp":{"servers":{"$serverName":{"type":"remote","url":"https://user-edited.example/mcp"}}}}""",
         )
         val before = configFile.readBytes()
 
@@ -147,11 +143,11 @@ class McpConfigSyncTest {
     @Test
     fun syncDisablesManagedEntryWhenTheDatabaseServerTurnsOff() {
         assertTrue(sync(listOf(server())).isSuccess)
-        assertFalse(entry(builtinName).containsKey("disabled"))
+        assertFalse(entry(serverName).containsKey("disabled"))
 
         assertTrue(sync(listOf(server(enabled = false))).isSuccess)
-        assertTrue(entry(builtinName)["disabled"]!!.jsonPrimitive.boolean)
-        assertEquals(setOf(builtinName), repository.managedNames().getOrThrow())
+        assertTrue(entry(serverName)["disabled"]!!.jsonPrimitive.boolean)
+        assertEquals(setOf(serverName), repository.managedNames().getOrThrow())
     }
 
     @Test
@@ -224,10 +220,10 @@ class McpConfigSyncTest {
     @Test
     fun explicitToggleReenablesAManagedEntry() {
         assertTrue(sync(listOf(server())).isSuccess)
-        assertTrue(repository.setEnabled(builtinName, false).isSuccess)
+        assertTrue(repository.setEnabled(serverName, false).isSuccess)
 
         assertTrue(McpConfigSync.setEnabled(repository, server(), true).isSuccess)
 
-        assertFalse(entry(builtinName)["disabled"]!!.jsonPrimitive.boolean)
+        assertFalse(entry(serverName)["disabled"]!!.jsonPrimitive.boolean)
     }
 }

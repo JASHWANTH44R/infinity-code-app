@@ -79,7 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.infinitycode.R
-import com.infinitycode.browser.LocalDevServerDetector
+import com.infinitycode.terminal.LocalDevServerDetector
 import com.infinitycode.terminal.TerminalInputEncoder
 import com.infinitycode.terminal.TerminalKey
 import com.infinitycode.terminal.emulator.TermuxBridgeSessionAdapter
@@ -113,7 +113,7 @@ fun TerminalPane(
     compactMode: Boolean = false,
     fontSizeSp: Float = 12f,
     modifier: Modifier = Modifier,
-    onOpenLocalServerInBrowser: (String) -> Unit = {},
+    onOpenLocalServer: (String) -> Unit = {},
 ) {
     val palette = LocalTerminalPalette.current
     val clipboard = LocalClipboardManager.current
@@ -433,7 +433,7 @@ fun TerminalPane(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
-                        onClick = { onOpenLocalServerInBrowser(detectedServer.url) },
+                        onClick = { onOpenLocalServer(detectedServer.url) },
                         modifier = Modifier.testTag("terminal_open_in_browser_button"),
                     ) {
                         Text(

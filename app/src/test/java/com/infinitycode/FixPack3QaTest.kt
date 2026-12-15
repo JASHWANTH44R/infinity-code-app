@@ -206,7 +206,6 @@ class FixPack3QaTest {
         var modelSettingsClicks = 0
         var mcpClicks = 0
         var mcpServersClicks = 0
-        var automationClicks = 0
         var pluginClicks = 0
         var aboutClicks = 0
 
@@ -297,7 +296,6 @@ class FixPack3QaTest {
                     onRepairOpenCode = {},
                     onOpenDiagnostics = { diagnosticsClicks++ },
                     onOpenAbout = { aboutClicks++ },
-                    onOpenAutomation = { automationClicks++ },
                 )
             }
         }
@@ -350,7 +348,6 @@ class FixPack3QaTest {
         composeRule.onNodeWithTag("settings_opencode_manager_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_model_settings_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_mcp_servers_button").performScrollTo().performClick()
-        composeRule.onNodeWithTag("settings_automation_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_plugin_manager_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_linux_env_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_diagnostics_button").performScrollTo().performClick()
@@ -358,7 +355,6 @@ class FixPack3QaTest {
         assertEquals(1, openCodeMgrClicks)
         assertEquals(1, modelSettingsClicks)
         assertEquals(1, mcpServersClicks)
-        assertEquals(1, automationClicks)
         assertEquals(1, pluginClicks)
         assertEquals(1, linuxEnvClicks)
         assertEquals(1, diagnosticsClicks)

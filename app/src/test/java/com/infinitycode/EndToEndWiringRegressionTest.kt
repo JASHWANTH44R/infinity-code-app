@@ -1,10 +1,6 @@
 package com.infinitycode
 
 import android.app.Application
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebView
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,7 +11,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,10 +29,10 @@ import com.infinitycode.data.db.MessageRole
 import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.LinuxDistro
 import com.infinitycode.model.PersistedInstallState
-import com.infinitycode.ui.screens.BrowserScreen
+
 import com.infinitycode.ui.screens.MainWorkspaceShell
 import com.infinitycode.ui.theme.InfinityCodeTheme
-import com.infinitycode.viewmodel.BrowserViewModel
+
 import com.infinitycode.viewmodel.ChatScreenUiState
 import com.infinitycode.viewmodel.ChatViewModel
 import com.infinitycode.viewmodel.EditorViewModel
@@ -75,20 +70,6 @@ class EndToEndWiringRegressionTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        app.getSharedPreferences("infinity_browser_prefs", android.content.Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
-    }
-
-    private fun collectWebViews(root: View, out: MutableList<WebView>) {
-        if (root is WebView) {
-            out.add(root)
-        } else if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                collectWebViews(root.getChildAt(i), out)
-            }
-        }
     }
 
     private fun waitUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
@@ -100,113 +81,6 @@ class EndToEndWiringRegressionTest {
         }
         ShadowLooper.idleMainLooper()
         assertTrue("Condition did not become true within ${timeoutMs}ms", predicate())
-    }
-
-    @Test
-    fun browserTabSwitchingSwapsDisplayedWebViewAndBackHandlerNavigatesHistory() {
-        val vm = BrowserViewModel(app)
-        var rootView: View? = null
-        var backDispatcherOwner: androidx.activity.OnBackPressedDispatcherOwner? = null
-        var exitCount = 0
-
-        composeRule.setContent {
-            val state = vm.uiState.collectAsStateWithLifecycle().value
-            rootView = LocalView.current
-            backDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
-            InfinityCodeTheme {
-                BrowserScreen(
-                    uiState = state,
-                    onAddressInputChange = vm::updateAddressInput,
-                    onNavigate = { url -> vm.navigateTo(url) },
-                    onBack = vm::requestBack,
-                    onForward = vm::requestForward,
-                    onReload = vm::requestReload,
-                    onStop = vm::requestStop,
-                    onNewTab = { vm.openNewTab() },
-                    onSelectTab = vm::selectTab,
-                    onCloseTab = vm::closeTab,
-                    onCloseAllTabs = vm::closeAllTabs,
-                    onUndoCloseAllTabs = vm::undoCloseAllTabs,
-                    onDismissUndoCloseAll = vm::dismissUndoCloseAll,
-                    onToggleBookmark = vm::toggleBookmarkForActiveTab,
-                    onAddBookmark = vm::addBookmark,
-                    onRemoveBookmark = vm::removeBookmark,
-                    onClearHistory = vm::clearHistory,
-                    onClearConsole = vm::clearConsoleForActiveTab,
-                    onWebPageStarted = vm::recordWebPageStarted,
-                    onWebProgress = vm::recordWebProgress,
-                    onWebPageFinished = vm::recordWebPageFinished,
-                    onWebError = vm::recordWebError,
-                    onConsoleMessage = vm::recordConsoleMessage,
-                    onJsDialog = vm::onJsDialog,
-                    onAnswerJsDialog = vm::answerJsDialog,
-                    onUnlockAgent = vm::unlockAgentControl,
-                    onConsumeUploadPath = vm::consumePendingUploadPath,
-                    enableLiveWebView = true,
-                    onExitBrowser = { exitCount++ },
-                )
-            }
-        }
-
-        // Navigate tab 1
-        composeRule.runOnIdle {
-            vm.navigateTo("http://127.0.0.1:3001")
-        }
-        composeRule.waitForIdle()
-        val tab1Id = vm.uiState.value.activeTab!!.id
-        val attachedTab1 = mutableListOf<WebView>()
-        composeRule.runOnIdle { collectWebViews(rootView!!, attachedTab1) }
-        assertEquals(1, attachedTab1.size)
-        val tab1WebView = attachedTab1.single()
-
-        // Open tab 2 and verify a DIFFERENT WebView instance is now attached on screen (not stuck on tab 1's WebView).
-        composeRule.runOnIdle {
-            vm.openNewTab("http://127.0.0.1:3002")
-        }
-        composeRule.waitForIdle()
-        val tab2Id = vm.uiState.value.activeTab!!.id
-        assertNotEquals(tab1Id, tab2Id)
-        val attachedTab2 = mutableListOf<WebView>()
-        composeRule.runOnIdle { collectWebViews(rootView!!, attachedTab2) }
-        assertEquals(1, attachedTab2.size)
-        val tab2WebView = attachedTab2.single()
-        assertNotEquals(
-            "Switching browser tabs must attach the selected tab's WebView rather than keeping tab 1's view",
-            System.identityHashCode(tab1WebView),
-            System.identityHashCode(tab2WebView),
-        )
-
-        // Switching back to tab 1 reattaches tab 1's pooled WebView instance.
-        composeRule.runOnIdle {
-            vm.selectTab(tab1Id)
-        }
-        composeRule.waitForIdle()
-        val reattachedTab1 = mutableListOf<WebView>()
-        composeRule.runOnIdle { collectWebViews(rootView!!, reattachedTab1) }
-        assertEquals(1, reattachedTab1.size)
-        assertEquals(
-            System.identityHashCode(tab1WebView),
-            System.identityHashCode(reattachedTab1.single()),
-        )
-
-        // System Back when activeTab.canGoBack == true triggers onBack (goBackNonce++) instead of exiting.
-        val initialBackNonce = vm.uiState.value.activeTab!!.goBackNonce
-        composeRule.runOnIdle {
-            vm.recordWebPageFinished(
-                tabId = tab1Id,
-                url = "http://127.0.0.1:3001/docs",
-                title = "Docs",
-                canGoBack = true,
-                canGoForward = false,
-            )
-        }
-        composeRule.waitForIdle()
-        composeRule.runOnIdle {
-            backDispatcherOwner!!.onBackPressedDispatcher.onBackPressed()
-        }
-        composeRule.waitForIdle()
-        assertEquals(initialBackNonce + 1, vm.uiState.value.activeTab!!.goBackNonce)
-        assertEquals(0, exitCount)
     }
 
     @Test

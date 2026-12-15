@@ -1,8 +1,6 @@
 package com.infinitycode.mcp.local
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,18 +21,18 @@ class LanguageToolset(context: Context) : LocalMcpToolset {
         "Inspect the app's English string resources. Infinity Code has no translation layer yet, " +
             "so these tools are read-only."
 
-    override fun tools(): List<AutomationToolSchema> = listOf(
-        AutomationToolSchema(
+    override fun tools(): List<McpToolSchema> = listOf(
+        McpToolSchema(
             name = TOOL_LIST,
             description = "List the app's locales and the number of string resources.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_STRINGS,
             description = "Return all string resource keys and their English values.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_GET,
             description = "Return one string resource value by its key (for example app_name).",
             inputSchema = McpSchemas.objectSchema(
@@ -42,7 +40,7 @@ class LanguageToolset(context: Context) : LocalMcpToolset {
                 required = listOf("key"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_FIND,
             description = "Find string resources whose key or value contains a query.",
             inputSchema = McpSchemas.objectSchema(
@@ -52,7 +50,7 @@ class LanguageToolset(context: Context) : LocalMcpToolset {
         ),
     )
 
-    override suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult =
+    override suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult =
         when (toolName) {
             TOOL_LIST -> {
                 val locales = resources.configuration.locales

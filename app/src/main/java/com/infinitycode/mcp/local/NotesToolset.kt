@@ -1,8 +1,6 @@
 package com.infinitycode.mcp.local
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import java.io.File
 import java.util.UUID
 import org.json.JSONArray
@@ -129,8 +127,8 @@ class NotesToolset(context: Context) : LocalMcpToolset {
         "Local notes and to-do text stored on this device. Use notes_list to find ids, then " +
             "notes_get / notes_update / notes_append / notes_delete."
 
-    override fun tools(): List<AutomationToolSchema> = listOf(
-        AutomationToolSchema(
+    override fun tools(): List<McpToolSchema> = listOf(
+        McpToolSchema(
             name = TOOL_LIST,
             description = "List notes, newest first. Optional query filters title and body.",
             inputSchema = McpSchemas.objectSchema(
@@ -140,7 +138,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
                 ),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_GET,
             description = "Return one note, including its full text.",
             inputSchema = McpSchemas.objectSchema(
@@ -148,7 +146,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
                 required = listOf("id"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_CREATE,
             description = "Create a note and return its new id.",
             inputSchema = McpSchemas.objectSchema(
@@ -159,7 +157,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
                 required = listOf("title", "text"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_UPDATE,
             description = "Replace a note's title and/or body.",
             inputSchema = McpSchemas.objectSchema(
@@ -171,7 +169,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
                 required = listOf("id"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_APPEND,
             description = "Append text to the end of a note.",
             inputSchema = McpSchemas.objectSchema(
@@ -182,7 +180,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
                 required = listOf("id", "text"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_DELETE,
             description = "Delete a note by id.",
             inputSchema = McpSchemas.objectSchema(
@@ -192,7 +190,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
         ),
     )
 
-    override suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult =
+    override suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult =
         when (toolName) {
             TOOL_LIST -> list(arguments)
             TOOL_GET -> get(arguments)
@@ -203,7 +201,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
             else -> mcpFail("Unknown notes tool '$toolName'.")
         }
 
-    private fun list(arguments: JSONObject): AutomationToolCallResult {
+    private fun list(arguments: JSONObject): McpToolCallResult {
         val query = arguments.optString("query", "").trim()
         val limit = arguments.optInt("limit", 20).coerceIn(1, 100)
         val all = store.list()
@@ -219,13 +217,13 @@ class NotesToolset(context: Context) : LocalMcpToolset {
         return mcpJson(JSONObject().put("count", filtered.size).put("notes", array))
     }
 
-    private fun get(arguments: JSONObject): AutomationToolCallResult {
+    private fun get(arguments: JSONObject): McpToolCallResult {
         val id = arguments.optString("id", "").trim()
         val note = store.get(id) ?: return mcpFail("No note with id '$id'. Find ids with notes_list.")
         return mcpJson(noteJson(note, full = true))
     }
 
-    private fun create(arguments: JSONObject): AutomationToolCallResult {
+    private fun create(arguments: JSONObject): McpToolCallResult {
         val title = arguments.optString("title", "").trim()
         val text = arguments.optString("text")
         if (title.isEmpty() && text.isEmpty()) return mcpFail("Pass a title or text.")
@@ -233,7 +231,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
         return mcpJson(noteJson(note, full = true))
     }
 
-    private fun update(arguments: JSONObject): AutomationToolCallResult {
+    private fun update(arguments: JSONObject): McpToolCallResult {
         val id = arguments.optString("id", "").trim()
         val hasTitle = arguments.has("title") && !arguments.isNull("title")
         val hasText = arguments.has("text") && !arguments.isNull("text")
@@ -246,7 +244,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
         return mcpJson(noteJson(note, full = true))
     }
 
-    private fun append(arguments: JSONObject): AutomationToolCallResult {
+    private fun append(arguments: JSONObject): McpToolCallResult {
         val id = arguments.optString("id", "").trim()
         val text = arguments.optString("text", "")
         if (text.isBlank()) return mcpFail("Pass text to append.")
@@ -254,7 +252,7 @@ class NotesToolset(context: Context) : LocalMcpToolset {
         return mcpJson(noteJson(note, full = true))
     }
 
-    private fun delete(arguments: JSONObject): AutomationToolCallResult {
+    private fun delete(arguments: JSONObject): McpToolCallResult {
         val id = arguments.optString("id", "").trim()
         val removed = store.delete(id)
         if (!removed) return mcpFail("No note with id '$id'.")

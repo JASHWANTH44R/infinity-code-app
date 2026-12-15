@@ -7,17 +7,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * Preset ids this screen currently exposes. The plugin picker and the Android automation server are
- * hidden: automation (plus the REA analysis tools) is already provided by the old DB-backed MCP
- * Manager on the first loopback server, and the plugin picker needs a plugin runtime that Infinity
- * Code does not have yet.
+ * Preset ids this screen currently exposes. The plugin picker is hidden because it needs a
+ * plugin runtime that Infinity Code does not have yet.
  *
  * The remaining local presets are served by the second loopback server (`LocalMcpHttpServer` on
- * port 4098): Browser, Terminal, Notes, Theme, Language, Plugin developer and REA.
+ * port 4098): Terminal, Notes, Theme, Language, Plugin developer and REA.
  */
 val availablePresetIds: Set<String> = setOf(
     "plugin_developer",
-    "browser",
     "terminal",
     "notes",
     "theme",

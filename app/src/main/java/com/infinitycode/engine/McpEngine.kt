@@ -1,7 +1,5 @@
 package com.infinitycode.engine
 
-import com.infinitycode.automation.AutomationMcpCatalog
-import com.infinitycode.automation.AutomationRuntimeBridge
 import com.infinitycode.data.db.McpPermissionPolicy
 import com.infinitycode.data.db.McpServerEntity
 import com.infinitycode.data.db.McpTransport
@@ -132,11 +130,8 @@ class McpEngine(
             }.getOrDefault(emptyMap())
         }
 
-        fun isBuiltinAutomationServer(server: McpServerEntity): Boolean =
-            server.id == AutomationMcpCatalog.BUILTIN_SERVER_ID
-
         fun requiresExplicitConsent(server: McpServerEntity): Boolean =
-            server.mcpTransport == McpTransport.STDIO || isBuiltinAutomationServer(server)
+            server.mcpTransport == McpTransport.STDIO
 
         fun evaluateToolPermission(server: McpServerEntity, toolName: String): McpPermissionPolicy {
             if (!server.enabled) return McpPermissionPolicy.DENY
@@ -196,20 +191,7 @@ class McpEngine(
                 )
             }
             McpTransport.HTTP -> {
-                if (isBuiltinAutomationServer(server) && !server.userConsented) {
-                    return@withContext McpTestResult(
-                        success = false,
-                        status = "Consent Required",
-                        error = "Built-in '${server.name}' cannot connect until you explicitly grant consent.",
-                        logs = listOf("Blocked automation MCP connection: user consent not granted."),
-                    )
-                }
-                val effectiveUrl = if (isBuiltinAutomationServer(server)) {
-                    val livePort = AutomationRuntimeBridge.scopeState.value.loopbackPort
-                    "http://127.0.0.1:$livePort${AutomationMcpCatalog.ENDPOINT_PATH}"
-                } else {
-                    server.endpointUrl.trim()
-                }
+                val effectiveUrl = server.endpointUrl.trim()
                 if (!effectiveUrl.startsWith("http://") && !effectiveUrl.startsWith("https://")) {
                     return@withContext McpTestResult(
                         success = false,
@@ -217,11 +199,7 @@ class McpEngine(
                         error = "MCP HTTP endpoint must start with https:// or http://.",
                     )
                 }
-                val effectiveEnv = if (isBuiltinAutomationServer(server) && decryptedEnv["MCP_AUTH_HEADER"].isNullOrBlank()) {
-                    decryptedEnv + ("MCP_AUTH_HEADER" to "Bearer ${AutomationRuntimeBridge.loopbackBearerToken}")
-                } else {
-                    decryptedEnv
-                }
+                val effectiveEnv = decryptedEnv
                 val mergedSecrets = knownSecrets + listOfNotNull(effectiveEnv["MCP_AUTH_HEADER"]?.takeIf { it.length >= 6 })
                 testHttpMcp(url = effectiveUrl, env = effectiveEnv, timeoutMs = timeoutMs, knownSecrets = mergedSecrets)
             }

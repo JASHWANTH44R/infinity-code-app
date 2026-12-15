@@ -1,12 +1,12 @@
 package com.infinitycode.analysis
 
-import com.infinitycode.automation.AutomationToolSchema
+import com.infinitycode.mcp.local.McpToolSchema
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Static APK/binary analysis tools exposed to the connected agent over the local loopback MCP
- * server, exactly like the `automation_*` tools.
+ * server.
  *
  * These are **read-only static analysis** tools (the same class as JADX / apktool used by
  * developers and security researchers on apps they own or are authorized to analyze):
@@ -46,8 +46,8 @@ object AnalysisToolCatalog {
     private fun prop(type: String, description: String): JSONObject =
         JSONObject().put("type", type).put("description", description)
 
-    val tools: List<AutomationToolSchema> = listOf(
-        AutomationToolSchema(
+    val tools: List<McpToolSchema> = listOf(
+        McpToolSchema(
             name = TOOL_DECOMPILE_JAVA,
             description = "STATIC analysis: decompile an APK's Java/Kotlin classes with JADX into " +
                 "readable sources. Reads a file already inside the Linux workspace; never runs the APK. " +
@@ -60,7 +60,7 @@ object AnalysisToolCatalog {
                 required = listOf("path"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_READ_MANIFEST,
             description = "STATIC analysis: decode an APK's AndroidManifest.xml and resources with " +
                 "apktool, and return the declared permissions, components (activities/services/" +
@@ -72,7 +72,7 @@ object AnalysisToolCatalog {
                 required = listOf("path"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_INSPECT_NATIVE_LIB,
             description = "STATIC analysis: report basic information about a native .so library " +
                 "(architecture, file type, section sizes and exported/dynamic symbols) using objdump/readelf.",

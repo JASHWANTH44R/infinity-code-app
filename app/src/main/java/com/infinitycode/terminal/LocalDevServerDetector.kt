@@ -1,4 +1,4 @@
-package com.infinitycode.browser
+package com.infinitycode.terminal
 
 data class DetectedLocalServer(
     val url: String,

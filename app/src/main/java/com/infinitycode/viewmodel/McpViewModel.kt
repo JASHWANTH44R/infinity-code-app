@@ -3,8 +3,6 @@ package com.infinitycode.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.infinitycode.automation.AutomationMcpCatalog
-import com.infinitycode.automation.AutomationRuntimeBridge
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.data.db.InfinityDatabase
 import com.infinitycode.data.db.McpPermissionPolicy
@@ -66,19 +64,8 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                if (dao.getById(AutomationMcpCatalog.BUILTIN_SERVER_ID) == null) {
-                    dao.upsert(AutomationRuntimeBridge.createBuiltinMcpServerEntity())
-                }
-            }
             dao.observeAll().collect { list ->
-                val builtin = list.firstOrNull { it.id == AutomationMcpCatalog.BUILTIN_SERVER_ID }
-                AutomationRuntimeBridge.syncBuiltinMcpServerState(builtin)
-                // Pin built-in automation server first for visibility
-                val ordered = list.sortedWith(
-                    compareByDescending<McpServerEntity> { it.id == AutomationMcpCatalog.BUILTIN_SERVER_ID }
-                        .thenBy { it.name.lowercase() }
-                )
+                val ordered = list.sortedBy { it.name.lowercase() }
                 _uiState.update { it.copy(servers = ordered) }
             }
         }
@@ -160,14 +147,9 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
             val srv = dao.getById(serverId) ?: return@launch
             val updated = srv.copy(
                 consentApproved = true,
-                enabled = if (McpEngine.isBuiltinAutomationServer(srv)) true else srv.enabled,
-                lastStatus = if (McpEngine.isBuiltinAutomationServer(srv)) "Built-in · Consented" else srv.lastStatus,
                 updatedAtMs = System.currentTimeMillis(),
             )
             dao.upsert(updated)
-            if (McpEngine.isBuiltinAutomationServer(updated)) {
-                AutomationRuntimeBridge.syncBuiltinMcpServerState(updated)
-            }
             syncMcpToOpenCodeConfig(reenabled = updated.takeIf { !srv.enabled && updated.enabled })
             _uiState.update { it.copy(bannerMessage = "Granted execution consent for '${srv.name}'.") }
         }
@@ -178,9 +160,6 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
             val srv = dao.getById(serverId) ?: return@launch
             val updated = srv.copy(enabled = enabled, updatedAtMs = System.currentTimeMillis())
             dao.upsert(updated)
-            if (McpEngine.isBuiltinAutomationServer(updated)) {
-                AutomationRuntimeBridge.syncBuiltinMcpServerState(updated)
-            }
             syncMcpToOpenCodeConfig(reenabled = updated.takeIf { enabled })
         }
     }
@@ -190,9 +169,6 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
             val srv = dao.getById(serverId) ?: return@launch
             val updated = srv.copy(serverPermissionId = policy.id, updatedAtMs = System.currentTimeMillis())
             dao.upsert(updated)
-            if (McpEngine.isBuiltinAutomationServer(updated)) {
-                AutomationRuntimeBridge.syncBuiltinMcpServerState(updated)
-            }
         }
     }
 
@@ -206,19 +182,10 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
                 updatedAtMs = System.currentTimeMillis(),
             )
             dao.upsert(updated)
-            if (McpEngine.isBuiltinAutomationServer(updated)) {
-                AutomationRuntimeBridge.syncBuiltinMcpServerState(updated)
-            }
         }
     }
 
     fun deleteServer(serverId: String) {
-        if (serverId == AutomationMcpCatalog.BUILTIN_SERVER_ID) {
-            _uiState.update {
-                it.copy(errorMessage = "Built-in 'infinity_automation_mcp' cannot be removed. Disable it with the switch instead.")
-            }
-            return
-        }
         viewModelScope.launch {
             val srv = dao.getById(serverId) ?: return@launch
             dao.deleteById(serverId)
@@ -294,8 +261,6 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
                 McpConfigSync.sync(
                     repository = repository,
                     servers = allServers,
-                    builtinUrl = "http://127.0.0.1:${AutomationRuntimeBridge.scopeState.value.loopbackPort}${AutomationMcpCatalog.ENDPOINT_PATH}",
-                    builtinBearerToken = AutomationRuntimeBridge.loopbackBearerToken,
                 ).getOrThrow()
                 reenabled?.let { McpConfigSync.setEnabled(repository, it, true).getOrThrow() }
             }

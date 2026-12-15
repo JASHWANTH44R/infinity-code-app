@@ -15,7 +15,6 @@ import androidx.lifecycle.viewModelScope
 import com.infinitycode.announcements.AnnouncementRefreshSignal
 import com.infinitycode.announcements.AnnouncementRepository
 import com.infinitycode.announcements.AnnouncementUiState
-import com.infinitycode.automation.AutomationRuntimeBridge
 import com.infinitycode.data.ActiveModelTarget
 import com.infinitycode.data.ChatHistoryFilter
 import com.infinitycode.data.ChatRepository
@@ -41,10 +40,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import com.infinitycode.data.checkpoint.CheckpointMeta
-import com.infinitycode.data.checkpoint.ProjectCheckpointManager
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.delay
@@ -99,7 +95,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val openCodeClient = OpenCodeClient()
     private val modelCatalogRepo = ModelCatalogRepository(db.modelCatalogDao(), openCodeClient)
     private val prootRunner = ProotRunner(application)
-    private val checkpointManager = ProjectCheckpointManager(application, prootRunner)
     private val announcementRepo = AnnouncementRepository(
         announcementDao = db.announcementDao(),
         prefsRepo = prefsRepo,
@@ -386,10 +381,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _activeChatId.flatMapLatest { localId ->
                 if (localId.isNullOrBlank()) flowOf(null) else chatRepo.observeSession(localId)
             }.collect { session ->
-                AutomationRuntimeBridge.setActiveChatScope(
-                    chatLocalId = session?.localId,
-                    automationEnabled = session?.automationEnabled == true,
-                )
                 _chatUiState.update { state ->
                     val switchedSession = state.activeSession?.localId != session?.localId
                     if (switchedSession) {
@@ -421,7 +412,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     olderMessages = emptyList()
                     olderMessagesChatId = chatId
                     hasOlderKnown = msgs.size >= MESSAGE_WINDOW
-                    refreshCheckpoints()
                 }
                 val windowStart = msgs.firstOrNull()?.createdAtMs ?: Long.MAX_VALUE
                 val merged = (olderMessages.filter { it.createdAtMs < windowStart } + msgs)
@@ -706,35 +696,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-        }
-    }
-
-    /**
-     * Per-chat opt-in toggle ("Allow this chat to control my phone").
-     * Strictly scoped to the active chat (default OFF, never global).
-     */
-    fun setActiveChatAutomationEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            var session = _chatUiState.value.activeSession
-            if (session == null) {
-                if (!enabled) {
-                    AutomationRuntimeBridge.setActiveChatScope(null, false)
-                    return@launch
-                }
-                val target = resolveActiveModelTarget()
-                session = chatRepo.createSession(
-                    openCodeSessionId = null,
-                    title = "New chat",
-                    projectName = _chatUiState.value.pendingProjectName,
-                    providerId = target?.savedProvider?.id ?: target?.openCodeProviderId,
-                    modelId = target?.modelId,
-                    reasoningVariant = _chatUiState.value.selectedReasoningVariant,
-                )
-                _activeChatId.value = session.localId
-                prefsRepo.setActiveChatLocalId(session.localId)
-            }
-            chatRepo.setAutomationEnabled(session.localId, enabled)
-            AutomationRuntimeBridge.setActiveChatScope(session.localId, enabled)
         }
     }
 
@@ -1682,121 +1643,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
     }
 
-    // ------------------------------------------------------------------ checkpoints
-
-    private fun refreshCheckpoints() {
-        val chatId = _activeChatId.value ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val metas = checkpointManager.list(chatId)
-            withContext(Dispatchers.Main) {
-                if (_activeChatId.value == chatId) {
-                    _chatUiState.update { state ->
-                        state.copy(
-                            checkpoints = metas.map { meta ->
-                                CheckpointUiState(
-                                    id = meta.id,
-                                    createdAtMs = meta.createdAtMs,
-                                    promptPreview = meta.promptPreview,
-                                    isPreRestore = meta.isPreRestore,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun previewCheckpoint(checkpointId: String) {
-        val chatId = _activeChatId.value ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val meta = checkpointManager.list(chatId).firstOrNull { it.id == checkpointId }
-            if (meta == null) {
-                withContext(Dispatchers.Main) {
-                    _chatUiState.update { it.copy(errorMessage = "Checkpoint no longer exists.") }
-                }
-                return@launch
-            }
-            val preview = checkpointManager.preview(prefsRepo.getSnapshot().selectedDistro, meta)
-            withContext(Dispatchers.Main) {
-                _chatUiState.update { state ->
-                    state.copy(
-                        checkpointPreview = CheckpointPreviewUiState(
-                            checkpointId = preview.checkpointId,
-                            modified = preview.modified,
-                            deleted = preview.deleted,
-                            recreated = preview.recreated,
-                            warnings = preview.warnings,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    fun dismissCheckpointPreview() {
-        _chatUiState.update { it.copy(checkpointPreview = null) }
-    }
-
-    /**
-     * Restores [checkpointId]: files are put back from the snapshot (a pre-restore
-     * checkpoint is taken first, so the restore can itself be undone), and the local
-     * chat is rewound to before that checkpoint's message.
-     */
-    fun restoreCheckpoint(checkpointId: String) {
-        if (_chatUiState.value.isStreaming) return
-        val chatId = _activeChatId.value ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val meta = checkpointManager.list(chatId).firstOrNull { it.id == checkpointId }
-            if (meta == null) {
-                withContext(Dispatchers.Main) {
-                    _chatUiState.update { it.copy(checkpointPreview = null, errorMessage = "Checkpoint no longer exists.") }
-                }
-                return@launch
-            }
-            val result = checkpointManager.restore(prefsRepo.getSnapshot().selectedDistro, meta)
-            withContext(Dispatchers.Main) {
-                result.onSuccess {
-                    val userId = meta.userMessageId
-                    if (userId != null) {
-                        val msgs = _chatUiState.value.messages
-                        val idx = msgs.indexOfFirst { it.id == userId }
-                        if (idx >= 0) {
-                            viewModelScope.launch(Dispatchers.IO) {
-                                msgs.drop(idx).forEach { chatRepo.deleteMessage(chatId, it.id) }
-                            }
-                        }
-                    }
-                    _chatUiState.update { it.copy(checkpointPreview = null, errorMessage = null) }
-                    refreshCheckpoints()
-                }.onFailure { error ->
-                    _chatUiState.update { state ->
-                        state.copy(
-                            checkpointPreview = null,
-                            errorMessage = "Restore failed: ${error.message ?: "unknown error"}",
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun deleteCheckpoint(checkpointId: String) {
-        val chatId = _activeChatId.value ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val meta = checkpointManager.list(chatId).firstOrNull { it.id == checkpointId } ?: return@launch
-            checkpointManager.delete(prefsRepo.getSnapshot().selectedDistro, meta)
-            withContext(Dispatchers.Main) {
-                _chatUiState.update { state ->
-                    state.copy(
-                        checkpoints = state.checkpoints.filterNot { it.id == checkpointId },
-                        checkpointPreview = if (state.checkpointPreview?.checkpointId == checkpointId) null else state.checkpointPreview,
-                    )
-                }
-            }
-        }
-    }
-
     private suspend fun executeRealOpenCodeTurn(
         prompt: String,
         attachments: List<ComposerAttachment>,
@@ -1965,23 +1811,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-        }
-
-        // Project checkpoint before the agent touches files (AntiGem-style): bounded wait,
-        // skipped silently for chats without a project or when the guest copy fails.
-        if (persistUserMessage && !activeProjectDirectory.isNullOrBlank()) {
-            val lastUserId = chatRepo.getMessages(localSession.localId)
-                .lastOrNull { it.messageRole == MessageRole.USER }?.id
-            withTimeoutOrNull(30_000L) {
-                checkpointManager.createBeforeTurn(
-                    distro = prefsRepo.getSnapshot().selectedDistro,
-                    chatLocalId = localSession.localId,
-                    projectGuestPath = activeProjectDirectory!!,
-                    promptPreview = prompt,
-                    userMessageId = lastUserId,
-                )
-            }
-            refreshCheckpoints()
         }
 
         activeStreamJob?.cancel()

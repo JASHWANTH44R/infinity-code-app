@@ -89,7 +89,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.infinitycode.R
-import com.infinitycode.browser.LocalDevServerDetector
+import com.infinitycode.terminal.LocalDevServerDetector
 import com.infinitycode.terminal.TerminalTabState
 import com.infinitycode.terminal.emulator.TermuxEmulatorBridge
 import com.infinitycode.terminal.keys.ExtraKey

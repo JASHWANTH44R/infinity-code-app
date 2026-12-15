@@ -1,8 +1,6 @@
 package com.infinitycode.mcp.local
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.model.AppThemeMode
 import org.json.JSONArray
@@ -22,18 +20,18 @@ class ThemeToolset(context: Context) : LocalMcpToolset {
         "Read or switch the app's appearance. Use theme_set_mode to change light/dark/system; " +
             "the change applies to every screen immediately."
 
-    override fun tools(): List<AutomationToolSchema> = listOf(
-        AutomationToolSchema(
+    override fun tools(): List<McpToolSchema> = listOf(
+        McpToolSchema(
             name = TOOL_LIST,
             description = "List the available app theme modes.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_GET,
             description = "Return the current app theme mode.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_SET_MODE,
             description = "Switch the app theme. mode is one of system, light, dark.",
             inputSchema = McpSchemas.objectSchema(
@@ -48,7 +46,7 @@ class ThemeToolset(context: Context) : LocalMcpToolset {
         ),
     )
 
-    override suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult =
+    override suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult =
         when (toolName) {
             TOOL_LIST -> mcpJson(
                 JSONObject().put(

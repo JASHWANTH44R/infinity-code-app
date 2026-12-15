@@ -20,9 +20,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InstalledPluginEntity::class,
         CachedAnnouncementEntity::class,
         InstallStageRecordEntity::class,
-        AutomationLogEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class InfinityDatabase : RoomDatabase() {
@@ -34,7 +33,6 @@ abstract class InfinityDatabase : RoomDatabase() {
     abstract fun pluginDao(): PluginDao
     abstract fun announcementDao(): AnnouncementDao
     abstract fun installStageDao(): InstallStageDao
-    abstract fun automationLogDao(): AutomationLogDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -369,6 +367,56 @@ abstract class InfinityDatabase : RoomDatabase() {
             }
         }
 
+        /** Drops the removed phone-automation feature's column and audit-log table. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                try {
+                    db.execSQL("ALTER TABLE `chat_sessions` DROP COLUMN `automationEnabled`")
+                } catch (e: Exception) {
+                    // SQLite < 3.35 (older Android): rebuild the table without the column.
+                    db.execSQL("PRAGMA legacy_alter_table = ON")
+                    db.execSQL("ALTER TABLE `chat_sessions` RENAME TO `chat_sessions_old`")
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `chat_sessions` (
+                            `localId` TEXT NOT NULL,
+                            `openCodeSessionId` TEXT,
+                            `title` TEXT NOT NULL,
+                            `isCustomTitle` INTEGER NOT NULL,
+                            `projectName` TEXT,
+                            `projectPath` TEXT,
+                            `providerId` TEXT,
+                            `modelId` TEXT,
+                            `reasoningVariant` TEXT,
+                            `isArchived` INTEGER NOT NULL,
+                            `lastPreview` TEXT NOT NULL,
+                            `createdAtMs` INTEGER NOT NULL,
+                            `updatedAtMs` INTEGER NOT NULL,
+                            PRIMARY KEY(`localId`)
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        """
+                        INSERT INTO `chat_sessions` (`localId`, `openCodeSessionId`, `title`, `isCustomTitle`,
+                            `projectName`, `projectPath`, `providerId`, `modelId`, `reasoningVariant`,
+                            `isArchived`, `lastPreview`, `createdAtMs`, `updatedAtMs`)
+                        SELECT `localId`, `openCodeSessionId`, `title`, `isCustomTitle`,
+                            `projectName`, `projectPath`, `providerId`, `modelId`, `reasoningVariant`,
+                            `isArchived`, `lastPreview`, `createdAtMs`, `updatedAtMs`
+                        FROM `chat_sessions_old`
+                        """.trimIndent()
+                    )
+                    db.execSQL("DROP TABLE `chat_sessions_old`")
+                    db.execSQL("PRAGMA legacy_alter_table = OFF")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_sessions_updatedAtMs` ON `chat_sessions` (`updatedAtMs`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_sessions_isArchived_updatedAtMs` ON `chat_sessions` (`isArchived`, `updatedAtMs`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_sessions_projectName` ON `chat_sessions` (`projectName`)")
+                }
+                db.execSQL("DROP TABLE IF EXISTS `automation_logs`")
+            }
+        }
+
         @Volatile
         private var INSTANCE: InfinityDatabase? = null
 
@@ -390,6 +438,7 @@ abstract class InfinityDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
+                        MIGRATION_11_12,
                     )
                     .build()
                     .also { INSTANCE = it }

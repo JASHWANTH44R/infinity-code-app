@@ -13,7 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -132,17 +131,12 @@ import com.infinitycode.ui.components.MarkdownMessageView
 import com.infinitycode.ui.theme.ErrorRed
 import com.infinitycode.ui.theme.PlayfairDisplayFamily
 import com.infinitycode.ui.theme.SuccessGreen
-import com.infinitycode.ui.theme.WarningAmber
 import com.infinitycode.viewmodel.ChatAgentMode
 import com.infinitycode.viewmodel.ChatPermissionPolicy
 import com.infinitycode.viewmodel.ChatScreenUiState
 import com.infinitycode.viewmodel.FormAnswerValue
 import com.infinitycode.viewmodel.ComposerAttachment
 import com.infinitycode.viewmodel.ModelCatalogUiState
-
-private fun checkpointTimeLabel(createdAtMs: Long): String =
-    java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
-        .format(java.util.Date(createdAtMs))
 
 private data class HomeSuggestion(
     val icon: ImageVector,
@@ -202,15 +196,10 @@ fun HomeChatScreen(
     onPermissionReply: (decision: String) -> Unit = {},
     onRemoveQueuedPrompt: (Int) -> Unit = {},
     onLoadOlderMessages: () -> Unit = {},
-    onPreviewCheckpoint: (String) -> Unit = {},
-    onRestoreCheckpoint: (String) -> Unit = {},
-    onDeleteCheckpoint: (String) -> Unit = {},
-    onDismissCheckpointPreview: () -> Unit = {},
     onSubmitForm: (Map<String, FormAnswerValue>) -> Unit = {},
     onCancelForm: () -> Unit = {},
     onEditUserMessage: (String) -> Unit = {},
     onRegenerateFromMessage: (String) -> Unit = {},
-    onToggleActiveChatAutomation: (Boolean) -> Unit = {},
     openCommandsNonce: Int = 0,
 ) {
     val context = LocalContext.current
@@ -222,7 +211,6 @@ fun HomeChatScreen(
     var editingCustomAgent by remember { mutableStateOf<CustomAgentConfig?>(null) }
     var pendingCameraCaptureUri by remember { mutableStateOf<Uri?>(null) }
     var showUsageDetailsDialog by remember { mutableStateOf(false) }
-    var showCheckpointsDialog by remember { mutableStateOf(false) }
     var showSlashPaletteDialog by remember { mutableStateOf(false) }
     var showFullModelDialog by remember { mutableStateOf(false) }
     var selectTextMessage by remember { mutableStateOf<ChatMessageEntity?>(null) }
@@ -429,65 +417,6 @@ fun HomeChatScreen(
                 sessionUsage = chatState.sessionUsage,
                 onOpenUsageDetails = { showUsageDetailsDialog = true },
             )
-
-            // Per-chat phone control active banner (ONLY shown when user explicitly enabled it for THIS chat)
-            if (chatState.activeSession?.automationEnabled == true) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = WarningAmber.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .testTag("home_automation_active_banner"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccessibilityNew,
-                            contentDescription = "Phone control enabled for this chat",
-                            tint = WarningAmber,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Phone control ON for this chat",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = { onToggleActiveChatAutomation(false) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_automation_turn_off_button"),
-                        ) {
-                            Text("Turn off")
-                        }
-                    }
-                }
-            }
-
-            if (chatState.checkpoints.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(
-                        onClick = { showCheckpointsDialog = true },
-                        modifier = Modifier.testTag("chat_checkpoints_button"),
-                    ) {
-                        Icon(Icons.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Checkpoints (${chatState.checkpoints.size})")
-                    }
-                }
-            }
 
             if (!isConversationActive) {
                 // Calm Minimal Empty / New Chat Home Screen
@@ -778,119 +707,6 @@ fun HomeChatScreen(
                 },
             )
         }
-    }
-
-    if (showCheckpointsDialog) {
-        AlertDialog(
-            onDismissRequest = { showCheckpointsDialog = false },
-            title = { Text("Project checkpoints") },
-            text = {
-                if (chatState.checkpoints.isEmpty()) {
-                    Text("No checkpoints yet. One is taken before each message in a project chat.")
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("checkpoints_dialog"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        chatState.checkpoints.forEach { checkpoint ->
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth().testTag("checkpoint_item_${checkpoint.id}"),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = if (checkpoint.isPreRestore) {
-                                            "Before restore · " + checkpointTimeLabel(checkpoint.createdAtMs)
-                                        } else {
-                                            checkpointTimeLabel(checkpoint.createdAtMs)
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    if (checkpoint.promptPreview.isNotBlank()) {
-                                        Text(
-                                            text = checkpoint.promptPreview,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                                        TextButton(
-                                            onClick = { onDeleteCheckpoint(checkpoint.id) },
-                                            modifier = Modifier.testTag("checkpoint_delete_${checkpoint.id}"),
-                                        ) {
-                                            Text("Delete", color = MaterialTheme.colorScheme.error)
-                                        }
-                                        TextButton(
-                                            onClick = { onPreviewCheckpoint(checkpoint.id) },
-                                            modifier = Modifier.testTag("checkpoint_restore_${checkpoint.id}"),
-                                        ) {
-                                            Text("Restore…")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCheckpointsDialog = false }) { Text("Close") }
-            },
-        )
-    }
-
-    chatState.checkpointPreview?.let { preview ->
-        AlertDialog(
-            onDismissRequest = onDismissCheckpointPreview,
-            title = { Text("Restore this checkpoint?") },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("checkpoint_preview_dialog"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "Project files will be replaced with this snapshot, and this chat will be rewound to " +
-                            "before that message. A pre-restore checkpoint is taken first, so this can be undone.",
-                    )
-                    if (preview.modified.isNotEmpty()) {
-                        Text("Modified (${preview.modified.size}):", style = MaterialTheme.typography.labelLarge)
-                        preview.modified.take(30).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                    }
-                    if (preview.deleted.isNotEmpty()) {
-                        Text("Will be recreated (${preview.deleted.size}):", style = MaterialTheme.typography.labelLarge)
-                        preview.deleted.take(30).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                    }
-                    if (preview.recreated.isNotEmpty()) {
-                        Text("Will be removed (${preview.recreated.size}):", style = MaterialTheme.typography.labelLarge)
-                        preview.recreated.take(30).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                    }
-                    preview.warnings.forEach { warning ->
-                        Text(warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                    if (preview.modified.isEmpty() && preview.deleted.isEmpty() && preview.recreated.isEmpty() && preview.warnings.isEmpty()) {
-                        Text("No differences detected — files already match this checkpoint.")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onRestoreCheckpoint(preview.checkpointId)
-                        showCheckpointsDialog = false
-                    },
-                    modifier = Modifier.testTag("checkpoint_restore_confirm"),
-                ) {
-                    Text("Restore")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissCheckpointPreview) { Text("Cancel") }
-            },
-        )
     }
 
     chatState.pendingForm?.takeIf { chatState.isStreaming }?.let { form ->

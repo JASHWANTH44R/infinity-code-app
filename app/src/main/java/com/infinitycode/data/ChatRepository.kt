@@ -207,10 +207,6 @@ class ChatRepository(private val chatDao: ChatDao) {
         chatDao.setArchived(localId, archived, nowMs)
     }
 
-    suspend fun setAutomationEnabled(localId: String, enabled: Boolean, nowMs: Long = System.currentTimeMillis()) {
-        chatDao.setAutomationEnabled(localId, enabled, nowMs)
-    }
-
     suspend fun updateOpenCodeSessionId(localId: String, openCodeSessionId: String?, nowMs: Long = System.currentTimeMillis()) {
         chatDao.updateOpenCodeSessionId(localId, openCodeSessionId, nowMs)
     }
@@ -293,7 +289,6 @@ class ChatRepository(private val chatDao: ChatDao) {
             modelId = source.modelId,
             reasoningVariant = source.reasoningVariant,
             isArchived = false,
-            automationEnabled = source.automationEnabled,
             lastPreview = lastPreview,
             createdAtMs = nowMs,
             updatedAtMs = nowMs,

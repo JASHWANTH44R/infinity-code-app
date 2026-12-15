@@ -13,7 +13,7 @@ class McpPresetsTest {
         val all = McpPresets.all()
         assertEquals(
             listOf(
-                "plugin_developer", "browser", "terminal", "android", "notes", "theme",
+                "plugin_developer", "terminal", "notes", "theme",
                 "language", "stitch", "rea", "rea_engine", "craft_anything", "plugin", "custom",
             ),
             all.map { it.id },
@@ -21,9 +21,7 @@ class McpPresetsTest {
         assertEquals(
             listOf(
                 "plugin_developer_mcp",
-                "browser_mcp",
                 "terminal_mcp",
-                "android_automation_mcp",
                 "notes_mcp",
                 "theme_mcp",
                 "language_mcp",
@@ -59,9 +57,7 @@ class McpPresetsTest {
     fun loopbackDraftsUseTheirOwnPath() {
         val expected = mapOf(
             "plugin_developer" to "/plugin_developer",
-            "browser" to "/browser",
             "terminal" to "/terminal",
-            "android" to "/android",
             "notes" to "/notes",
             "theme" to "/theme",
             "language" to "/language",
@@ -78,10 +74,10 @@ class McpPresetsTest {
 
     @Test
     fun blankDeviceKeyOmitsTheHeader() {
-        val browser = McpPresets.all().first { it.id == "browser" }
-        val draft = McpPresets.draftFor(browser, 5000, "   ")!!
+        val terminal = McpPresets.all().first { it.id == "terminal" }
+        val draft = McpPresets.draftFor(terminal, 5000, "   ")!!
         assertEquals("", draft.headers)
-        assertEquals("http://127.0.0.1:5000/browser", draft.url)
+        assertEquals("http://127.0.0.1:5000/terminal", draft.url)
     }
 
     @Test
@@ -117,7 +113,7 @@ class McpPresetsTest {
         )
 
         assertTrue(McpPresets.isAdded(all.first { it.id == "terminal" }, servers))
-        assertFalse(McpPresets.isAdded(all.first { it.id == "browser" }, servers))
+        assertFalse(McpPresets.isAdded(all.first { it.id == "notes" }, servers))
         assertFalse(McpPresets.isAdded(all.first { it.id == "custom" }, servers))
         assertFalse(McpPresets.isAdded(all.first { it.id == "plugin" }, servers))
 

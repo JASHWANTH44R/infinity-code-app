@@ -49,8 +49,8 @@ class McpScreenLogicTest {
     @Test
     fun dbOwnedNameWinsOverRepositoryManagedAndIsLabelled() {
         val row = McpScreenLogic.rowFor(
-            server("infinity_automation_mcp", saved = true),
-            setOf("infinity_automation_mcp"),
+            server("managed_mcp", saved = true),
+            setOf("managed_mcp"),
         )
 
         assertFalse(row.canEdit)
@@ -61,8 +61,8 @@ class McpScreenLogicTest {
     @Test
     fun dbOwnedConfigOnlyServerIsAlsoLocked() {
         val row = McpScreenLogic.rowFor(
-            server("infinity_automation_mcp", saved = false),
-            setOf("infinity_automation_mcp"),
+            server("managed_mcp", saved = false),
+            setOf("managed_mcp"),
         )
 
         assertFalse(row.canEdit)
@@ -86,7 +86,7 @@ class McpScreenLogicTest {
 
         assertEquals(
             listOf(
-                "plugin_developer", "browser", "terminal", "notes", "theme",
+                "plugin_developer", "terminal", "notes", "theme",
                 "language", "stitch", "rea", "rea_engine", "craft_anything", "custom",
             ),
             ids,
@@ -95,11 +95,10 @@ class McpScreenLogicTest {
 
     @Test
     fun availablePresetIdsExposeBothServersToolGroups() {
-        // First loopback server (automation + analysis) is DB-managed and shown via sync.
-        // Second loopback server (4098) serves these tool groups.
+        // DB-managed servers are shown via sync; the loopback server (4098) serves these tool groups.
         assertEquals(
             setOf(
-                "plugin_developer", "browser", "terminal", "notes", "theme",
+                "plugin_developer", "terminal", "notes", "theme",
                 "language", "stitch", "rea", "rea_engine", "craft_anything", "custom",
             ),
             availablePresetIds,

@@ -71,8 +71,6 @@ class InstallPreferencesRepository(
         val CUSTOM_AGENTS_JSON = stringPreferencesKey("custom_agents_json")
         val CHAT_CUSTOM_AGENT_ID = stringPreferencesKey("chat_custom_agent_id")
         val BUNDLED_CODE_PRO_SEEDED = booleanPreferencesKey("bundled_code_pro_seeded")
-        val AUTOMATION_SENSITIVE_PACKAGES_JSON = stringPreferencesKey("automation_sensitive_packages_json")
-        val AUTOMATION_SHELL_ACCESS_ENABLED = booleanPreferencesKey("automation_shell_access_enabled")
         val HIDDEN_PROVIDERS_JSON = stringPreferencesKey("opencode_hidden_providers_json")
         val HIDDEN_MODELS_JSON = stringPreferencesKey("opencode_hidden_models_json")
         val MODEL_PICKER_PROVIDER = stringPreferencesKey("model_picker_provider")
@@ -134,8 +132,6 @@ class InstallPreferencesRepository(
             chatPermissionPolicyId = prefs[Keys.CHAT_PERMISSION_POLICY].orEmpty().ifBlank { "approve_for_me" },
             customAgents = CustomAgentConfig.decodeListFromJson(prefs[Keys.CUSTOM_AGENTS_JSON].orEmpty()),
             selectedCustomAgentId = prefs[Keys.CHAT_CUSTOM_AGENT_ID].orEmpty(),
-            automationSensitivePackages = parseStringSetJson(prefs[Keys.AUTOMATION_SENSITIVE_PACKAGES_JSON].orEmpty()),
-            automationShellAccessEnabled = prefs[Keys.AUTOMATION_SHELL_ACCESS_ENABLED] ?: false,
             hiddenProviderIds = parseStringSetJson(prefs[Keys.HIDDEN_PROVIDERS_JSON].orEmpty()),
             hiddenModelIds = parseStringSetJson(prefs[Keys.HIDDEN_MODELS_JSON].orEmpty()),
             modelPickerProviderId = prefs[Keys.MODEL_PICKER_PROVIDER].orEmpty(),
@@ -279,10 +275,6 @@ class InstallPreferencesRepository(
 
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.installDataStore.edit { it[Keys.THEME_MODE] = mode.id }
-    }
-
-    suspend fun setAutomationShellAccessEnabled(enabled: Boolean) {
-        context.installDataStore.edit { it[Keys.AUTOMATION_SHELL_ACCESS_ENABLED] = enabled }
     }
 
     suspend fun setHiddenProviderIds(ids: Set<String>) {
@@ -520,26 +512,6 @@ class InstallPreferencesRepository(
         return resultList
     }
 
-    suspend fun addAutomationSensitivePackage(packageName: String) {
-        val cleaned = packageName.trim().lowercase()
-        if (cleaned.isEmpty()) return
-        context.installDataStore.edit { prefs ->
-            val current = parseStringSetJson(prefs[Keys.AUTOMATION_SENSITIVE_PACKAGES_JSON].orEmpty()).toMutableSet()
-            current.add(cleaned)
-            prefs[Keys.AUTOMATION_SENSITIVE_PACKAGES_JSON] = encodeStringSetJson(current.toSortedSet())
-        }
-    }
-
-    suspend fun removeAutomationSensitivePackage(packageName: String) {
-        val cleaned = packageName.trim().lowercase()
-        if (cleaned.isEmpty()) return
-        context.installDataStore.edit { prefs ->
-            val current = parseStringSetJson(prefs[Keys.AUTOMATION_SENSITIVE_PACKAGES_JSON].orEmpty()).toMutableSet()
-            current.remove(cleaned)
-            prefs[Keys.AUTOMATION_SENSITIVE_PACKAGES_JSON] = encodeStringSetJson(current.toSortedSet())
-        }
-    }
-
     suspend fun setDismissedSuspiciousStateSignature(signature: String) {
         context.installDataStore.edit { prefs ->
             prefs[Keys.DISMISSED_SUSPICIOUS_STATE_SIGNATURE] = signature.trim()
@@ -570,7 +542,6 @@ class InstallPreferencesRepository(
             it[Keys.CHAT_CUSTOM_AGENT_ID] = ""
             it[Keys.CUSTOM_AGENTS_JSON] = "[]"
             it[Keys.DISMISSED_ANNOUNCEMENT_IDS_JSON] = "[]"
-            it[Keys.AUTOMATION_SENSITIVE_PACKAGES_JSON] = "[]"
         }
     }
 

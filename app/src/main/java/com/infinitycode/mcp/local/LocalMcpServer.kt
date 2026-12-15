@@ -1,8 +1,6 @@
 package com.infinitycode.mcp.local
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -23,15 +21,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * One MCP tool server served at a distinct loopback path (`/browser`, `/terminal`, …).
+ * One MCP tool server served at a distinct loopback path (`/terminal`, `/notes`, …).
  * Implementations are synchronous from the transport's point of view; [execute] may suspend.
  */
 interface LocalMcpToolset {
     val path: String
     val serverName: String
     val instructions: String? get() = null
-    fun tools(): List<AutomationToolSchema>
-    suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult
+    fun tools(): List<McpToolSchema>
+    suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult
 }
 
 /** Small JSON-schema helpers shared by the tool sets. */
@@ -66,16 +64,16 @@ object McpSchemas {
     fun boolean(description: String): JSONObject = JSONObject().put("type", "boolean").put("description", description)
 }
 
-fun mcpOk(text: String): AutomationToolCallResult = AutomationToolCallResult(isError = false, contentText = text)
+fun mcpOk(text: String): McpToolCallResult = McpToolCallResult(isError = false, contentText = text)
 
-fun mcpFail(text: String): AutomationToolCallResult = AutomationToolCallResult(isError = true, contentText = text)
+fun mcpFail(text: String): McpToolCallResult = McpToolCallResult(isError = true, contentText = text)
 
-fun mcpJson(json: JSONObject): AutomationToolCallResult = mcpOk(json.toString(2))
+fun mcpJson(json: JSONObject): McpToolCallResult = mcpOk(json.toString(2))
 
 /**
  * Loopback-only (`127.0.0.1`) HTTP JSON-RPC 2.0 MCP server for the app's own tool sets.
  *
- * Security invariants (same class as the automation server):
+ * Security invariants:
  * - Binds strictly to `127.0.0.1`.
  * - Requires the persistent [LocalMcpAuth] key, accepted as `X-Device-Id` or a Bearer token.
  * - Bounded request body and per-socket read timeout.

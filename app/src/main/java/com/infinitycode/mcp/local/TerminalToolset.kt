@@ -1,8 +1,6 @@
 package com.infinitycode.mcp.local
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
-import com.infinitycode.automation.AutomationToolSchema
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.engine.ProotRunner
 import java.util.concurrent.TimeUnit
@@ -29,8 +27,8 @@ class TerminalToolset(context: Context) : LocalMcpToolset {
         "Run shell commands inside the Linux environment. Commands run in the unprivileged PRoot " +
             "rootfs; use working_dir for a specific folder and timeout_seconds for long builds."
 
-    override fun tools(): List<AutomationToolSchema> = listOf(
-        AutomationToolSchema(
+    override fun tools(): List<McpToolSchema> = listOf(
+        McpToolSchema(
             name = TOOL_RUN,
             description = "Run a shell command inside the Linux environment and return its output.",
             inputSchema = McpSchemas.objectSchema(
@@ -46,21 +44,21 @@ class TerminalToolset(context: Context) : LocalMcpToolset {
                 required = listOf("command"),
             ),
         ),
-        AutomationToolSchema(
+        McpToolSchema(
             name = TOOL_STATUS,
             description = "Report the Linux distribution and whether the terminal environment is ready.",
             inputSchema = McpSchemas.objectSchema(emptyMap()),
         ),
     )
 
-    override suspend fun execute(toolName: String, arguments: JSONObject): AutomationToolCallResult =
+    override suspend fun execute(toolName: String, arguments: JSONObject): McpToolCallResult =
         when (toolName) {
             TOOL_RUN -> runCommand(arguments)
             TOOL_STATUS -> status()
             else -> mcpFail("Unknown terminal tool '$toolName'.")
         }
 
-    private suspend fun status(): AutomationToolCallResult {
+    private suspend fun status(): McpToolCallResult {
         val prefs = prefsRepo.getSnapshot()
         val rootfs = proot.rootfsDir(prefs.selectedDistro)
         return mcpJson(
@@ -74,7 +72,7 @@ class TerminalToolset(context: Context) : LocalMcpToolset {
         )
     }
 
-    private suspend fun runCommand(arguments: JSONObject): AutomationToolCallResult = withContext(Dispatchers.IO) {
+    private suspend fun runCommand(arguments: JSONObject): McpToolCallResult = withContext(Dispatchers.IO) {
         val command = arguments.optString("command", "").trim()
         if (command.isEmpty()) return@withContext mcpFail("Missing required 'command'.")
         val prefs = prefsRepo.getSnapshot()

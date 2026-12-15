@@ -115,23 +115,6 @@ data class QueuedPrompt(
     val chatLocalId: String? = null,
 )
 
-/** One project checkpoint (snapshot taken before a message), shown in the checkpoints dialog. */
-data class CheckpointUiState(
-    val id: String,
-    val createdAtMs: Long,
-    val promptPreview: String,
-    val isPreRestore: Boolean = false,
-)
-
-/** What restoring a checkpoint would change, computed against the current project files. */
-data class CheckpointPreviewUiState(
-    val checkpointId: String,
-    val modified: List<String> = emptyList(),
-    val deleted: List<String> = emptyList(),
-    val recreated: List<String> = emptyList(),
-    val warnings: List<String> = emptyList(),
-)
-
 data class ChatScreenUiState(
     val activeChatId: String? = null,
     val activeSession: ChatSessionEntity? = null,
@@ -173,8 +156,6 @@ data class ChatScreenUiState(
     val pendingForm: PendingForm? = null,
     val queuedPrompts: List<QueuedPrompt> = emptyList(),
     val hasOlderMessages: Boolean = false,
-    val checkpoints: List<CheckpointUiState> = emptyList(),
-    val checkpointPreview: CheckpointPreviewUiState? = null,
     /** Chat whose turn is currently streaming (may differ from the displayed chat). */
     val activeTurnChatId: String? = null,
     /** Chats with a turn currently running (for background indicators). */

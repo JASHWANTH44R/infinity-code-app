@@ -77,7 +77,6 @@ import com.infinitycode.viewmodel.McpViewModel
 fun McpManagerScreen(
     viewModel: McpViewModel,
     onBack: () -> Unit,
-    onOpenAutomationSettings: () -> Unit = {},
 ) {
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     var showEditorDialog by remember { mutableStateOf(false) }
@@ -220,7 +219,6 @@ fun McpManagerScreen(
                     val logs = ui.logsByServer[srv.id].orEmpty()
                     val isTesting = ui.testingServerId == srv.id
 
-                    val isBuiltinAutomation = McpEngine.isBuiltinAutomationServer(srv)
                     val needsConsent = McpEngine.requiresExplicitConsent(srv) && !srv.userConsented
 
                     Card(
@@ -239,23 +237,9 @@ fun McpManagerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(srv.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                        if (isBuiltinAutomation) {
-                                            Surface(
-                                                shape = MaterialTheme.shapes.extraSmall,
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                            ) {
-                                                Text(
-                                                    text = "Built-in",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
                                     }
                                     Text(
                                         text = when {
-                                            isBuiltinAutomation -> "Built-in loopback HTTP · Android Accessibility (code-gated)"
                                             srv.mcpTransport == McpTransport.STDIO -> {
                                                 val args = McpEngine.parseArgsJson(srv.argsJson).joinToString(" ")
                                                 "stdio · ${srv.command} $args".trim()
@@ -357,16 +341,7 @@ fun McpManagerScreen(
                                     }
                                     Text(if (needsConsent) "Review & Test" else "Test Connection")
                                 }
-                                if (isBuiltinAutomation) {
-                                    OutlinedButton(
-                                        onClick = onOpenAutomationSettings,
-                                        modifier = Modifier.testTag("mcp_open_automation_settings_button"),
-                                    ) {
-                                        Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Automation Settings")
-                                    }
-                                } else {
+                                run {
                                     OutlinedButton(
                                         onClick = {
                                             editingServer = srv
@@ -457,32 +432,19 @@ fun McpManagerScreen(
     }
 
     pendingConsentServer?.let { srv ->
-        val isAutomation = McpEngine.isBuiltinAutomationServer(srv)
         AlertDialog(
             onDismissRequest = { pendingConsentServer = null },
             icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningAmber) },
             title = {
-                Text(
-                    if (isAutomation) "Enable Android Automation MCP?" else "Run untrusted stdio command?"
-                )
+                Text("Run untrusted stdio command?")
             },
             text = {
-                if (isAutomation) {
-                    Text(
-                        "Built-in server '${srv.name}' exposes screen reading, screenshots (Android 11+), and UI gestures via Android's Accessibility Service.\n\n" +
-                            "Safeguards enforced in code:\n" +
-                            "• Works only after you turn on Accessibility in Settings > Automation.\n" +
-                            "• Works only inside chats where you explicitly enable phone control.\n" +
-                            "• Sensitive fields, permission dialogs, destructive actions, and new/idle sessions always block behind a Deny-by-default confirmation dialog."
-                    )
-                } else {
-                    val args = McpEngine.parseArgsJson(srv.argsJson).joinToString(" ")
-                    Text(
-                        "MCP server '${srv.name}' will execute inside your PRoot Linux environment:\n\n" +
-                            "${srv.command} $args\n\n" +
-                            "Only approve commands from sources you trust. Tool outputs are treated as untrusted text."
-                    )
-                }
+                val args = McpEngine.parseArgsJson(srv.argsJson).joinToString(" ")
+                Text(
+                    "MCP server '${srv.name}' will execute inside your PRoot Linux environment:\n\n" +
+                        "${srv.command} $args\n\n" +
+                        "Only approve commands from sources you trust. Tool outputs are treated as untrusted text."
+                )
             },
             confirmButton = {
                 Button(

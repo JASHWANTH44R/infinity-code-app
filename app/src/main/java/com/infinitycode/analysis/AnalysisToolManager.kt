@@ -1,7 +1,7 @@
 package com.infinitycode.analysis
 
 import android.content.Context
-import com.infinitycode.automation.AutomationToolCallResult
+import com.infinitycode.mcp.local.McpToolCallResult
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.engine.WorkspacePathGuard
@@ -158,7 +158,7 @@ class AnalysisToolManager(private val context: Context) {
     // ---------------------------------------------------------------- execute
 
     /** Executes one `analysis_*` tool. Never mutates the analyzed file. */
-    suspend fun execute(toolName: String, args: JSONObject): AutomationToolCallResult = withContext(Dispatchers.IO) {
+    suspend fun execute(toolName: String, args: JSONObject): McpToolCallResult = withContext(Dispatchers.IO) {
         val prefs = prefsRepo.getSnapshot()
         if (!prefs.analysisAcknowledged) {
             return@withContext fail(
@@ -201,7 +201,7 @@ class AnalysisToolManager(private val context: Context) {
         guestPath: String,
         guestRel: String,
         deobfuscate: Boolean,
-    ): AutomationToolCallResult {
+    ): McpToolCallResult {
         val name = safeName(guestRel)
         val outDir = "${AnalysisToolCatalog.OUTPUT_GUEST_DIR}/$name/jadx"
         val deobf = if (deobfuscate) "--deobf " else ""
@@ -224,7 +224,7 @@ class AnalysisToolManager(private val context: Context) {
         rootfs: File,
         guestPath: String,
         guestRel: String,
-    ): AutomationToolCallResult {
+    ): McpToolCallResult {
         val name = safeName(guestRel)
         val outDir = "${AnalysisToolCatalog.OUTPUT_GUEST_DIR}/$name/apktool"
         val script = "set -e; mkdir -p ${AnalysisToolCatalog.OUTPUT_GUEST_DIR}; rm -rf '$outDir'; " +
@@ -273,7 +273,7 @@ class AnalysisToolManager(private val context: Context) {
     private suspend fun inspectNative(
         distro: com.infinitycode.model.LinuxDistro,
         guestPath: String,
-    ): AutomationToolCallResult {
+    ): McpToolCallResult {
         val script = "command -v objdump >/dev/null 2>&1 || { echo 'objdump not available'; exit 2; }; " +
             "echo '== objdump -f =='; objdump -f '$guestPath'; " +
             "echo '== objdump -h (sections) =='; objdump -h '$guestPath' | head -30; " +
@@ -288,9 +288,9 @@ class AnalysisToolManager(private val context: Context) {
     private fun safeName(rel: String): String =
         rel.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "file" }
 
-    private fun ok(text: String) = AutomationToolCallResult(isError = false, contentText = text)
+    private fun ok(text: String) = McpToolCallResult(isError = false, contentText = text)
 
-    private fun fail(text: String) = AutomationToolCallResult(isError = true, contentText = text)
+    private fun fail(text: String) = McpToolCallResult(isError = true, contentText = text)
 
     private fun MessageDigest.hex(): String {
         val bytes = digest()

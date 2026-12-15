@@ -181,9 +181,6 @@ data class PersistedInstallState(
     val chatPermissionPolicyId: String = "approve_for_me",
     val customAgents: List<CustomAgentConfig> = emptyList(),
     val selectedCustomAgentId: String = "",
-    /** User-editable sensitive/banking/payment package list for Automation; always starts empty. */
-    val automationSensitivePackages: Set<String> = emptySet(),
-    val automationShellAccessEnabled: Boolean = false,
     /** Provider ids hidden from the model picker (OpenCode Custom providers → Models). */
     val modelPickerProviderId: String = "",
     val reaInstalledComponents: Set<String> = emptySet(),

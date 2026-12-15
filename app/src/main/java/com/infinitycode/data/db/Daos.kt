@@ -144,9 +144,6 @@ interface ChatDao {
     @Query("UPDATE chat_sessions SET isArchived = :archived, updatedAtMs = :updatedAtMs WHERE localId = :localId")
     suspend fun setArchived(localId: String, archived: Boolean, updatedAtMs: Long)
 
-    @Query("UPDATE chat_sessions SET automationEnabled = :enabled, updatedAtMs = :updatedAtMs WHERE localId = :localId")
-    suspend fun setAutomationEnabled(localId: String, enabled: Boolean, updatedAtMs: Long)
-
     @Query("UPDATE chat_sessions SET openCodeSessionId = :openCodeSessionId, updatedAtMs = :updatedAtMs WHERE localId = :localId")
     suspend fun updateOpenCodeSessionId(localId: String, openCodeSessionId: String?, updatedAtMs: Long)
 
@@ -508,21 +505,5 @@ interface InstallStageDao {
     @Query("SELECT DISTINCT job_id FROM install_stage_records WHERE pipeline = :pipeline AND distro_id = :distroId")
     suspend fun getDistinctJobIds(pipeline: String, distroId: String): List<String>
 }
-
-@Dao
-interface AutomationLogDao {
-    @Query("SELECT * FROM automation_logs ORDER BY timestampMs DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 200): Flow<List<AutomationLogEntity>>
-
-    @Query("SELECT * FROM automation_logs ORDER BY timestampMs DESC LIMIT :limit")
-    suspend fun getRecent(limit: Int = 200): List<AutomationLogEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(entry: AutomationLogEntity)
-
-    @Query("DELETE FROM automation_logs")
-    suspend fun clearAll()
-}
-
 
 

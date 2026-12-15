@@ -1,7 +1,7 @@
 package com.infinitycode.analysis
 
 /**
- * Names of the static analysis tools (kept separate so the automation executor can branch on them
+ * Names of the static analysis tools (kept separate so executors can branch on them
  * without depending on the whole analysis module).
  */
 object AnalysisToolNames {

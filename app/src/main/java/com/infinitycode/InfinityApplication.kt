@@ -61,7 +61,6 @@ class InfinityApplication : Application() {
             StrictMode.setVmPolicy(vmPolicyBuilder.build())
         }
         super.onCreate()
-        com.infinitycode.automation.shizuku.ShizukuShell.init(this)
         if (BuildConfig.PUSH_FCM_SUPPORTED) {
             AnnouncementPushManager(this).ensureNotificationChannel()
         }
