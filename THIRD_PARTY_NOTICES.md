@@ -1,7 +1,7 @@
 # Third-Party Open-Source Notices
 
 Infinity Code bundles and integrates the following third-party open-source components.
-Software downloaded optionally at runtime by the user (Ubuntu, Alpine, OpenCode) is listed separately below.
+Software downloaded optionally at runtime by the user (Ubuntu, Debian, Alpine, OpenCode) is listed separately below.
 
 > **Infinity Code license**: `GPL-3.0-or-later`; see the repository's `LICENSE`.
 
@@ -36,7 +36,19 @@ Software downloaded optionally at runtime by the user (Ubuntu, Alpine, OpenCode)
   - Termux package build recipe: https://github.com/termux/termux-packages/tree/master/packages/libandroid-shmem
 - **Bundled Binary & Origin**: `libandroid-shmem.so` (`arm64-v8a` and `armeabi-v7a` in split release APKs; `x86_64` in debug only), extracted from official Termux `libandroid-shmem` `.deb` packages published at `https://packages.termux.dev/apt/termux-main/`.
 
-**32-bit ARM support warning:** the armeabi-v7a APK is supplied for installation/compatibility testing only. Linux preflight currently requires an arm64 device/rootfs, and the pinned OpenCode runtime has no 32-bit ARM Linux binary; therefore PRoot setup and OpenCode are not supported by this APK.
+**32-bit ARM support:** the armeabi-v7a APK runs the full PRoot Linux environment (Ubuntu armhf, Debian armhf or Alpine armv7) with terminal, editor, files and package management. The pinned OpenCode runtime has no 32-bit ARM Linux binary, so the AI agent/server is not available on armv7; the app explains this and skips the OpenCode install instead of failing setup.
+
+### XZ for Java (`org.tukaani:xz`)
+- **License**: Public Domain (0BSD-style)
+- **Version**: `1.10`
+- **Upstream**: https://tukaani.org/xz/java.html · https://github.com/tukaani-project/xz-java
+- **Integration Boundary**: Decompresses `.tar.xz` rootfs archives (Debian) in-process; no native code.
+
+## Rootfs Archives Downloaded at Runtime
+
+- **Ubuntu 24.04.5 Base**: `arm64` and `armhf` archives from `https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/`, verified against the upstream `SHA256SUMS`.
+- **Debian 13 Trixie (PRoot-Distro build)**: `aarch64` and `arm` archives from `https://github.com/termux/proot-distro/releases/tag/v4.29.0`, verified against the immutable SHA-256 values published in the Termux PRoot-Distro Debian plug-in.
+- **Alpine Linux 3.25 minirootfs**: `aarch64` and `armv7` archives from `https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/`, verified against the upstream `.sha256` files.
 
 ---
 

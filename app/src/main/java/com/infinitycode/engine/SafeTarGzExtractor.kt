@@ -13,10 +13,11 @@ import java.nio.charset.StandardCharsets
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.tukaani.xz.XZInputStream
 
 /**
- * Pure Kotlin streaming POSIX/USTAR/GNU/PAX `.tar.gz` extractor designed for Linux rootfs archives
- * on Android. Enforces strict security invariants:
+ * Pure Kotlin streaming POSIX/USTAR/GNU/PAX `.tar.gz` / `.tar.xz` extractor designed for Linux
+ * rootfs archives on Android. Enforces strict security invariants:
  *  - Blocks path traversal (`..` or paths resolving outside [destRoot]).
  *  - Blocks unsafe symlinks whose resolved guest path escapes the rootfs root (`/`).
  *  - Never follows an existing symlink on the host while creating directories or writing files.
@@ -74,6 +75,10 @@ object SafeTarGzExtractor {
                 onProgress = onProgress,
                 onLog = onLog,
             )
+            // Some upstream rootfs archives (e.g. Termux PRoot-Distro Debian) wrap the whole
+            // filesystem in a single top-level directory. Flatten it so `/bin`, `/etc`, ... are
+            // at the rootfs root as PRoot expects.
+            hoistSingleRootDirectory(stagingDir, onLog)
             // Write completion marker BEFORE atomic rename so rootfs and marker appear together.
             val markerFile = File(stagingDir, EXTRACT_COMPLETE_MARKER)
             markerFile.writeText(
@@ -130,7 +135,7 @@ object SafeTarGzExtractor {
 
         val deferredHardLinks = mutableListOf<Pair<File, File>>()
 
-        GZIPInputStream(BufferedInputStream(FileInputStream(tarGzFile), 64 * 1024)).use { gzIn ->
+        openTarStream(tarGzFile).use { gzIn ->
             val header = ByteArray(BLOCK_SIZE)
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -283,6 +288,44 @@ object SafeTarGzExtractor {
         onProgress(extractedCount)
         onLog("Safely extracted $extractedCount entries ($symlinksCreated symlinks, $skippedSpecial device nodes skipped).")
         return ExtractionResult(extractedCount, symlinksCreated, skippedSpecial)
+    }
+
+    /** Opens gzip or xz compressed tar input, detected from the file magic bytes. */
+    private fun openTarStream(archive: File): InputStream {
+        val buffered = BufferedInputStream(FileInputStream(archive), 64 * 1024)
+        buffered.mark(8)
+        val magic = ByteArray(6)
+        val read = buffered.read(magic)
+        buffered.reset()
+        val isXz = read == magic.size &&
+            magic[0] == 0xFD.toByte() && magic[1] == 0x37.toByte() &&
+            magic[2] == 0x7A.toByte() && magic[3] == 0x58.toByte() &&
+            magic[4] == 0x5A.toByte() && magic[5] == 0x00.toByte()
+        return if (isXz) XZInputStream(buffered) else GZIPInputStream(buffered)
+    }
+
+    /**
+     * Flattens an archive that contains exactly one top-level directory holding a standard
+     * Linux rootfs. No-op for archives that already extract `/bin`, `/etc`, ... at the root.
+     */
+    private fun hoistSingleRootDirectory(root: File, onLog: (String) -> Unit) {
+        val children = root.listFiles()?.toList().orEmpty()
+        if (children.size != 1) return
+        val only = children.single()
+        if (!only.isDirectory || isSymlink(only)) return
+        val looksLikeRootfs = listOf("etc", "usr", "bin", "var", "lib")
+            .any { File(only, it).exists() }
+        if (!looksLikeRootfs) return
+
+        val nested = only.listFiles()?.toList().orEmpty()
+        for (child in nested) {
+            val target = File(root, child.name)
+            if (!child.renameTo(target)) {
+                throw IOException("Could not flatten archive root '${only.name}/${child.name}' into rootfs root.")
+            }
+        }
+        only.delete()
+        onLog("Flattened single top-level archive directory '${only.name}/' into the rootfs root.")
     }
 
     /**

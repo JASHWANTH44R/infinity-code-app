@@ -140,6 +140,7 @@ class InfinityScreensRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("distro_ubuntu_card").assertExists()
+        composeRule.onNodeWithTag("distro_debian_card").assertExists()
         composeRule.onNodeWithTag("distro_alpine_card").assertExists()
         composeRule.onNodeWithText("Experimental").assertExists()
         composeRule.onNodeWithTag("preflight_blocker_banner").assertExists()

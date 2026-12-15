@@ -425,6 +425,26 @@ class ResumableDownloader(
     }
 
     /**
+     * Verifies a hash that is pinned in the app (used when upstream publishes no checksum file).
+     */
+    suspend fun verifyPinnedSha256(
+        expectedSha256: String,
+        archiveFile: File,
+        onLog: (String) -> Unit,
+    ): String {
+        currentCoroutineContext().ensureActive()
+        onLog("Using pinned upstream SHA-256 for ${archiveFile.name}")
+        val actualHash = computeFileSha256(archiveFile)
+        onLog("Expected SHA-256: $expectedSha256")
+        onLog("Computed SHA-256: $actualHash")
+        if (!actualHash.equals(expectedSha256, ignoreCase = true)) {
+            archiveFile.delete()
+            throw ChecksumMismatchException(expectedSha256, actualHash)
+        }
+        return actualHash
+    }
+
+    /**
      * Fetches plain UTF-8 text over HTTPS (e.g. GitHub release metadata or OpenCode install script).
      */
     suspend fun fetchText(url: String): String {

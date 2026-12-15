@@ -84,8 +84,7 @@ object GuestEnvironmentDetector {
         val shellName = when {
             hasBash -> "bash"
             hasAsh -> "ash"
-            distro == LinuxDistro.ALPINE_EXPERIMENTAL -> "ash"
-            else -> "sh"
+            else -> distro.shellName
         }
 
         val hasApt = File(rootfsDir, "usr/bin/apt-get").exists() || File(rootfsDir, "usr/bin/apt").exists()
@@ -93,8 +92,7 @@ object GuestEnvironmentDetector {
         val pkgManager = when {
             hasApt -> "apt"
             hasApk -> "apk"
-            distro == LinuxDistro.ALPINE_EXPERIMENTAL -> "apk"
-            else -> "apt"
+            else -> distro.packageManager
         }
 
         val python3Path = when {

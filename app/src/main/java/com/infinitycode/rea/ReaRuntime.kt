@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitycode.analysis.AnalysisToolManager
 import com.infinitycode.data.InstallPreferencesRepository
+import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.engine.OpenCodeSkillPolicies
 import com.infinitycode.engine.ReverseEngineerAgentManager
@@ -109,6 +110,10 @@ class ReaViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
+            if (!DevicePreflightChecker.currentArch().isOpenCodeSupported) {
+                emit("REA requires an ARM64 device: its pinned Node.js and Craft Anything binaries are arm64-only.")
+                return@launch
+            }
             val prefs = prefsRepo.getSnapshot()
             if (!prefs.analysisAcknowledged) {
                 emit("Acknowledge the authorized-use notice before installing REA or Craft Anything.")

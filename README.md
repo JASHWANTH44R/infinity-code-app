@@ -1,6 +1,6 @@
 # Infinity Code (Android)
 
-An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) with **Ubuntu 24.04.5 LTS ARM64** (or Experimental **Alpine Linux**) and **OpenCode** (`v2.4.5`) on loopback (`127.0.0.1:4096`), kept alive by a foreground service.
+An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) with **Ubuntu 24.04.5 LTS**, **Debian 13 Trixie** or Experimental **Alpine Linux** on both **ARM64 (`arm64-v8a`)** and **32-bit ARM (`armeabi-v7a`)**, plus **OpenCode** (`v2.4.5`) on loopback (`127.0.0.1:4096`) on ARM64, kept alive by a foreground service.
 
 ## Documentation Index
 - **[Quick Start](#quick-start)** & **[Known Limitations by Android Version & OEM](#known-limitations-by-android-version--oem)** (below)
@@ -10,7 +10,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 - **[Distribution Plan (`DISTRIBUTION.md`)](DISTRIBUTION.md)**, **[Privacy Policy (`PRIVACY.md`)](PRIVACY.md)** & **[Third-Party Notices (`THIRD_PARTY_NOTICES.md`)](THIRD_PARTY_NOTICES.md)**
 
 ## Quick Start
-1. **Requirements**: A physical **ARM64 (`arm64-v8a`)** Android phone running **Android 10+ (API 29+)** (minSdk 24, recommended Android 10–15), at least **2 GB free storage** (for Ubuntu rootfs + OpenCode + packages), **4 GB+ RAM**, and an active internet connection for first-run downloads.
+1. **Requirements**: A physical **ARM64 (`arm64-v8a`)** or **32-bit ARM (`armeabi-v7a`)** Android phone running **Android 10+ (API 29+)** (minSdk 24, recommended Android 10–15), at least **2 GB free storage** (for the rootfs + packages; add OpenCode on ARM64), **4 GB+ RAM**, and an active internet connection for first-run downloads. The OpenCode AI agent requires ARM64 because OpenCode publishes no 32-bit ARM build; 32-bit devices get the Linux terminal, editor, files and package management.
 2. **Install & Verify Checksum**:
    - Download `InfinityCode-<version>-signed.apk` and `InfinityCode-<version>-signed.apk.sha256` from GitHub Releases (or build locally with your release keystore — see [Building a Signed Release APK](#building-a-signed-release-apk)).
    - Verify integrity before sideloading:
@@ -19,7 +19,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
      ```
 3. **First-Run Onboarding**:
    - Grant **Notifications** (Android 13+) so the background Linux runtime notification stays visible, and optionally choose an Android workspace folder via Android's Storage Access Framework (`OpenDocumentTree`).
-   - Select **Ubuntu 24.04 LTS (Recommended)** and wait for the resumable SHA-256 verified download and extraction to complete.
+   - Select **Ubuntu 24.04 LTS (Recommended)**, **Debian 13 Trixie**, or **Alpine Linux**; the app detects the device ABI and downloads the matching rootfs with resumable, SHA-256 verified transfer and safe extraction.
    - Let **OpenCode (`v2.4.5`)** install and auto-start on `127.0.0.1:4096`.
 4. **Start Coding Immediately**:
    - On the Home screen, wait for the status pill to turn green (`Ubuntu running · OpenCode healthy`) and send a message immediately using a metadata-verified **Free** model — no API key required.
@@ -29,7 +29,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 ## Known Limitations by Android Version & OEM
 
 ### By Android Version
-- **Android 7–9 (API 24–28)**: Compiles against `minSdk = 24`, but primary QA and PRoot packaging target **Android 10+ ARM64**; older kernels may lack seccomp/syscall behavior required by modern Ubuntu 24.04 binaries.
+- **Android 7–9 (API 24–28)**: Compiles against `minSdk = 24`, but primary QA and PRoot packaging target **Android 10+ on ARM64 and armv7**; older kernels may lack seccomp/syscall behavior required by modern Ubuntu 24.04 binaries.
 - **Android 10 (API 29)**: Strict SELinux W^X prevents executing binaries from app-writable `filesDir`. Infinity Code packages `libproot.so` and loaders in `nativeLibraryDir` (`useLegacyPackaging = true`), while OpenCode runs through PRoot's user-space loader. Some vendor kernels still restrict `ptrace` or `seccomp` syscalls.
 - **Android 12–13 (API 31–33)**:
   - **Phantom Process Killer**: Android 12+ enforces a default limit of `32` phantom child processes (`max_phantom_processes`) across all apps and terminates background PRoot trees with `Signal 9` if exceeded (e.g., during heavy `npm`/`pip`/compiler builds). Workaround: disable **Disable child process restrictions** in Developer Options (Android 12L/13+) or raise the cap via ADB (see `TROUBLESHOOTING.md`).
@@ -46,7 +46,8 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 - **Google Pixel / AOSP**: Generally stable once Battery usage is set to **Unrestricted** and **Disable child process restrictions** is enabled in Developer Options on Android 12L–15.
 
 ### Runtime & Feature Scope Notes
-- **Alpine Linux is Experimental**: Official OpenCode binaries target glibc (`Ubuntu 24.04 LTS`); Alpine (`musl`) may fail to launch `opencode` with `exit 127` / relocation errors. Use **Ubuntu 24.04 LTS** for daily work.
+- **Alpine Linux is Experimental**: Official OpenCode binaries target glibc (`Ubuntu 24.04 LTS` / `Debian 13`); Alpine (`musl`) may fail to launch `opencode` with `exit 127` / relocation errors. Use **Ubuntu 24.04 LTS** or **Debian 13** for daily work.
+- **32-bit ARM (armeabi-v7a)**: PRoot, Ubuntu armhf, Debian armhf, Alpine armv7, the terminal, editor, file manager and package management work. The OpenCode AI agent is ARM64-only upstream, so chat/model features require an ARM64 device.
 - **Editor Highlighting**: Rosemoe Sora Editor provides syntax highlighting, line numbers, search/replace, themes, and AI diffs; it is **syntax highlighting only** (no bundled LSP server).
 - **Loopback Only**: OpenCode binds exclusively to `127.0.0.1:4096` with Keystore-encrypted HTTP Basic Auth and is never exposed to LAN/Wi-Fi interfaces.
 
@@ -55,7 +56,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 - **Milestone 1 (First-Run Onboarding Flow)**:
   1. **Splash**: Reads persisted DataStore install state; routes straight to Home on subsequent launches once setup is complete.
   2. **Permissions**: Notifications (Android 13+), Workspace Folder via Storage Access Framework (`OpenDocumentTree`, zero broad storage permissions), and Background Running guidance.
-  3. **Choose Linux**: Ubuntu 24.04 LTS (Recommended) & Alpine Linux (Experimental) gated by real ABI, Android/PRoot, storage, and network preflight checks.
+  3. **Choose Linux**: Ubuntu 24.04 LTS (Recommended), Debian 13 Trixie & Alpine Linux (Experimental) gated by real ABI, Android/PRoot, storage, and network preflight checks. The readiness card shows the detected CPU architecture and selects the arm64 or armhf/armv7 archive automatically.
   4. **Installing Linux**: Resumable OkHttp download (`Range` + `If-Range` ETag, real bytes/percentages/speed, automatic network-loss retries), live upstream SHA-256 verification, safe tar.gz extraction blocking path traversal & unsafe symlinks, DNS + `apt update`/`apk update`, and real `uname -m` + `/etc/os-release` smoke test.
   5. **Installing OpenCode**: 9 real stages downloading a pinned OpenCode v2 release (`v2.4.5`) with SHA-256 verification before extraction (aborting and deleting corrupt archives, with no silent `curl | bash` fallback), preserving Linux if OpenCode fails so users can retry OpenCode only.
   6. **Installation Complete -> Home Workspace**: Real verified summary, live loopback server controls, and component Repair/Reinstall/Uninstall actions.
@@ -101,7 +102,7 @@ Every conversation in Infinity Code is backed by a local **Room** record (`chat_
   - **Settings & About**: Theme, editor & terminal font sizes, haptics, notifications, real storage breakdown & cache cleanup, **redacted log export** (`LogRedactor` scrubs API keys, PATs, Bearer/Basic headers, MCP env secrets, and loopback passwords), clear app data (confirm), privacy disclosures, Android permission shortcuts, and open-source licenses/notices.
 
 ## Native PRoot Packaging (Android 10+)
-`app/src/main/jniLibs/<abi>/` bundles `libproot.so`, `libproot-loader.so`, `libproot-loader32.so`, `libtalloc.so`, and `libandroid-shmem.so` with `packaging.jniLibs.useLegacyPackaging = true` so Android extracts them into `applicationInfo.nativeLibraryDir` where SELinux W^X permits execution. Split releases include **`arm64-v8a`** (supported) and **`armeabi-v7a`** (installation/compatibility testing only; Linux setup and OpenCode are unsupported because preflight requires ARM64 and no 32-bit ARM OpenCode runtime is available). Debug builds additionally include `x86_64` for emulator testing. ARMv7 binary provenance and SHA-256 values are recorded in `gradle/termux-armv7a-artifacts.sha256`.
+`app/src/main/jniLibs/<abi>/` bundles `libproot.so`, `libproot-loader.so`, `libproot-loader32.so`, `libtalloc.so`, and `libandroid-shmem.so` with `packaging.jniLibs.useLegacyPackaging = true` so Android extracts them into `applicationInfo.nativeLibraryDir` where SELinux W^X permits execution. Split releases include **`arm64-v8a`** (full Linux + OpenCode) and **`armeabi-v7a`** (full Linux, terminal, editor and files; OpenCode unavailable because no 32-bit ARM runtime is published). Debug builds additionally include `x86_64` for emulator testing. ARMv7 binary provenance and SHA-256 values are recorded in `gradle/termux-armv7a-artifacts.sha256`.
 
 ## Backup & Data-Extraction Policy
 `AndroidManifest.xml` keeps `android:allowBackup="false"` and explicitly configures both `app/src/main/res/xml/backup_rules.xml` (API 24–30) and `app/src/main/res/xml/data_extraction_rules.xml` (API 31+ `<cloud-backup>` and `<device-transfer>`):

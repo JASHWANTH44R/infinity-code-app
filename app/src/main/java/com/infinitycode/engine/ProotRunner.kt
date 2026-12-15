@@ -83,7 +83,7 @@ class ProotRunner(private val context: Context) {
         }
 
         // Prevent apt sandbox user dropping issues under PRoot fake-root (-0).
-        if (distro == LinuxDistro.UBUNTU_24_04) {
+        if (distro.usesApt) {
             File(rootfs, "var/lib/apt/lists/partial").mkdirs()
             File(rootfs, "var/cache/apt/archives/partial").mkdirs()
             val aptConfDir = File(etcDir, "apt/apt.conf.d").apply { mkdirs() }

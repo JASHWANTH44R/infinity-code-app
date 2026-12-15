@@ -54,6 +54,7 @@ import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.model.DevicePreflight
 import com.infinitycode.model.LinuxDistro
 import com.infinitycode.ui.components.AlpineLogoBadge
+import com.infinitycode.ui.components.DebianLogoBadge
 import com.infinitycode.ui.components.AtmosphericPastelBackdrop
 import com.infinitycode.ui.components.InfinityGlassCard
 import com.infinitycode.ui.components.InfinityGradientButton
@@ -143,7 +144,17 @@ fun ChooseLinuxScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Option 2: Alpine Linux (Experimental)
+                // Option 2: Debian 13 Trixie (stable, PRoot-Distro build)
+                DistroOptionCard(
+                    distro = LinuxDistro.DEBIAN_13,
+                    selected = selectedDistro == LinuxDistro.DEBIAN_13,
+                    onClick = { onSelectDistro(LinuxDistro.DEBIAN_13) },
+                    testTagName = "distro_debian_card",
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Option 3: Alpine Linux (Experimental)
                 DistroOptionCard(
                     distro = LinuxDistro.ALPINE_EXPERIMENTAL,
                     selected = selectedDistro == LinuxDistro.ALPINE_EXPERIMENTAL,
@@ -213,7 +224,10 @@ fun ChooseLinuxScreen(
                         passed = preflight.isArm64 || preflight.arch == com.infinitycode.model.DeviceArch.ARMV7,
                         label = when {
                             preflight.isArm64 ->
-                                "ARM64 CPU (${preflight.supportedAbis.firstOrNull() ?: "arm64-v8a"})"
+                                stringResource(
+                                    com.infinitycode.R.string.choose_linux_arm64_row,
+                                    preflight.supportedAbis.firstOrNull() ?: "arm64-v8a",
+                                )
                             preflight.arch == com.infinitycode.model.DeviceArch.ARMV7 ->
                                 stringResource(
                                     com.infinitycode.R.string.choose_linux_armv7_row,
@@ -306,10 +320,11 @@ fun ChooseLinuxScreen(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
-            title = { Text("Ubuntu vs Alpine") },
+            title = { Text("Ubuntu vs Debian vs Alpine") },
             text = {
                 Text(
                     "Ubuntu 24.04 LTS (glibc) is recommended for OpenCode and standard Linux development tools.\n\n" +
+                        "Debian 13 Trixie (glibc) is equally stable and uses the same apt tooling; the Termux PRoot-Distro archive is verified against its published SHA-256.\n\n" +
                         "Alpine Linux (musl) is smaller and faster to download, but labeled Experimental until verified on your device."
                 )
             },
@@ -338,10 +353,10 @@ private fun DistroOptionCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (distro == LinuxDistro.UBUNTU_24_04) {
-                UbuntuLogoBadge(size = 66.dp)
-            } else {
-                AlpineLogoBadge(size = 66.dp)
+            when (distro) {
+                LinuxDistro.UBUNTU_24_04 -> UbuntuLogoBadge(size = 66.dp)
+                LinuxDistro.DEBIAN_13 -> DebianLogoBadge(size = 66.dp)
+                else -> AlpineLogoBadge(size = 66.dp)
             }
 
             val isDark = LocalInfinityDarkTheme.current

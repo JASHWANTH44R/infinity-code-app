@@ -2,6 +2,7 @@ package com.infinitycode.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +38,41 @@ class DeviceArchTest {
         assertFalse(DeviceArch.ARMV7.isOpenCodeSupported)
         assertFalse(DeviceArch.UNKNOWN.isLinuxSupported)
         assertFalse(DeviceArch.UNKNOWN.isOpenCodeSupported)
+    }
+
+    @Test
+    fun debianArchivesAndPinnedChecksumsPerArch() {
+        assertEquals(
+            "debian-trixie-aarch64-pd-v4.29.0.tar.xz",
+            LinuxDistro.DEBIAN_13.archiveFileNameFor(DeviceArch.ARM64),
+        )
+        assertEquals(
+            "debian-trixie-arm-pd-v4.29.0.tar.xz",
+            LinuxDistro.DEBIAN_13.archiveFileNameFor(DeviceArch.ARMV7),
+        )
+        assertTrue(LinuxDistro.DEBIAN_13.downloadUrlFor(DeviceArch.ARMV7).contains("debian-trixie-arm-pd"))
+        assertEquals(
+            "3834a11cbc6496935760bdc20cca7e2c25724d0cd8f5e4926da8fd5ca1857918",
+            LinuxDistro.DEBIAN_13.pinnedSha256For(DeviceArch.ARM64),
+        )
+        assertEquals(
+            "99bcba87d8d1c66c0de06259ac0a270eb0a20f8b4af39beb0705d28846d78b90",
+            LinuxDistro.DEBIAN_13.pinnedSha256For(DeviceArch.ARMV7),
+        )
+        // Ubuntu/Alpine publish checksum files instead of pinned hashes.
+        assertNull(LinuxDistro.UBUNTU_24_04.pinnedSha256For(DeviceArch.ARMV7))
+        assertNull(LinuxDistro.ALPINE_EXPERIMENTAL.pinnedSha256For(DeviceArch.ARMV7))
+    }
+
+    @Test
+    fun distroPackageManagerAndShell() {
+        assertTrue(LinuxDistro.UBUNTU_24_04.usesApt)
+        assertTrue(LinuxDistro.DEBIAN_13.usesApt)
+        assertFalse(LinuxDistro.ALPINE_EXPERIMENTAL.usesApt)
+        assertEquals("apt", LinuxDistro.DEBIAN_13.packageManager)
+        assertEquals("bash", LinuxDistro.DEBIAN_13.shellName)
+        assertEquals("apk", LinuxDistro.ALPINE_EXPERIMENTAL.packageManager)
+        assertEquals("ash", LinuxDistro.ALPINE_EXPERIMENTAL.shellName)
     }
 
     @Test

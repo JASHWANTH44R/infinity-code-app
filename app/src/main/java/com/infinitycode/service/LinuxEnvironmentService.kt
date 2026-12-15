@@ -832,14 +832,13 @@ class LinuxEnvironmentService : Service() {
                 // No 32-bit ARM OpenCode build exists; never spawn (or retry-loop) the server here.
                 EnvironmentCoordinator.appendLog(
                     "SERVER",
-                    "OpenCode is unavailable on 32-bit ARM devices (no armv7 build is published); Linux terminal/editor remain available.",
-                    isError = true,
+                    "Linux-only mode: OpenCode is unavailable on 32-bit ARM devices (no armv7 build is published); Linux terminal/editor remain available.",
                 )
                 EnvironmentCoordinator.updateRuntimeHealth {
                     it.copy(
                         isServerAlive = false,
                         lifecyclePhase = OpenCodeLifecyclePhase.STOPPED,
-                        lastError = "OpenCode is unavailable on 32-bit ARM devices (no 32-bit build is published).",
+                        lastError = null,
                     )
                 }
                 return@launch
@@ -1389,6 +1388,14 @@ class LinuxEnvironmentService : Service() {
         allowUnverifiedInstall: Boolean = false,
     ) {
         serviceScope.launch {
+            if (!com.infinitycode.engine.DevicePreflightChecker.currentArch().isOpenCodeSupported) {
+                EnvironmentCoordinator.appendLog(
+                    "OPENCODE-UPD",
+                    "OpenCode cannot be installed on 32-bit ARM: no armv7 build is published. Linux terminal/editor remain available.",
+                    isError = true,
+                )
+                return@launch
+            }
             EnvironmentCoordinator.updateRuntimeHealth {
                 it.copy(
                     activeMaintenanceTask = if (allowUnverifiedInstall) {
@@ -1587,7 +1594,7 @@ class LinuxEnvironmentService : Service() {
                     operationName = "updating ${distro.displayName} packages",
                 )
                 val prefs = prefsRepo.getSnapshot()
-                val updateCmd = if (distro == LinuxDistro.UBUNTU_24_04) {
+                val updateCmd = if (distro.usesApt) {
                     "apt-get update && apt-get upgrade -y"
                 } else {
                     "apk update && apk upgrade"

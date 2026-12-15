@@ -242,6 +242,11 @@ class InstallPreferencesRepository(
         }
     }
 
+    /** Linux is the complete product on 32-bit ARM, where no OpenCode build exists. */
+    suspend fun markLinuxOnlySetupComplete() {
+        context.installDataStore.edit { it[Keys.SETUP_COMPLETE] = true }
+    }
+
     suspend fun markOpenCodeInstalled(version: String) {
         context.installDataStore.edit {
             it[Keys.OPENCODE_INSTALLED] = true

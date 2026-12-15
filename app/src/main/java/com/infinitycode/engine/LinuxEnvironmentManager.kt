@@ -119,8 +119,8 @@ object LinuxEnvironmentManager {
             prettyName = prettyName,
             storageUsedBytes = usedBytes,
             archiveCacheBytes = archiveBytes,
-            shellName = guestEnv?.shellName ?: if (distro == LinuxDistro.ALPINE_EXPERIMENTAL) "ash" else "bash",
-            packageManager = guestEnv?.packageManager ?: if (distro == LinuxDistro.ALPINE_EXPERIMENTAL) "apk" else "apt",
+            shellName = guestEnv?.shellName ?: distro.shellName,
+            packageManager = guestEnv?.packageManager ?: distro.packageManager,
             hasOpenCodeBinary = hasOpenCode,
             rootfsPath = rootfs.absolutePath,
         )
@@ -210,14 +210,14 @@ object LinuxEnvironmentManager {
         File(rootfs, "root/.config/opencode").mkdirs()
         actions.add("Verified /root/workspace and OpenCode config directories")
 
-        if (distro == LinuxDistro.UBUNTU_24_04) {
+        if (distro.usesApt) {
             File(rootfs, "var/lib/apt/lists/partial").mkdirs()
             File(rootfs, "var/cache/apt/archives/partial").mkdirs()
             val aptConfDir = File(etcDir, "apt/apt.conf.d").apply { mkdirs() }
             File(aptConfDir, "99infinity-proot.conf").writeText(
                 "APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n"
             )
-            actions.add("Restored Ubuntu PRoot apt sandbox config")
+            actions.add("Restored ${distro.displayName} PRoot apt sandbox config")
         }
 
         // Remove stale partial archive caches

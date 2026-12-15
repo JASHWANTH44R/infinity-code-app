@@ -42,6 +42,9 @@ enum class LinuxDistro(
     val armV7ChecksumUrl: String,
     val minFreeBytes: Long,
     val rootfsDirName: String,
+    /** Immutable upstream SHA-256 when the project publishes no checksum file. */
+    val pinnedSha256: String? = null,
+    val armV7PinnedSha256: String? = null,
 ) {
     UBUNTU_24_04(
         id = "ubuntu-24.04",
@@ -58,6 +61,26 @@ enum class LinuxDistro(
         armV7ChecksumUrl = "https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS",
         minFreeBytes = 1_200L * 1024L * 1024L, // 1.2 GB free space for rootfs + apt + OpenCode
         rootfsDirName = "rootfs-ubuntu-24.04",
+    ),
+    DEBIAN_13(
+        id = "debian-13",
+        displayName = "Debian",
+        versionLabel = "13 (Trixie)",
+        tagline = "Rock-solid & universal",
+        badgeLabel = "Stable",
+        isExperimental = false,
+        archiveFileName = "debian-trixie-aarch64-pd-v4.29.0.tar.xz",
+        downloadUrl = "https://github.com/termux/proot-distro/releases/download/v4.29.0/debian-trixie-aarch64-pd-v4.29.0.tar.xz",
+        // The Termux PRoot-Distro project publishes immutable tarballs with SHA-256
+        // values embedded in its distribution plug-in; there is no separate checksum file.
+        checksumUrl = "",
+        armV7ArchiveFileName = "debian-trixie-arm-pd-v4.29.0.tar.xz",
+        armV7DownloadUrl = "https://github.com/termux/proot-distro/releases/download/v4.29.0/debian-trixie-arm-pd-v4.29.0.tar.xz",
+        armV7ChecksumUrl = "",
+        minFreeBytes = 1_200L * 1024L * 1024L,
+        rootfsDirName = "rootfs-debian-13",
+        pinnedSha256 = "3834a11cbc6496935760bdc20cca7e2c25724d0cd8f5e4926da8fd5ca1857918",
+        armV7PinnedSha256 = "99bcba87d8d1c66c0de06259ac0a270eb0a20f8b4af39beb0705d28846d78b90",
     ),
     ALPINE_EXPERIMENTAL(
         id = "alpine-3.25",
@@ -85,6 +108,20 @@ enum class LinuxDistro(
 
     fun checksumUrlFor(arch: DeviceArch): String =
         if (arch == DeviceArch.ARMV7) armV7ChecksumUrl else checksumUrl
+
+    /** Pinned upstream hash for [arch], or null when a checksum file must be fetched. */
+    fun pinnedSha256For(arch: DeviceArch): String? =
+        if (arch == DeviceArch.ARMV7) armV7PinnedSha256 else pinnedSha256
+
+    /** True for every glibc Debian/Ubuntu rootfs, which use apt/dpkg. */
+    val usesApt: Boolean
+        get() = this != ALPINE_EXPERIMENTAL
+
+    val shellName: String
+        get() = if (this == ALPINE_EXPERIMENTAL) "ash" else "bash"
+
+    val packageManager: String
+        get() = if (this == ALPINE_EXPERIMENTAL) "apk" else "apt"
 
     companion object {
         fun fromId(id: String?): LinuxDistro =
@@ -153,7 +190,7 @@ data class DevicePreflight(
     val blockingReasons: List<String>
         get() = buildList {
             if (!isArm64 && arch == DeviceArch.UNKNOWN) {
-                add("Unsupported CPU ABI (${supportedAbis.joinToString()}). ARM64 (arm64-v8a) or 32-bit ARM (armeabi-v7a) is required for the Ubuntu/Alpine rootfs.")
+                add("Unsupported CPU ABI (${supportedAbis.joinToString()}). ARM64 (arm64-v8a) or 32-bit ARM (armeabi-v7a) is required for the Ubuntu/Debian/Alpine rootfs.")
             }
             if (!hasExecutableProot || !hasExecutableLoader) {
                 add("Bundled PRoot native binaries were not extracted in nativeLibraryDir ($prootBinaryPath).")

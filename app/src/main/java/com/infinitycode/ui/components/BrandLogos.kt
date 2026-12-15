@@ -140,6 +140,50 @@ fun UbuntuLogoBadge(
 }
 
 /**
+ * Debian swirl badge (Debian red, #D70A53) with a simplified white spiral.
+ */
+@Composable
+fun DebianLogoBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val r = this.size.minDimension / 2f
+        val center = Offset(r, r)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFE8246B), Color(0xFFD70A53)),
+                center = Offset(r * 0.72f, r * 0.68f),
+                radius = r * 1.25f,
+            ),
+            radius = r,
+            center = center,
+        )
+        // Simplified Debian swirl: a broken ring plus an inner hook.
+        val ringRadius = r * 0.46f
+        val ringStroke = r * 0.15f
+        drawArc(
+            color = Color.White,
+            startAngle = 200f,
+            sweepAngle = 250f,
+            useCenter = false,
+            topLeft = Offset(center.x - ringRadius, center.y - ringRadius),
+            size = Size(ringRadius * 2f, ringRadius * 2f),
+            style = Stroke(width = ringStroke, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = Color.White,
+            startAngle = 20f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(center.x - ringRadius * 0.48f, center.y - ringRadius * 0.48f),
+            size = Size(ringRadius * 0.96f, ringRadius * 0.96f),
+            style = Stroke(width = ringStroke * 0.8f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/**
  * Official Alpine Linux geometric mountain emblem inside a blue rounded hexagon.
  */
 @Composable

@@ -137,12 +137,22 @@ internal class LinuxInstallCoordinator(
         ) {
             EnvironmentCoordinator.updateLinuxStage(LinuxStage.VERIFY_CHECKSUM, StageStatus.RUNNING, "Checking SHA-256…")
             updateNotification("Verifying ${distro.displayName} checksum…")
-            val verifiedHash = downloader.verifyOfficialSha256(
-                checksumUrl = distro.checksumUrlFor(DevicePreflightChecker.currentArch()),
-                expectedFileName = distro.archiveFileNameFor(DevicePreflightChecker.currentArch()),
-                archiveFile = archive,
-                onLog = { EnvironmentCoordinator.appendLog("CHECKSUM", it) },
-            )
+            val arch = DevicePreflightChecker.currentArch()
+            val pinnedSha256 = distro.pinnedSha256For(arch)
+            val verifiedHash = if (pinnedSha256 != null) {
+                downloader.verifyPinnedSha256(
+                    expectedSha256 = pinnedSha256,
+                    archiveFile = archive,
+                    onLog = { EnvironmentCoordinator.appendLog("CHECKSUM", it) },
+                )
+            } else {
+                downloader.verifyOfficialSha256(
+                    checksumUrl = distro.checksumUrlFor(arch),
+                    expectedFileName = distro.archiveFileNameFor(arch),
+                    archiveFile = archive,
+                    onLog = { EnvironmentCoordinator.appendLog("CHECKSUM", it) },
+                )
+            }
             EnvironmentCoordinator.updateLinuxStage(
                 LinuxStage.VERIFY_CHECKSUM,
                 StageStatus.DONE,
@@ -202,7 +212,7 @@ internal class LinuxInstallCoordinator(
             prootRunner.configureGuestEnvironment(distro)
             EnvironmentCoordinator.appendLog("ENV", "Wrote /etc/resolv.conf (1.1.1.1, 8.8.8.8), /etc/hosts, and host GID /etc/group entries")
 
-            val pkgCmd = if (distro == LinuxDistro.UBUNTU_24_04) {
+            val pkgCmd = if (distro.usesApt) {
                 listOf("/bin/sh", "-c", "apt-get update")
             } else {
                 listOf("/bin/sh", "-c", "apk update")
@@ -267,6 +277,14 @@ internal class LinuxInstallCoordinator(
                 ?: "${distro.displayName} ${distro.versionLabel}"
 
             prefsRepo.markLinuxInstalled(distro, detectedPretty, detectedArch)
+            if (!DevicePreflightChecker.currentArch().isOpenCodeSupported) {
+                // 32-bit ARM: Linux + terminal + editor is the complete install.
+                prefsRepo.markLinuxOnlySetupComplete()
+                EnvironmentCoordinator.appendLog(
+                    "INSTALL",
+                    "32-bit ARM detected: Linux-only setup complete. OpenCode is skipped (no armv7 build is published).",
+                )
+            }
             EnvironmentCoordinator.updateLinuxStage(
                 LinuxStage.SMOKE_TEST,
                 StageStatus.DONE,
@@ -460,8 +478,10 @@ internal class LinuxInstallCoordinator(
         ) {
             EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.DEPENDENCIES, StageStatus.RUNNING, "Installing curl, ca-certificates, tar, bash…")
             updateNotification("Installing Linux dependencies for OpenCode…")
-            val depCmd = if (distro == LinuxDistro.UBUNTU_24_04) {
-                "apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tar bash git"
+            val depCmd = if (distro.usesApt) {
+                // Debian slim images do not guarantee libstdc++; OpenCode's Bun binary needs it.
+                val extra = if (distro == LinuxDistro.DEBIAN_13) " libstdc++6" else ""
+                "apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tar bash git$extra"
             } else {
                 "apk update && apk add --no-cache curl ca-certificates tar bash git libgcc libstdc++"
             }

@@ -186,6 +186,7 @@ dependencies {
   // terminal-view is vendored from AntiGem (app/src/main/java/com/termux/view) — see THIRD_PARTY_NOTICES.
   coreLibraryDesugaring(libs.desugar.jdk.libs)
   implementation(libs.androidx.documentfile)
+  implementation(libs.xz)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

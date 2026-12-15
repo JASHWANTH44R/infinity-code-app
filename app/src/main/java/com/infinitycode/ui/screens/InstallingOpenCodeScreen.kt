@@ -51,6 +51,7 @@ import com.infinitycode.model.PersistedInstallState
 import com.infinitycode.model.StageStatus
 import com.infinitycode.service.EnvironmentCoordinator
 import com.infinitycode.ui.components.AlpineLogoBadge
+import com.infinitycode.ui.components.DebianLogoBadge
 import com.infinitycode.ui.components.AtmosphericPastelBackdrop
 import com.infinitycode.ui.components.InfinityGlassCard
 import com.infinitycode.ui.components.InfinityGradientButton
@@ -152,10 +153,10 @@ fun InstallingOpenCodeScreen(
                         .background(pillBg)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    if (selectedDistro == LinuxDistro.UBUNTU_24_04) {
-                        UbuntuLogoBadge(size = 20.dp)
-                    } else {
-                        AlpineLogoBadge(size = 20.dp)
+                    when (selectedDistro) {
+                        LinuxDistro.UBUNTU_24_04 -> UbuntuLogoBadge(size = 20.dp)
+                        LinuxDistro.DEBIAN_13 -> DebianLogoBadge(size = 20.dp)
+                        else -> AlpineLogoBadge(size = 20.dp)
                     }
                     Text(
                         text = "Inside ${persistedState.linuxPrettyName.ifBlank { "${selectedDistro.displayName} ${selectedDistro.versionLabel}" }}",

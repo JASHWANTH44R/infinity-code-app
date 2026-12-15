@@ -128,6 +128,23 @@ internal class Milestone0DiagnosticsRunner(
                     "DNS configured; apt-get update exited 0"
                 }) return
 
+            if (!DevicePreflightChecker.currentArch().isOpenCodeSupported) {
+                // Never download the ARM64 OpenCode binary on a 32-bit ARM device.
+                EnvironmentCoordinator.updateDiagnosticStep(
+                    stepNumber = 6,
+                    status = StageStatus.DONE,
+                    output = "Skipped: OpenCode publishes no 32-bit ARM build. Linux download, checksum, extraction, PRoot boot and apt-get update all passed.",
+                    durationMs = 0L,
+                )
+                EnvironmentCoordinator.updateDiagnosticStep(
+                    stepNumber = 7,
+                    status = StageStatus.DONE,
+                    output = "Skipped: no OpenCode server can run on 32-bit ARM. Linux terminal/editor/files remain fully available.",
+                    durationMs = 0L,
+                )
+                return
+            }
+
             // Step 6: Install Pinned OpenCode (SHA-256 verified) & run opencode --version
             if (!runStep(6) {
                     val dep = prootRunner.runCommand(

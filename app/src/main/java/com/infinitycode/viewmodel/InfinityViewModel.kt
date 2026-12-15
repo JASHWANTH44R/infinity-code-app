@@ -187,6 +187,10 @@ class InfinityViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun autoStartOpenCodeIfInstalled(distro: LinuxDistro = _selectedDistro.value) {
+        // OpenCode publishes no 32-bit ARM build; never ask the service to start it there.
+        if (!com.infinitycode.model.DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported) {
+            return
+        }
         val state = persistedState.value
         if (state.isLoaded && (!state.linuxInstalled || !state.openCodeInstalled)) return
         val health = runtimeHealth.value

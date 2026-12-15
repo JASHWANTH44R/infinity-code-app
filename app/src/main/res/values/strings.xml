@@ -22,6 +22,7 @@
     <string name="continue_button">Continue</string>
     <string name="choose_linux_title">Choose Linux\nDistribution</string>
     <string name="choose_linux_subtitle">Select your preferred Linux distribution to install</string>
+    <string name="choose_linux_arm64_row">64-bit ARM (%1$s) supported</string>
     <string name="choose_linux_armv7_row">32-bit ARM (%1$s) supported</string>
     <string name="choose_linux_wrong_abi">Wrong CPU ABI: %1$s (ARM64 or armeabi-v7a required)</string>
     <string name="choose_linux_armv7_warning">This is a 32-bit ARM device. Linux, terminal, editor and files will work, but the OpenCode AI agent cannot run because OpenCode does not publish a 32-bit ARM build.</string>
