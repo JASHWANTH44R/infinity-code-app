@@ -9,16 +9,16 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.ClearCredentialException
-import androidx.credentials.exceptions.getcredential.GetCredentialCancellationException
-import androidx.credentials.exceptions.getcredential.GetCredentialException
-import androidx.credentials.exceptions.getcredential.GetCredentialProviderUnavailableException
-import androidx.credentials.exceptions.getcredential.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderUnavailableException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
-import com.infinitycode.R
+import com.infinitycode.BuildConfig
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,7 +105,12 @@ object AuthManager {
         val context = appContext ?: activity.applicationContext
         return try {
             val credentialManager = CredentialManager.create(activity)
-            val serverClientId = context.getString(R.string.default_web_client_id)
+            // Resolved at build time from google-services.json (empty until Google sign-in
+            // is enabled in the Firebase console and the JSON is refreshed).
+            val serverClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
+            if (serverClientId.isBlank()) {
+                return fail(AuthError.PROVIDER_NOT_ENABLED)
+            }
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(false)
                 .setServerClientId(serverClientId)

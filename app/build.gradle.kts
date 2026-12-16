@@ -6,6 +6,20 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// Web OAuth client id (client_type 3) from google-services.json, used as the Credential
+// Manager serverClientId. Empty until Google sign-in is enabled in the Firebase console
+// (which auto-creates the web client) and google-services.json is refreshed; the app then
+// shows a clear "not enabled yet" error instead of failing to compile.
+val googleWebClientId: String = run {
+  val jsonFile = file("google-services.json")
+  if (!jsonFile.exists()) {
+    ""
+  } else {
+    Regex(""""client_id"\s*:\s*"([^"]+)"\s*,\s*"client_type"\s*:\s*3""")
+      .find(jsonFile.readText())?.groupValues?.getOrNull(1).orEmpty()
+  }
+}
+
 android {
   namespace = "com.infinitycode"
   // Sora Editor 0.24.7 (the attached source drop) is published against API 37.
@@ -19,6 +33,7 @@ android {
     versionName = "1.0.17"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     // Mandatory Google sign-in + Firebase sync are part of every build now (the former
     // zero-Google fdroid flavor was dropped by product decision; see DISTRIBUTION.md).
     buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "true")

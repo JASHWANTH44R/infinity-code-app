@@ -207,7 +207,7 @@ object SyncManager {
             firestore.collection(SyncPaths.projectsCollection(uid)).get().awaitTask().documents
         }.getOrDefault(emptyList())
         for (doc in projectDocs) {
-            val metas = runCatching { doc.collection("fileMeta").get().awaitTask().documents }
+            val metas = runCatching { doc.reference.collection("fileMeta").get().awaitTask().documents }
                 .getOrDefault(emptyList())
             for (meta in metas) {
                 runCatching { meta.reference.delete().awaitTask() }
@@ -368,7 +368,7 @@ object SyncManager {
         }
     }
 
-    private fun resolveWorkspaceBase(): File {
+    private suspend fun resolveWorkspaceBase(): File {
         val selected = runCatching { prefsRepo.getSnapshot().selectedDistro }
         val selectedOrUbuntu = selected.getOrElse { com.infinitycode.model.LinuxDistro.UBUNTU_24_04 }
         val effective = InstallStateMachine.resolveInstalledDistro(selectedOrUbuntu) { distro ->
