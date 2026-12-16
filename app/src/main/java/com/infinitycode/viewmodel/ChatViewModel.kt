@@ -289,6 +289,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         refreshSlashCommands()
                         probeWebSearchAvailability()
                     }
+                    // Server just recovered: dispatch anything queued while it was down.
+                    drainQueuedPrompt()
                 } else if (_modelCatalogUiState.value.models.isEmpty()) {
                     _modelCatalogUiState.update { st ->
                         val nextReason = ModelCatalogRepository.emptyCatalogReason(
@@ -1247,8 +1249,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun drainQueuedPrompt() {
         val next = _chatUiState.value.queuedPrompts.firstOrNull() ?: return
         // Queued prompts belong to their chat: never dispatch one into a different chat.
-        val targetChatId = next.chatLocalId
-        if (targetChatId != null && targetChatId != _activeChatId.value) return
+        // While another turn is streaming or the server is down the prompt STAYS queued
+        // (never dequeued-and-lost); completion/recovery paths re-call this to retry.
+        val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+        if (!shouldDrainQueuedPrompt(next.chatLocalId, _activeChatId.value, _chatUiState.value.isStreaming, health.isServerAlive)) {
+            return
+        }
         _chatUiState.update { it.copy(queuedPrompts = it.queuedPrompts.drop(1)) }
         dispatchPrompt(next.text, next.attachments, persistUserMessage = true, clearComposer = false)
     }
@@ -1476,6 +1482,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     runningChatIds = if (turnChatId != null) state.runningChatIds - turnChatId else state.runningChatIds,
                 )
             }
+            // Stopping this turn frees the stream: dispatch any prompt queued in the
+            // currently open chat (other chats' queues stay put per shouldDrainQueuedPrompt).
+            drainQueuedPrompt()
             viewModelScope.launch {
                 val targetChatId = turnChatId ?: session?.localId
                 val remoteId = targetChatId?.let { chatRepo.getSession(it)?.openCodeSessionId }
@@ -2405,7 +2414,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     runningChatIds = state.runningChatIds - capturedLocalId,
                 )
             }
-            if (!collectorFailed) drainQueuedPrompt()
+            // Always attempt the drain (even after a collector failure): the health gate
+            // inside drainQueuedPrompt keeps the prompt queued while the server is down
+            // instead of stranding it forever after a failed stream.
+            drainQueuedPrompt()
         }
     }
 

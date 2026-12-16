@@ -115,6 +115,20 @@ data class QueuedPrompt(
     val chatLocalId: String? = null,
 )
 
+/**
+ * Whether the head queued prompt may dispatch right now. A queued prompt is never dropped
+ * just because the server is momentarily down or another chat's turn is still running: it
+ * stays queued and retries on turn completion / server recovery. A null [queuedChatLocalId]
+ * (typed in a brand-new chat before its local session existed) belongs to the active chat.
+ */
+internal fun shouldDrainQueuedPrompt(
+    queuedChatLocalId: String?,
+    activeChatId: String?,
+    isStreaming: Boolean,
+    isServerAlive: Boolean,
+): Boolean = !isStreaming && isServerAlive &&
+    (queuedChatLocalId == null || queuedChatLocalId == activeChatId)
+
 data class ChatScreenUiState(
     val activeChatId: String? = null,
     val activeSession: ChatSessionEntity? = null,
