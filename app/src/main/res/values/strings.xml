@@ -560,7 +560,7 @@
     <string name="auth_signin_reassurance">You can sign out anytime in Settings → Account.</string>
     <string name="auth_sync_row_syncs">Syncs automatically: settings, project files</string>
     <string name="auth_sync_row_never">Never uploaded: API keys, Linux environment, chat history</string>
-    <string name="auth_error_no_account">No Google account was found on this device. Add a Google account in Android Settings, then try again.</string>
+    <string name="auth_error_no_account">No Google account was available for sign-in. Make sure a Google account is added on this device (Android Settings → Passwords &amp; accounts), Google Play services is up to date, then try again.</string>
     <string name="auth_error_cancelled">Sign-in was cancelled. Tap below to try again.</string>
     <string name="auth_error_no_network">No network connection. Connect to the internet, then try again.</string>
     <string name="auth_error_play_services">Google Play Services is unavailable or outdated on this device, so Google sign-in cannot start. Update Google Play Services, then try again.</string>

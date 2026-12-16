@@ -104,6 +104,13 @@ fun SignInScreen(
                         lineHeight = 27.sp,
                         fontWeight = FontWeight.Medium,
                     ),
+                    // Explicit ink like PermissionsScreen: the shared headline token carries a
+                    // fixed dark color that is unreadable on the dark glass card.
+                    color = if (com.infinitycode.ui.theme.LocalInfinityDarkTheme.current) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        com.infinitycode.ui.theme.DeepNavyInk
+                    },
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
