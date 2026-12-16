@@ -531,6 +531,26 @@ class InstallStateMachine(
         "${pipeline.id.lowercase()}-${clockMs()}-${UUID.randomUUID().toString().take(8)}"
 
     companion object {
+        /**
+         * Effective distro for this launch: the persisted selection when its rootfs is on
+         * disk, otherwise the first distro (enum order) whose rootfs is present, otherwise
+         * the selection unchanged (no rootfs anywhere; mismatch handling routes to setup).
+         *
+         * Guards against a stale selection pointing at an uninstalled distro (e.g. the
+         * selected distro was uninstalled while another distro remains installed): without
+         * this, service start fails with "rootfs directory does not exist" for the missing
+         * distro even though a healthy server for the installed distro is already running.
+         */
+        fun resolveInstalledDistro(
+            selected: LinuxDistro,
+            rootfsPresent: (LinuxDistro) -> Boolean,
+        ): LinuxDistro =
+            if (rootfsPresent(selected)) {
+                selected
+            } else {
+                LinuxDistro.entries.firstOrNull { rootfsPresent(it) } ?: selected
+            }
+
         fun orderedStageNames(pipeline: InstallPipeline): List<String> = when (pipeline) {
             InstallPipeline.LINUX -> LinuxStage.entries.map { it.name }
             InstallPipeline.OPENCODE -> OpenCodeStage.entries.map { it.name }

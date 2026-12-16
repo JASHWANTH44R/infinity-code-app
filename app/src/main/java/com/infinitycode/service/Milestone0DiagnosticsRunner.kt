@@ -3,6 +3,7 @@ package com.infinitycode.service
 import android.content.Context
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.engine.DevicePreflightChecker
+import com.infinitycode.engine.InstallStateMachine
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.OpenCodeManagerEngine
 import com.infinitycode.engine.ProotRunner
@@ -31,7 +32,13 @@ internal class Milestone0DiagnosticsRunner(
 
     suspend fun runAllSteps() {
         EnvironmentCoordinator.resetDiagnostics()
-        val distro = LinuxDistro.UBUNTU_24_04
+        // Diagnostics must target the distro that is actually installed/selected, not a
+        // hardcoded Ubuntu that may have been uninstalled (its missing rootfs would fail
+        // every step on Alpine/Debian-only devices).
+        val selected = prefsRepo.getSnapshot().selectedDistro
+        val distro = InstallStateMachine.resolveInstalledDistro(selected) {
+            prootRunner.rootfsDir(it).exists()
+        }
         val archive = prootRunner.archiveFile(distro)
         val rootfs = prootRunner.rootfsDir(distro)
 

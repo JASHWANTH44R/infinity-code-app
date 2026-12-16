@@ -1635,10 +1635,21 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchUninstallLinux(distro: LinuxDistro) {
         serviceScope.launch {
+            val wasSelected = prefsRepo.getSnapshot().selectedDistro == distro
             prefsRepo.setRuntimeDesiredRunning(false)
             stopOpenCodeServerInternal()
             LinuxEnvironmentManager.wipeDistroFiles(applicationContext.filesDir, applicationContext.cacheDir, distro)
-            prefsRepo.clearLinuxAndOpenCode()
+            if (wasSelected) {
+                prefsRepo.clearLinuxAndOpenCode()
+            } else {
+                // Uninstalling a non-active distro must not clear the active distro's
+                // installed state (that stranded users on a FAILED dashboard while the
+                // active distro was still installed and healthy).
+                EnvironmentCoordinator.appendLog(
+                    "UNINSTALL",
+                    "Kept active distro installed state (uninstalled non-active ${distro.displayName}).",
+                )
+            }
             EnvironmentCoordinator.appendLog("UNINSTALL", "Removed ${distro.displayName} rootfs and cached downloads.")
         }
     }

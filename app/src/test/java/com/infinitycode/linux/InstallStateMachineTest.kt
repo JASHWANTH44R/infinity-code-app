@@ -259,6 +259,36 @@ class InstallStateMachineTest {
     }
 
     @Test
+    fun resolveInstalledDistro_keepsSelectedWhenItsRootfsIsPresent() {
+        val resolved = InstallStateMachine.resolveInstalledDistro(LinuxDistro.ALPINE_EXPERIMENTAL) { true }
+        assertEquals(LinuxDistro.ALPINE_EXPERIMENTAL, resolved)
+    }
+
+    @Test
+    fun resolveInstalledDistro_selectedMissing_fallsBackToFirstInstalled() {
+        // Ubuntu (selected) uninstalled; Alpine remains -> Alpine.
+        assertEquals(
+            LinuxDistro.ALPINE_EXPERIMENTAL,
+            InstallStateMachine.resolveInstalledDistro(LinuxDistro.UBUNTU_24_04) {
+                it == LinuxDistro.ALPINE_EXPERIMENTAL
+            },
+        )
+        // Enum order preference: Debian before Alpine when both are present.
+        assertEquals(
+            LinuxDistro.DEBIAN_13,
+            InstallStateMachine.resolveInstalledDistro(LinuxDistro.UBUNTU_24_04) { it != LinuxDistro.UBUNTU_24_04 },
+        )
+    }
+
+    @Test
+    fun resolveInstalledDistro_nonePresent_returnsSelectedUnchanged() {
+        assertEquals(
+            LinuxDistro.UBUNTU_24_04,
+            InstallStateMachine.resolveInstalledDistro(LinuxDistro.UBUNTU_24_04) { false },
+        )
+    }
+
+    @Test
     fun manifestDeclaresWakeLockPermissions() {
         // Regression: REA installs crashed the process with SecurityException because
         // WAKE_LOCK was missing from the manifest while wake locks were acquired.

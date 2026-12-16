@@ -129,9 +129,25 @@ class InfinityViewModel(application: Application) : AndroidViewModel(application
                                 _suspiciousStartupNotice.value = null
                             }
 
+                            // Disk is the source of truth for the active distro: if the
+                            // persisted selection's rootfs is gone (uninstalled) while another
+                            // distro remains installed, fall back to the installed one instead
+                            // of failing every server start against a missing rootfs directory.
+                            val effectiveDistro = InstallStateMachine.resolveInstalledDistro(
+                                state.selectedDistro,
+                            ) { installStateMachine.hasRealLinuxRootfsOnDisk(it) }
+                            if (effectiveDistro != state.selectedDistro) {
+                                EnvironmentCoordinator.appendLog(
+                                    "INSTALL",
+                                    "Selected distro ${state.selectedDistro.displayName} rootfs is missing on disk; " +
+                                        "falling back to installed ${effectiveDistro.displayName}.",
+                                )
+                                prefsRepo.setSelectedDistro(effectiveDistro)
+                            }
+
                             val report = runCatching {
                                 installStateMachine.reconcileOnLaunch(
-                                    distro = state.selectedDistro,
+                                    distro = effectiveDistro,
                                     persistedLinuxInstalled = state.linuxInstalled,
                                     persistedOpenCodeInstalled = state.openCodeInstalled,
                                 )
@@ -172,7 +188,7 @@ class InfinityViewModel(application: Application) : AndroidViewModel(application
                                     ?.let { preset -> prefsRepo.setCustomAgents(listOf(preset)) }
                             }
                             if (state.linuxInstalled && state.openCodeInstalled) {
-                                autoStartOpenCodeIfInstalled(state.selectedDistro)
+                                autoStartOpenCodeIfInstalled(effectiveDistro)
                             }
                         }
                     } else if (state.linuxInstalled && state.openCodeInstalled) {
