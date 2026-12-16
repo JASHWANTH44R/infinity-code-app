@@ -37,7 +37,7 @@ enum class AuthError {
 sealed interface AuthUiState {
     data object Initializing : AuthUiState
     data object SigningIn : AuthUiState
-    data class SignedOut(val error: AuthError? = null) : AuthUiState
+    data class SignedOut(val error: AuthError? = null, val detail: String? = null) : AuthUiState
     data class SignedIn(val uid: String, val email: String?) : AuthUiState
 }
 
@@ -160,9 +160,9 @@ object AuthManager {
                 fail(AuthError.UNKNOWN)
             }
         } catch (e: GetCredentialCancellationException) {
-            fail(AuthError.CANCELLED)
+            fail(AuthError.CANCELLED, e)
         } catch (e: NoCredentialException) {
-            fail(AuthError.NO_GOOGLE_ACCOUNT)
+            fail(AuthError.NO_GOOGLE_ACCOUNT, e)
         } catch (e: GetCredentialException) {
             // Provider-unavailable (Play Services missing/outdated) has no stable public
             // type across Credential Manager versions; classify by simple name.
@@ -173,13 +173,14 @@ object AuthManager {
                     hasIoCause(e) -> AuthError.NO_NETWORK
                     else -> AuthError.UNKNOWN
                 },
+                e,
             )
         } catch (e: FirebaseAuthException) {
-            fail(mapFirebaseError(e))
+            fail(mapFirebaseError(e), e)
         } catch (e: IOException) {
-            fail(AuthError.NO_NETWORK)
+            fail(AuthError.NO_NETWORK, e)
         } catch (t: Throwable) {
-            fail(if (hasIoCause(t)) AuthError.NO_NETWORK else AuthError.UNKNOWN)
+            fail(if (hasIoCause(t)) AuthError.NO_NETWORK else AuthError.UNKNOWN, t)
         }
     }
 
@@ -195,8 +196,15 @@ object AuthManager {
         _state.value = AuthUiState.SignedOut()
     }
 
-    private fun fail(error: AuthError): AuthError {
-        _state.value = AuthUiState.SignedOut(error)
+    private fun fail(error: AuthError, cause: Throwable? = null): AuthError {
+        // Keep the raw GMS/Firebase detail visible in the error card: it distinguishes
+        // "no device Google account" from "SHA-1 not registered" style failures that
+        // otherwise all collapse into the same friendly message.
+        val detail = cause?.let { "${it.javaClass.simpleName}: ${it.message ?: ""}".take(400) }
+        if (cause != null) {
+            android.util.Log.w("AuthManager", "Google sign-in failed: $error", cause)
+        }
+        _state.value = AuthUiState.SignedOut(error, detail)
         return error
     }
 

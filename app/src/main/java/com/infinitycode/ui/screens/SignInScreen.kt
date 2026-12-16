@@ -163,6 +163,7 @@ fun SignInScreen(
             }
 
             val error = (authState as? AuthUiState.SignedOut)?.error
+            val errorDetail = (authState as? AuthUiState.SignedOut)?.detail
             if (error != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Surface(
@@ -172,22 +173,34 @@ fun SignInScreen(
                         .fillMaxWidth()
                         .testTag("signin_error_card"),
                 ) {
-                    Text(
-                        text = stringResource(
-                            when (error) {
-                                AuthError.NO_GOOGLE_ACCOUNT -> R.string.auth_error_no_account
-                                AuthError.CANCELLED -> R.string.auth_error_cancelled
-                                AuthError.NO_NETWORK -> R.string.auth_error_no_network
-                                AuthError.PLAY_SERVICES_UNAVAILABLE -> R.string.auth_error_play_services
-                                AuthError.PROVIDER_NOT_ENABLED -> R.string.auth_error_provider_not_enabled
-                                AuthError.SESSION_EXPIRED -> R.string.auth_error_session_expired
-                                AuthError.UNKNOWN -> R.string.auth_error_unknown
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(14.dp),
-                    )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = stringResource(
+                                when (error) {
+                                    AuthError.NO_GOOGLE_ACCOUNT -> R.string.auth_error_no_account
+                                    AuthError.CANCELLED -> R.string.auth_error_cancelled
+                                    AuthError.NO_NETWORK -> R.string.auth_error_no_network
+                                    AuthError.PLAY_SERVICES_UNAVAILABLE -> R.string.auth_error_play_services
+                                    AuthError.PROVIDER_NOT_ENABLED -> R.string.auth_error_provider_not_enabled
+                                    AuthError.SESSION_EXPIRED -> R.string.auth_error_session_expired
+                                    AuthError.UNKNOWN -> R.string.auth_error_unknown
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        if (!errorDetail.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = errorDetail,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                ),
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.75f),
+                                modifier = Modifier.testTag("signin_error_detail"),
+                            )
+                        }
+                    }
                 }
             }
 
