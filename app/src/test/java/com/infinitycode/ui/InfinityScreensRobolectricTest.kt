@@ -86,6 +86,33 @@ class InfinityScreensRobolectricTest {
     }
 
     @Test
+    fun splashScreen_routesToSignInWhenSignedOutEvenIfSetupComplete() {
+        var wentToSignIn = false
+        var wentToDashboard = false
+        composeRule.setContent {
+            InfinityCodeTheme {
+                SplashScreen(
+                    persistedState = PersistedInstallState(
+                        isLoaded = true,
+                        setupComplete = true,
+                        linuxInstalled = true,
+                        openCodeInstalled = true,
+                    ),
+                    onNavigateToPermissions = {},
+                    onNavigateToOpenCodeInstall = {},
+                    onNavigateToDashboard = { wentToDashboard = true },
+                    authState = com.infinitycode.auth.AuthUiState.SignedOut(),
+                    onNavigateToSignIn = { wentToSignIn = true },
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(600L)
+        composeRule.waitForIdle()
+        assertTrue(wentToSignIn)
+        assertTrue(!wentToDashboard)
+    }
+
+    @Test
     fun permissionsScreen_showsOnlyThreeAllowedRowsAndAllowsContinue() {
         var continued = false
         composeRule.setContent {

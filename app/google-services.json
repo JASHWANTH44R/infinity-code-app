@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "394814120278",
+    "firebase_url": "https://infinitycode-30a61-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "infinitycode-30a61",
+    "storage_bucket": "infinitycode-30a61.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:394814120278:android:9974b1ccf363b7b3efb6f7",
+        "android_client_info": {
+          "package_name": "com.infinitycode"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyClnAdt-3J95_0jCi5PM7z2HNCArwVKaKc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

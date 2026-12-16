@@ -407,6 +407,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
+    /**
+     * Optional cloud-sync hook invoked after a tab is saved to disk (projectId, relativePath).
+     * Wired from MainActivity to the sync manager; null in tests/previews.
+     */
+    var onProjectFileSaved: ((projectId: String, relativePath: String) -> Unit)? = null
+
     private var activeAiJob: Job? = null
     private var problemsScanJob: Job? = null
     private var fuzzySearchJob: Job? = null
@@ -855,6 +861,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 when (val result = EditorBufferPolicy.saveTabToDisk(tab, forceOverwriteExternal)) {
                     is SaveTabResult.Saved -> {
                         replaceTab(result.tab)
+                        _uiState.value.project?.id?.let { projectId ->
+                            runCatching { onProjectFileSaved?.invoke(projectId, result.tab.relativePath) }
+                        }
                         _uiState.update {
                             it.copy(statusBanner = "Saved ${result.tab.displayName}", errorMessage = null)
                         }

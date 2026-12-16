@@ -19,5 +19,5 @@ debug.keystore
 *.jks
 keystore.properties
 tokenharbor-accounts.md
-app/google-services.json
-app/src/play/google-services.json
+# google-services.json is committed on purpose: it holds only public project identifiers
+# and an API key restricted to this app package + signing SHA-1s in Google Cloud console.

@@ -106,6 +106,9 @@ import com.infinitycode.ui.theme.SuccessGreen
 import com.infinitycode.ui.theme.WarningAmber
 import com.infinitycode.viewmodel.SettingsUiState
 import kotlin.math.roundToInt
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -150,6 +153,12 @@ fun SettingsAboutScreen(
     onOpenDataLossProtection: () -> Unit = {},
     onOpenRea: () -> Unit = {},
     openCodeSupported: Boolean = true,
+    accountEmail: String? = null,
+    accountLastSyncedAtMs: Long = 0L,
+    accountPendingCount: Int = 0,
+    onSignOut: () -> Unit = {},
+    onDeleteAccountData: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -157,6 +166,7 @@ fun SettingsAboutScreen(
     val scope = rememberCoroutineScope()
 
     var showClearDataConfirm by remember { mutableStateOf(false) }
+    var showDeleteAccountDataConfirm by remember { mutableStateOf(false) }
     var showPushPermissionRationale by remember { mutableStateOf(false) }
     var showFloatingBubbleRationale by remember { mutableStateOf(false) }
     var awaitingOverlayPermissionResult by remember { mutableStateOf(false) }
@@ -306,6 +316,34 @@ fun SettingsAboutScreen(
         )
     }
 
+    if (showDeleteAccountDataConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDataConfirm = false },
+            title = { Text(stringResource(R.string.settings_delete_account_data)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.settings_delete_account_data_body),
+                    modifier = Modifier.testTag("settings_delete_account_data_body"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDataConfirm = false
+                        onDeleteAccountData()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
+                    modifier = Modifier.testTag("settings_confirm_delete_account_data_button"),
+                ) { Text(stringResource(R.string.settings_delete_account_data_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDataConfirm = false }) {
+                    Text(stringResource(R.string.settings_delete_account_data_cancel))
+                }
+            },
+            modifier = Modifier.testTag("settings_delete_account_data_dialog"),
+        )
+    }
 
     exportedPreview?.let { text ->
         AlertDialog(
@@ -397,6 +435,58 @@ fun SettingsAboutScreen(
             }
             settingsState.errorMessage?.let { msg ->
                 SettingsStatusBanner(msg = msg, isError = true, onDismiss = onDismissBanner)
+            }
+
+            // 0. Account (mandatory Google sign-in; settings + project files sync automatically)
+            SettingsCard(title = stringResource(R.string.settings_account_title)) {
+                if (accountEmail != null) {
+                    Text(
+                        text = stringResource(R.string.settings_account_signed_in_as, accountEmail),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("settings_account_email"),
+                    )
+                }
+                Text(
+                    text = if (accountLastSyncedAtMs > 0L) {
+                        val formatted = remember(accountLastSyncedAtMs) {
+                            SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+                                .format(Date(accountLastSyncedAtMs))
+                        }
+                        stringResource(R.string.settings_account_last_synced, formatted)
+                    } else {
+                        stringResource(R.string.settings_account_never_synced)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("settings_last_synced"),
+                )
+                if (accountPendingCount > 0) {
+                    Text(
+                        text = stringResource(R.string.settings_account_pending, accountPendingCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("settings_pending_sync"),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onSyncNow,
+                        modifier = Modifier.testTag("settings_sync_now_button"),
+                    ) { Text(stringResource(R.string.settings_account_sync_now)) }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        modifier = Modifier.testTag("settings_sign_out_button"),
+                    ) { Text(stringResource(R.string.settings_sign_out)) }
+                }
+                TextButton(
+                    onClick = { showDeleteAccountDataConfirm = true },
+                    modifier = Modifier.testTag("settings_delete_account_data_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_data),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
 
             // 1. Runtime & AI Management

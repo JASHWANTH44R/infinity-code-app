@@ -258,6 +258,14 @@ fun MainWorkspaceShell(
     onOpenSettingsConsumed: () -> Unit = {},
     onOpenExternalUrl: (String) -> Unit = {},
     openCodeSupported: Boolean = true,
+    accountEmail: String? = null,
+    accountLastSyncedAtMs: Long = 0L,
+    accountPendingCount: Int = 0,
+    projectSyncStatuses: Map<String, com.infinitycode.sync.ProjectSyncStatus> = emptyMap(),
+    onSyncNowProject: (String) -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onDeleteAccountData: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
 ) {
     val blockingMaintenance = announcementState.blockingMaintenanceNotice
     if (blockingMaintenance != null) {
@@ -892,6 +900,8 @@ fun MainWorkspaceShell(
                         onDeleteProject = onDeleteProject,
                         onDismissBanner = onDismissProjectBanner,
                         modifier = tabModifier,
+                        syncStatuses = projectSyncStatuses,
+                        onSyncNowProject = onSyncNowProject,
                     )
                 }
 
@@ -958,6 +968,12 @@ fun MainWorkspaceShell(
                         onOpenAbout = onOpenAbout,
                         onOpenDataLossProtection = onOpenDataLossProtection,
                         openCodeSupported = openCodeSupported,
+                        accountEmail = accountEmail,
+                        accountLastSyncedAtMs = accountLastSyncedAtMs,
+                        accountPendingCount = accountPendingCount,
+                        onSignOut = onSignOut,
+                        onDeleteAccountData = onDeleteAccountData,
+                        onSyncNow = onSyncNow,
                     )
                 }
             }

@@ -195,6 +195,17 @@ static analysis of files inside the workspace; never to execute, install, modify
 
 ---
 
+## Google Sign-In & Cloud Sync (mandatory since the Firebase build)
+
+- **Firebase Authentication / Firestore / Cloud Storage / Cloud Messaging** (`com.google.firebase:*`, via Firebase BOM 35.1.0)
+  - **License**: Google service SDKs; use subject to the Firebase/Google Cloud terms for the `infinitycode-30a61` project configured by `app/google-services.json`.
+  - **Use**: mandatory Google sign-in (Credential Manager ID token exchange), per-user settings/project sync (`users/{uid}/...`), and public `"announcements"` FCM topic push.
+- **Android Credential Manager** (`androidx.credentials:credentials` + `credentials-play-services-auth`, 1.5.0) and **Google ID** (`com.google.android.libraries.identity.googleid:googleid`, 1.1.1)
+  - **License**: Apache License 2.0 (AndroidX / Google Identity libraries).
+  - **Use**: current recommended Google sign-in flow on Android (replaces the deprecated Google Sign-In SDK).
+
+---
+
 ## 4. License Compatibility Summary (Before Choosing Infinity Code's `LICENSE`)
 
 - **GPL-3.0**: Compatible with LGPL-2.1 (Sora Editor), LGPL-3.0 (talloc), Apache-2.0 (AndroidX/OkHttp/Kotlin), and standalone GPL-2.0-or-later PRoot binaries. **Strongest copyleft, zero relinking friction, ideal for F-Droid.**

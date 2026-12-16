@@ -54,6 +54,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.infinitycode.R
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -96,6 +98,8 @@ fun ProjectsScreen(
     onDeleteProject: (String) -> Unit,
     onDismissBanner: () -> Unit,
     modifier: Modifier = Modifier,
+    syncStatuses: Map<String, com.infinitycode.sync.ProjectSyncStatus> = emptyMap(),
+    onSyncNowProject: (String) -> Unit = {},
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var projectToRename by remember { mutableStateOf<ProjectEntity?>(null) }
@@ -384,6 +388,8 @@ fun ProjectsScreen(
                         ProjectCard(
                             project = project,
                             isActive = isActive,
+                            syncStatus = syncStatuses[project.id],
+                            onSyncNow = { onSyncNowProject(project.id) },
                             onSelect = { onSelectProject(project) },
                             onOpenFiles = { onOpenInFiles(project) },
                             onOpenEditor = { onOpenInEditor(project) },
@@ -407,6 +413,8 @@ fun ProjectsScreen(
 private fun ProjectCard(
     project: ProjectEntity,
     isActive: Boolean,
+    syncStatus: com.infinitycode.sync.ProjectSyncStatus? = null,
+    onSyncNow: () -> Unit = {},
     onSelect: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -485,6 +493,32 @@ private fun ProjectCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (syncStatus != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (syncStatus) {
+                                        com.infinitycode.sync.ProjectSyncStatus.SYNCED -> R.string.sync_status_synced
+                                        com.infinitycode.sync.ProjectSyncStatus.SYNCING -> R.string.sync_status_syncing
+                                        com.infinitycode.sync.ProjectSyncStatus.NOT_SYNCED -> R.string.sync_status_not_synced
+                                        com.infinitycode.sync.ProjectSyncStatus.ERROR -> R.string.sync_status_error
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("project_sync_status_${project.slug}"),
+                            )
+                            TextButton(
+                                onClick = onSyncNow,
+                                modifier = Modifier.testTag("project_sync_now_${project.slug}"),
+                            ) {
+                                Text(stringResource(R.string.sync_now), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                 }
 
                 Box {

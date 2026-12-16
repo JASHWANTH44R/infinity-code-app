@@ -6,7 +6,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.StrictMode
 import com.infinitycode.announcements.AnnouncementPushManager
+import com.infinitycode.auth.AuthManager
 import com.infinitycode.data.InstallPreferencesRepository
+import com.infinitycode.sync.SyncManager
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
 import com.infinitycode.service.StartupDiagnosticsStore
@@ -61,6 +63,8 @@ class InfinityApplication : Application() {
             StrictMode.setVmPolicy(vmPolicyBuilder.build())
         }
         super.onCreate()
+        AuthManager.init(this)
+        SyncManager.init(this)
         if (BuildConfig.PUSH_FCM_SUPPORTED) {
             AnnouncementPushManager(this).ensureNotificationChannel()
         }

@@ -19,7 +19,9 @@ android {
     versionName = "1.0.17"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
-    buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "false")
+    // Mandatory Google sign-in + Firebase sync are part of every build now (the former
+    // zero-Google fdroid flavor was dropped by product decision; see DISTRIBUTION.md).
+    buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "true")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -32,23 +34,6 @@ android {
       reset()
       include("arm64-v8a", "armeabi-v7a")
       isUniversalApk = false
-    }
-  }
-
-  // Optional F-Droid (zero Google libraries) vs Play (optional FCM topic push) flavors when
-  // building multi-flavor release artifacts with `-PenableFlavors=true`, while keeping the default
-  // build output paths (`app-debug.apk` / `app-release.apk`) standard and 100% free of Google SDKs.
-  if (project.findProperty("enableFlavors") == "true") {
-    flavorDimensions += "distribution"
-    productFlavors {
-      create("fdroid") {
-        dimension = "distribution"
-        buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "false")
-      }
-      create("play") {
-        dimension = "distribution"
-        buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "true")
-      }
     }
   }
 
@@ -124,25 +109,22 @@ android {
   }
 }
 
-if (project.findProperty("enableFlavors") == "true") {
-  apply(plugin = "com.google.gms.google-services")
-  tasks.configureEach {
-    if (name.contains("GoogleServices", ignoreCase = true) &&
-        name.contains("Fdroid", ignoreCase = true)) {
-      enabled = false
-    }
-  }
-}
+// Mandatory Google sign-in (Firebase Auth) + automatic Firestore/Storage sync are core
+// behavior in every build, so the google-services config is always required and applied.
+apply(plugin = "com.google.gms.google-services")
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
-  if (project.findProperty("enableFlavors") == "true") {
-    "playImplementation"(platform(libs.firebase.bom))
-    "playImplementation"(libs.firebase.messaging)
-  }
-  // implementation(platform(libs.firebase.bom))
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
+  implementation(libs.firebase.storage)
+  implementation(libs.firebase.messaging)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   // implementation(libs.androidx.camera.camera2)

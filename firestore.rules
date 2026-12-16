@@ -1,0 +1,36 @@
+rules_version = '2';
+
+// Infinity Code — Firestore security rules (project infinitycode-30a61).
+// Deploy: paste into Firebase console (Firestore Database -> Rules) or `firebase deploy --only firestore:rules`.
+// Per-user data is scoped to users/{uid}/... and writable only by that authenticated user.
+// Everything else is denied by default. This is intentionally separate from Cloud Storage
+// rules (see storage.rules) and preserves the pre-existing public announcements read access,
+// which is fetched unauthenticated via REST and managed from the Firebase console only.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Public announcements: anyone may read; only console/service-account writes (never clients).
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Per-user app data: only the signed-in owner can read or write their own subtree.
+    match /users/{uid}/settings {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/projects/{projectId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      match /fileMeta/{metaId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+
+    // No other paths are accessible.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

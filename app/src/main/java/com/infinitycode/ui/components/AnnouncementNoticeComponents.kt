@@ -296,8 +296,8 @@ fun PushAnnouncementPermissionDialog(
         text = {
             Text(
                 "Allow notifications to receive Infinity Code update and maintenance announcements " +
-                    "on the \"announcements\" topic. No account, login, analytics, or personal data is sent. " +
-                    "If you decline, you will still see in-app announcement banners."
+                    "on the \"announcements\" topic. Announcement requests never include your sign-in, " +
+                    "API keys, or personal data. If you decline, you will still see in-app announcement banners."
             )
         },
         confirmButton = {

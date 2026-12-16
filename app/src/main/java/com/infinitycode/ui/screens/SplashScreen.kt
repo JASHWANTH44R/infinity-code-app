@@ -59,6 +59,12 @@ fun SplashScreen(
     deviceArch: com.infinitycode.model.DeviceArch = com.infinitycode.model.DeviceArch.fromSupportedAbis(
         android.os.Build.SUPPORTED_ABIS.toList(),
     ),
+    // Mandatory Google sign-in gate: defaults keep previews/tests on the legacy routing.
+    authState: com.infinitycode.auth.AuthUiState = com.infinitycode.auth.AuthUiState.SignedIn(
+        uid = "preview",
+        email = "preview@example.com",
+    ),
+    onNavigateToSignIn: () -> Unit = {},
 ) {
     val isDark = LocalInfinityDarkTheme.current
     val primaryInk = if (isDark) MaterialTheme.colorScheme.onBackground else DeepNavyInk
@@ -73,7 +79,19 @@ fun SplashScreen(
         persistedState.setupComplete,
         persistedState.linuxInstalled,
         persistedState.openCodeInstalled,
+        authState,
     ) {
+        // Mandatory sign-in gate runs before anything else (once auth resolves).
+        when (val auth = authState) {
+            is com.infinitycode.auth.AuthUiState.Initializing,
+            is com.infinitycode.auth.AuthUiState.SigningIn,
+            -> return@LaunchedEffect
+            is com.infinitycode.auth.AuthUiState.SignedOut -> {
+                onNavigateToSignIn()
+                return@LaunchedEffect
+            }
+            is com.infinitycode.auth.AuthUiState.SignedIn -> Unit
+        }
         if (!persistedState.isLoaded) return@LaunchedEffect
         // Brief transition after DataStore state is actually read so the user sees startup feedback.
         delay(450L)
