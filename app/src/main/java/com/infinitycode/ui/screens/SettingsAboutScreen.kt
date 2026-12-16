@@ -149,6 +149,7 @@ fun SettingsAboutScreen(
     onOpenAbout: () -> Unit = {},
     onOpenDataLossProtection: () -> Unit = {},
     onOpenRea: () -> Unit = {},
+    openCodeSupported: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -400,16 +401,29 @@ fun SettingsAboutScreen(
 
             // 1. Runtime & AI Management
             SettingsCard(title = "Runtime & AI Management") {
-                val healthLine = if (health.isServerAlive) {
-                    "OpenCode healthy on 127.0.0.1:${health.port}"
-                } else {
-                    "OpenCode ${health.lifecyclePhase.name.lowercase()} · ${health.startupStageLabel.ifBlank { health.lastError ?: "Check OpenCode Manager" }}"
+                val healthLine = when {
+                    !openCodeSupported -> stringResource(R.string.linux_only_settings_status)
+                    health.isServerAlive -> "OpenCode healthy on 127.0.0.1:${health.port}"
+                    else -> "OpenCode ${health.lifecyclePhase.name.lowercase()} · ${health.startupStageLabel.ifBlank { health.lastError ?: "Check OpenCode Manager" }}"
                 }
                 Text(
                     text = healthLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (health.isServerAlive) SuccessGreen else WarningAmber,
+                    color = when {
+                        !openCodeSupported -> MaterialTheme.colorScheme.onSurfaceVariant
+                        health.isServerAlive -> SuccessGreen
+                        else -> WarningAmber
+                    },
+                    modifier = Modifier.testTag("settings_runtime_health_line"),
                 )
+                if (!openCodeSupported) {
+                    Text(
+                        text = stringResource(R.string.linux_only_settings_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("settings_linux_only_note"),
+                    )
+                }
                 if (lastExitInfo != null && (lastExitInfo.isLowMemoryKill || lastExitInfo.isAnr || lastExitInfo.isCrash)) {
                     Surface(
                         onClick = onOpenDiagnostics,
@@ -442,6 +456,7 @@ fun SettingsAboutScreen(
                         }
                     }
                 }
+                if (openCodeSupported) {
                 SettingsNavRow(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "OpenCode Manager",
@@ -487,6 +502,7 @@ fun SettingsAboutScreen(
                     tag = "settings_plugin_manager_button",
                     onClick = onOpenPluginManager,
                 )
+                }
                 SettingsNavRow(
                     icon = Icons.Rounded.Memory,
                     title = "Linux Environment",
@@ -533,14 +549,16 @@ fun SettingsAboutScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Editor", softWrap = false)
                     }
-                    OutlinedButton(
-                        onClick = onOpenChatHistory,
-                        contentPadding = toolPadding,
-                        modifier = Modifier.testTag("settings_chat_history_button"),
-                    ) {
-                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Chat History", softWrap = false)
+                    if (openCodeSupported) {
+                        OutlinedButton(
+                            onClick = onOpenChatHistory,
+                            contentPadding = toolPadding,
+                            modifier = Modifier.testTag("settings_chat_history_button"),
+                        ) {
+                            Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Chat History", softWrap = false)
+                        }
                     }
                     OutlinedButton(
                         onClick = onOpenDiagnostics,
@@ -571,23 +589,25 @@ fun SettingsAboutScreen(
                     }
                 }
 
-                Text("Model response timeout", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
-                Text(
-                    text = "If the model stays silent for this long while waiting, the turn is interrupted with an error. Off lets OpenCode decide.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    listOf(0 to "Off", 60 to "60s", 90 to "90s", 180 to "3 min", 300 to "5 min").forEach { (seconds, label) ->
-                        FilterChip(
-                            selected = persistedState.responseTimeoutSec == seconds,
-                            onClick = { onSetResponseTimeoutSec(seconds) },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.height(30.dp).testTag("settings_timeout_$seconds"),
-                        )
+                if (openCodeSupported) {
+                    Text("Model response timeout", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        text = "If the model stays silent for this long while waiting, the turn is interrupted with an error. Off lets OpenCode decide.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(0 to "Off", 60 to "60s", 90 to "90s", 180 to "3 min", 300 to "5 min").forEach { (seconds, label) ->
+                            FilterChip(
+                                selected = persistedState.responseTimeoutSec == seconds,
+                                onClick = { onSetResponseTimeoutSec(seconds) },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.height(30.dp).testTag("settings_timeout_$seconds"),
+                            )
+                        }
                     }
                 }
 
@@ -636,7 +656,7 @@ fun SettingsAboutScreen(
                     onCheckedChange = onSetAnnouncementBannersEnabled,
                     tag = "settings_announcement_banners_switch",
                 )
-                if (floatingBubbleState.shouldShowToggle) {
+                if (openCodeSupported && floatingBubbleState.shouldShowToggle) {
                     SettingsToggleRow(
                         title = "Floating chat bubble",
                         subtitle = "Show a draggable app-icon chat bubble when backgrounded during an active chat",

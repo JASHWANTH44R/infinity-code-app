@@ -632,6 +632,7 @@ fun InfinityCodeApp(
                         )
                     }
                 },
+                openCodeSupported = DevicePreflightChecker.currentArch().isOpenCodeSupported,
             )
         }
 

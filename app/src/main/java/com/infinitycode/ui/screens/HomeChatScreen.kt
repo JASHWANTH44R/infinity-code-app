@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -152,6 +153,77 @@ private val homeSuggestions = listOf(
     HomeSuggestion(Icons.Rounded.Science, R.string.home_suggestion_tests, R.string.home_suggestion_tests_prompt, "tests"),
 )
 
+@Composable
+private fun LinuxOnlyHome(
+    modifier: Modifier,
+    announcementsEnabled: Boolean,
+    announcementNotices: List<AnnouncementNotice>,
+    onDismissAnnouncement: (String) -> Unit,
+    linuxPrettyName: String,
+    onOpenTerminal: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (announcementsEnabled && announcementNotices.isNotEmpty()) {
+            HomeAnnouncementBannerStack(
+                notices = announcementNotices,
+                onDismissNotice = onDismissAnnouncement,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            InfinityLogoMark(modifier = Modifier.size(40.dp).testTag("home_linux_only_logo"))
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.linux_only_title),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontFamily = PlayfairDisplayFamily,
+                    fontSize = 23.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.testTag("home_linux_only_title"),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.linux_only_body),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (linuxPrettyName.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.rea_base_label, linuxPrettyName),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(
+                onClick = onOpenTerminal,
+                modifier = Modifier.testTag("home_open_terminal_button"),
+            ) {
+                Text(stringResource(R.string.linux_only_open_terminal))
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeChatScreen(
@@ -201,7 +273,20 @@ fun HomeChatScreen(
     onEditUserMessage: (String) -> Unit = {},
     onRegenerateFromMessage: (String) -> Unit = {},
     openCommandsNonce: Int = 0,
+    openCodeSupported: Boolean = true,
+    onOpenTerminal: () -> Unit = {},
 ) {
+    if (!openCodeSupported) {
+        LinuxOnlyHome(
+            modifier = modifier,
+            announcementsEnabled = persistedState.announcementBannersEnabled,
+            announcementNotices = announcementNotices,
+            onDismissAnnouncement = onDismissAnnouncement,
+            linuxPrettyName = persistedState.linuxPrettyName,
+            onOpenTerminal = onOpenTerminal,
+        )
+        return
+    }
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var showProjectTagDialog by remember { mutableStateOf(false) }

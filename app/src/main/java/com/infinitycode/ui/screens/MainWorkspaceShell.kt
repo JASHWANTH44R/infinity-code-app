@@ -257,6 +257,7 @@ fun MainWorkspaceShell(
     openSettingsRequested: Boolean = false,
     onOpenSettingsConsumed: () -> Unit = {},
     onOpenExternalUrl: (String) -> Unit = {},
+    openCodeSupported: Boolean = true,
 ) {
     val blockingMaintenance = announcementState.blockingMaintenanceNotice
     if (blockingMaintenance != null) {
@@ -359,28 +360,30 @@ fun MainWorkspaceShell(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    NavigationDrawerItem(
-                        label = { Text("New chat") },
-                        selected = false,
-                        icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            selectedTab = WorkspaceTab.HOME
-                            onNewChat()
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_new_chat_item"),
-                    )
+                    if (openCodeSupported) {
+                        NavigationDrawerItem(
+                            label = { Text("New chat") },
+                            selected = false,
+                            icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                selectedTab = WorkspaceTab.HOME
+                                onNewChat()
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_new_chat_item"),
+                        )
 
-                    NavigationDrawerItem(
-                        label = { Text("Chats") },
-                        selected = false,
-                        icon = { Icon(Icons.Rounded.Forum, contentDescription = null) },
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            onOpenChatHistory()
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_chats_history_item"),
-                    )
+                        NavigationDrawerItem(
+                            label = { Text("Chats") },
+                            selected = false,
+                            icon = { Icon(Icons.Rounded.Forum, contentDescription = null) },
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenChatHistory()
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_chats_history_item"),
+                        )
+                    }
 
                     NavigationDrawerItem(
                         label = { Text("File Manager") },
@@ -556,6 +559,7 @@ fun MainWorkspaceShell(
                                 ) {
                                     Icon(Icons.Rounded.Code, contentDescription = "Open code editor")
                                 }
+                                if (openCodeSupported) {
                                 IconButton(
                                     onClick = onNewChat,
                                     modifier = Modifier
@@ -678,6 +682,7 @@ fun MainWorkspaceShell(
                                             modifier = Modifier.testTag("home_overflow_delete"),
                                         )
                                     }
+                                }
                                 }
                             }
                             WorkspaceTab.PROJECTS -> {
@@ -862,6 +867,8 @@ fun MainWorkspaceShell(
                         onRefreshSlashCommands = onRefreshSlashCommands,
                         onExecuteSlashCommand = onExecuteSlashCommand,
                         openCommandsNonce = openCommandsNonce,
+                        openCodeSupported = openCodeSupported,
+                        onOpenTerminal = { selectedTab = WorkspaceTab.TERMINAL },
                     )
                 }
 
@@ -950,6 +957,7 @@ fun MainWorkspaceShell(
                         onPushPermissionResult = onPushPermissionResult,
                         onOpenAbout = onOpenAbout,
                         onOpenDataLossProtection = onOpenDataLossProtection,
+                        openCodeSupported = openCodeSupported,
                     )
                 }
             }
