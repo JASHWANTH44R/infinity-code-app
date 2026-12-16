@@ -11,7 +11,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.GetCredentialProviderUnavailableException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -140,10 +139,17 @@ object AuthManager {
             fail(AuthError.CANCELLED)
         } catch (e: NoCredentialException) {
             fail(AuthError.NO_GOOGLE_ACCOUNT)
-        } catch (e: GetCredentialProviderUnavailableException) {
-            fail(AuthError.PLAY_SERVICES_UNAVAILABLE)
         } catch (e: GetCredentialException) {
-            fail(if (hasIoCause(e)) AuthError.NO_NETWORK else AuthError.UNKNOWN)
+            // Provider-unavailable (Play Services missing/outdated) has no stable public
+            // type across Credential Manager versions; classify by simple name.
+            fail(
+                when {
+                    e.javaClass.simpleName.contains("ProviderUnavailable") ->
+                        AuthError.PLAY_SERVICES_UNAVAILABLE
+                    hasIoCause(e) -> AuthError.NO_NETWORK
+                    else -> AuthError.UNKNOWN
+                },
+            )
         } catch (e: FirebaseAuthException) {
             fail(mapFirebaseError(e))
         } catch (e: IOException) {
