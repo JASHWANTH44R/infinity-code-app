@@ -14,6 +14,8 @@ import com.infinitycode.data.SuspiciousStartupNotice
 import com.infinitycode.data.db.InfinityDatabase
 import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.engine.InstallStateMachine
+import com.infinitycode.engine.PersistedInstallReset
+import com.infinitycode.engine.persistedReset
 import com.infinitycode.model.DevicePreflight
 import com.infinitycode.model.InstallSessionUiState
 import com.infinitycode.model.LinuxDistro
@@ -148,6 +150,17 @@ class InfinityViewModel(application: Application) : AndroidViewModel(application
                                             lifecyclePhase = OpenCodeLifecyclePhase.FAILED,
                                             lastError = report.mismatchMessage,
                                         )
+                                    }
+                                    // Disk is the source of truth: drop the stale "installed"
+                                    // claims so splash routing self-heals into the matching
+                                    // reinstall (Linux, or OpenCode-only) instead of landing
+                                    // on a dashboard that can only show FAILED every launch.
+                                    when (report.persistedReset) {
+                                        PersistedInstallReset.LINUX_AND_OPENCODE ->
+                                            prefsRepo.clearLinuxAndOpenCode()
+                                        PersistedInstallReset.OPENCODE_ONLY ->
+                                            prefsRepo.clearOpenCodeOnly()
+                                        PersistedInstallReset.NONE -> Unit
                                     }
                                     return@launch
                                 }

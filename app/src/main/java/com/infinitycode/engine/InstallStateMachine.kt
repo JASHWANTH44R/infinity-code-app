@@ -40,6 +40,29 @@ data class LaunchReconciliationReport(
         get() = interruptedLinuxStage != null || interruptedOpenCodeStage != null
 }
 
+/** Persisted install flags to drop after launch reconciliation, so disk state drives routing. */
+enum class PersistedInstallReset {
+    NONE,
+    OPENCODE_ONLY,
+    LINUX_AND_OPENCODE,
+}
+
+/**
+ * Maps a reconciliation report to the persisted-flag reset the caller must apply.
+ *
+ * Disk is the source of truth: when saved state claims a component is installed but its files
+ * are missing (e.g. OpenCode was installed into a different distro's rootfs, or the rootfs was
+ * removed), the stale claims are cleared. Splash routing then sends the user straight into the
+ * matching reinstall instead of looping forever on the dashboard's FAILED banner until the
+ * user finds the small Repair button.
+ */
+val LaunchReconciliationReport.persistedReset: PersistedInstallReset
+    get() = when {
+        linuxDiskMismatch -> PersistedInstallReset.LINUX_AND_OPENCODE
+        openCodeDiskMismatch -> PersistedInstallReset.OPENCODE_ONLY
+        else -> PersistedInstallReset.NONE
+    }
+
 /**
  * Durable Room-backed installation state machine with crash/reboot resume,
  * atomic completion markers, single-flight job deduplication, and disk-vs-DB mismatch detection.

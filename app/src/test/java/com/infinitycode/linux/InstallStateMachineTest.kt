@@ -8,7 +8,10 @@ import com.infinitycode.data.db.InfinityDatabase
 import com.infinitycode.data.db.InstallPipeline
 import com.infinitycode.data.db.InstallStageStatus
 import com.infinitycode.engine.InstallStateMachine
+import com.infinitycode.engine.LaunchReconciliationReport
+import com.infinitycode.engine.PersistedInstallReset
 import com.infinitycode.engine.SafeTarGzExtractor
+import com.infinitycode.engine.persistedReset
 import com.infinitycode.model.LinuxDistro
 import com.infinitycode.model.LinuxStage
 import java.io.ByteArrayOutputStream
@@ -267,6 +270,86 @@ class InstallStateMachineTest {
             "App must not rely on boot receivers for install resume",
             receivers.any { it.name.contains("Boot", ignoreCase = true) },
         )
+    }
+
+    @Test
+    fun persistedResetMappingCoversAllMismatchCombinations() {
+        assertEquals(
+            PersistedInstallReset.NONE,
+            LaunchReconciliationReport().persistedReset,
+        )
+        assertEquals(
+            PersistedInstallReset.OPENCODE_ONLY,
+            LaunchReconciliationReport(openCodeDiskMismatch = true).persistedReset,
+        )
+        assertEquals(
+            PersistedInstallReset.LINUX_AND_OPENCODE,
+            LaunchReconciliationReport(linuxDiskMismatch = true).persistedReset,
+        )
+        // Linux gone implies its OpenCode binary is gone too: Linux reset wins.
+        assertEquals(
+            PersistedInstallReset.LINUX_AND_OPENCODE,
+            LaunchReconciliationReport(
+                linuxDiskMismatch = true,
+                openCodeDiskMismatch = true,
+            ).persistedReset,
+        )
+    }
+
+    @Test
+    fun reconcileOnLaunch_missingOpenCodeBinaryOnly_resetsOpenCodeOnly() = runTest {
+        // Rootfs present (bin/sh) but the OpenCode binary was never installed into this
+        // distro (e.g. it lives in another distro's rootfs): only the OpenCode claim is stale.
+        val sh = File(tempFilesDir, "${distro.rootfsDirName}/bin/sh")
+        sh.parentFile?.mkdirs()
+        sh.writeText("#!/bin/sh\n")
+
+        val sm = InstallStateMachine(db.installStageDao(), tempFilesDir)
+        val report = sm.reconcileOnLaunch(
+            distro = distro,
+            persistedLinuxInstalled = true,
+            persistedOpenCodeInstalled = true,
+        )
+
+        assertFalse(report.linuxDiskMismatch)
+        assertTrue(report.openCodeDiskMismatch)
+        assertEquals(PersistedInstallReset.OPENCODE_ONLY, report.persistedReset)
+        assertTrue(report.mismatchMessage?.contains("missing on disk") == true)
+    }
+
+    @Test
+    fun reconcileOnLaunch_missingRootfs_resetsLinuxAndOpenCode() = runTest {
+        val sm = InstallStateMachine(db.installStageDao(), tempFilesDir)
+        val report = sm.reconcileOnLaunch(
+            distro = distro,
+            persistedLinuxInstalled = true,
+            persistedOpenCodeInstalled = true,
+        )
+
+        assertTrue(report.linuxDiskMismatch)
+        assertTrue(report.openCodeDiskMismatch)
+        assertEquals(PersistedInstallReset.LINUX_AND_OPENCODE, report.persistedReset)
+    }
+
+    @Test
+    fun reconcileOnLaunch_everythingOnDisk_noReset() = runTest {
+        val sh = File(tempFilesDir, "${distro.rootfsDirName}/bin/sh")
+        sh.parentFile?.mkdirs()
+        sh.writeText("#!/bin/sh\n")
+        val bin = File(tempFilesDir, "${distro.rootfsDirName}/root/.opencode/bin/opencode")
+        bin.parentFile?.mkdirs()
+        bin.writeBytes(byteArrayOf(1, 2, 3))
+
+        val sm = InstallStateMachine(db.installStageDao(), tempFilesDir)
+        val report = sm.reconcileOnLaunch(
+            distro = distro,
+            persistedLinuxInstalled = true,
+            persistedOpenCodeInstalled = true,
+        )
+
+        assertFalse(report.hasAnyDiskMismatch)
+        assertEquals(PersistedInstallReset.NONE, report.persistedReset)
+        assertEquals(null, report.mismatchMessage)
     }
 
     private fun writeSampleRootfsTarGz(dest: File) {

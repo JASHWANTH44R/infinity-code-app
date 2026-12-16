@@ -65,7 +65,15 @@ fun SplashScreen(
     val mutedInk = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else SlateSecondary
     val infoTint = if (isDark) MaterialTheme.colorScheme.primary else InfoBlue
 
-    LaunchedEffect(persistedState.isLoaded) {
+    // Keyed on the routing fields (not just isLoaded) so a launch-reconciliation flag reset
+    // (stale "installed" claims cleared because the binary/rootfs is missing on disk) re-runs
+    // the decision in this same launch and routes straight into the reinstall.
+    LaunchedEffect(
+        persistedState.isLoaded,
+        persistedState.setupComplete,
+        persistedState.linuxInstalled,
+        persistedState.openCodeInstalled,
+    ) {
         if (!persistedState.isLoaded) return@LaunchedEffect
         // Brief transition after DataStore state is actually read so the user sees startup feedback.
         delay(450L)
