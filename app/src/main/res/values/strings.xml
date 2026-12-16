@@ -557,6 +557,9 @@
     <string name="auth_signin_body">Infinity Code requires a Google account. Once you sign in, your app settings and project files sync automatically to your Google account across devices. Your API keys, Linux environment and chat history are never uploaded — they stay on this device.</string>
     <string name="auth_signin_button">Sign in with Google</string>
     <string name="auth_signin_signing_in">Signing in…</string>
+    <string name="auth_signin_reassurance">You can sign out anytime in Settings → Account.</string>
+    <string name="auth_sync_row_syncs">Syncs automatically: settings, project files</string>
+    <string name="auth_sync_row_never">Never uploaded: API keys, Linux environment, chat history</string>
     <string name="auth_error_no_account">No Google account was found on this device. Add a Google account in Android Settings, then try again.</string>
     <string name="auth_error_cancelled">Sign-in was cancelled. Tap below to try again.</string>
     <string name="auth_error_no_network">No network connection. Connect to the internet, then try again.</string>
