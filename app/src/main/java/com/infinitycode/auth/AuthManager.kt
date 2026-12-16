@@ -62,23 +62,47 @@ object AuthManager {
         if (initialized) return
         initialized = true
         appContext = context.applicationContext
-        FirebaseAuth.getInstance().addAuthStateListener { auth ->
-            if (!initialResolutionDone) return@addAuthStateListener
-            val user = auth.currentUser
-            _state.value = if (user == null) {
-                AuthUiState.SignedOut()
-            } else {
-                AuthUiState.SignedIn(uid = user.uid, email = user.email)
+        // FirebaseApp auto-initializes from google-services resources on device; under
+        // Robolectric/unit tests it may not, so initialize explicitly and never crash app start.
+        runCatching {
+            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(context)
+            }
+        }
+        runCatching {
+            FirebaseAuth.getInstance().addAuthStateListener { auth ->
+                if (!initialResolutionDone) return@addAuthStateListener
+                val user = auth.currentUser
+                _state.value = if (user == null) {
+                    AuthUiState.SignedOut()
+                } else {
+                    AuthUiState.SignedIn(uid = user.uid, email = user.email)
+                }
             }
         }
     }
 
+    private fun firebaseAuthOrNull(): FirebaseAuth? {
+        val context = appContext ?: return null
+        runCatching {
+            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(context)
+            }
+        }
+        return runCatching { FirebaseAuth.getInstance() }.getOrNull()
+    }
+
     fun currentUid(): String? =
         (_state.value as? AuthUiState.SignedIn)?.uid
-            ?: FirebaseAuth.getInstance().currentUser?.uid
+            ?: firebaseAuthOrNull()?.currentUser?.uid
 
     suspend fun resolveInitialSession() {
-        val auth = FirebaseAuth.getInstance()
+        val auth = firebaseAuthOrNull()
+        if (auth == null) {
+            _state.value = AuthUiState.SignedOut(AuthError.PROVIDER_NOT_ENABLED)
+            initialResolutionDone = true
+            return
+        }
         val user = auth.currentUser
         if (user == null) {
             _state.value = AuthUiState.SignedOut()
