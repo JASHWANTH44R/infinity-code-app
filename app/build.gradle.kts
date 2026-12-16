@@ -10,15 +10,15 @@ plugins {
 // Manager serverClientId. Empty until Google sign-in is enabled in the Firebase console
 // (which auto-creates the web client) and google-services.json is refreshed; the app then
 // shows a clear "not enabled yet" error instead of failing to compile.
-val googleWebClientId: String = run {
-  val jsonFile = file("google-services.json")
-  if (!jsonFile.exists()) {
-    ""
-  } else {
-    Regex(""""client_id"\s*:\s*"([^"]+)"\s*,\s*"client_type"\s*:\s*3""")
-      .find(jsonFile.readText())?.groupValues?.getOrNull(1).orEmpty()
-  }
-}
+// providers.fileContents tracks the file as a configuration-cache input (a plain
+// readText() at configuration time was silently reused stale by the config cache).
+val googleWebClientId: String =
+  providers.fileContents(layout.projectDirectory.file("google-services.json")).asText
+    .map { contents ->
+      Regex(""""client_id"\s*:\s*"([^"]+)"\s*,\s*"client_type"\s*:\s*3""")
+        .find(contents)?.groupValues?.getOrNull(1).orEmpty()
+    }
+    .get().orEmpty()
 
 android {
   namespace = "com.infinitycode"
