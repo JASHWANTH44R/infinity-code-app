@@ -36,10 +36,16 @@ class AndroidReaWakeLock(private val context: Context) : ReaWakeLock {
 
     override fun acquire() {
         if (lock?.isHeld == true) return
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "infinitycode:rea-task").apply {
-            setReferenceCounted(false)
-            acquire(60L * 60L * 1000L)
+        // Never crash an install over a wake lock: if permission acquisition is denied
+        // (SecurityException), proceed without the lock instead of killing the process.
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "infinitycode:rea-task").apply {
+                setReferenceCounted(false)
+                acquire(60L * 60L * 1000L)
+            }
+        }.onFailure {
+            lock = null
         }
     }
 

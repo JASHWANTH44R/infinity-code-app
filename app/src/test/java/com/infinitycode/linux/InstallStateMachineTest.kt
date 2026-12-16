@@ -259,6 +259,20 @@ class InstallStateMachineTest {
     }
 
     @Test
+    fun manifestDeclaresWakeLockPermissions() {
+        // Regression: REA installs crashed the process with SecurityException because
+        // WAKE_LOCK was missing from the manifest while wake locks were acquired.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pkgInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_PERMISSIONS,
+        )
+        val perms = pkgInfo.requestedPermissions.orEmpty().toSet()
+        assertTrue(perms.contains(android.Manifest.permission.WAKE_LOCK))
+        assertTrue(perms.contains(android.Manifest.permission.ACCESS_WIFI_STATE))
+    }
+
+    @Test
     fun manifestDoesNotRegisterBootCompletedReceiver() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val pkgInfo = context.packageManager.getPackageInfo(
