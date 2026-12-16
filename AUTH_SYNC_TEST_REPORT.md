@@ -1,10 +1,15 @@
 # Mandatory Google Sign-In + Cloud Sync — Test Report
 
 Date: 2026-12-16
-Release tested: **v1.0.29** (built from `main` HEAD `cbeb3af` in infinity-code-app) — arm64
-SHA-256 `a0f5ffbd9079b03f139aa5d4c085eb4f510c43e8bbfa1a6a7373b46fa8081790`,
-armeabi-v7a `d2c3c2bb3e83c37715d36a7022ecb253acfd5c2057b079b0f1ed4864578b3681`
-Debug APK: CI run 49717386727 artifact `InfinityCode-debug-apk/app-debug.apk`
+Release tested: **v1.0.30** (built from `main` HEAD `61eeaf9`/`c463442` in infinity-code-app;
+includes the refreshed google-services.json web OAuth client and the sign-in UI redesign) — arm64
+SHA-256 `350670c13e58eff577e4caffa030b63843484c97fc6e69ab345a123cffe67f03`,
+armeabi-v7a `4267b73a535bfa75f92b4d0d7cdae14c0b854b3140616d06a6aa94d9c83dba0c`
+(v1.0.29 hashes: arm64 `a0f5ffbd9079b03f139aa5d4c085eb4f510c43e8bbfa1a6a7373b46fa8081790`,
+armeabi-v7a `d2c3c2bb3e83c37715d36a7022ecb253acfd5c2057b079b0f1ed4864578b3681`)
+Debug APK: CI run 49722284445 artifact `InfinityCode-debug-apk/app-debug.apk`
+(refreshed google-services.json verified baked in: Web client id present in release dex;
+Google G drawable present in release resources.arsc after R8 renaming.)
 Devices: RMX3081 (Android 13 / SDK 33, arm64, Google Play Services present) for prior
 builds in this session; second-device cases not yet run (see BLOCKED below).
 
@@ -41,6 +46,8 @@ Project: **infinitycode-30a61** (`app/google-services.json` already matches it).
 | 11 | Play Services missing/outdated → clear message | **PARTIAL** | Provider-unavailable failures map to PLAY_SERVICES_UNAVAILABLE card (type-name detection). This phone has current Play Services; not simulated. |
 | 12 | CI unit/Robolectric suite | **PASS** | `:app:testDebugUnitTest` BUILD SUCCESSFUL on both repos (552+ tests incl. new sync/auth/sign-in/splash tests; the one Firebase-init Robolectric failure found during development was fixed and rerun green). |
 | 13 | Release APK integrity/signature | **PASS** | Both ABI APKs pass `sha256sum -c`; both carry signing SHA-1 `62:32:A3:...:AE:5B` (extracted from APK v2 block and cross-checked against the installed app). |
+| 14 | Sign-in screen visual design (glass card, top-anchored, branded Google button, light+dark) | **CODE PASS / DEVICE SCREENSHOTS BLOCKED (adb)** | Redesign implemented per spec (InfinityGlassCard, Playfair 22sp title, narrowed paragraph + ✓/✕ rows, official white Google button with multicolor G, reassurance line, theme tokens for light/dark). Before/after + large-font + light-theme device screenshots pending adb tunnel restore; APK copied to `Download/InfinityCode-v1.0.30-arm64-v8a-release.apk` for manual install/screenshot in the meantime. |
+| 15 | Web OAuth client baked into build | **PASS** | Refreshed `google-services.json` (client_type 3 present; debug SHA-1 `97444ad6…55190` matches the pinned debug key) committed; `GOOGLE_WEB_CLIENT_ID` verified present in release dex strings. Note: the release SHA-1 (`62:32:…`) still needs registering in the console for release-build sign-in. |
 
 ## Known limits in this build
 - Settings sync covers theme, font sizes, toggles, response timeout and default
