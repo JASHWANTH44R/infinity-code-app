@@ -13,7 +13,20 @@
           "package_name": "com.infinitycode"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "394814120278-2u9i1bmguv5av2lg78j0tdt7091jc4sd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.infinitycode",
+            "certificate_hash": "97444ad6778d7265d30c1269dd96b14622b55190"
+          }
+        },
+        {
+          "client_id": "394814120278-3adau1p3fbdrd1msbuckjcgn9t17rg36.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyClnAdt-3J95_0jCi5PM7z2HNCArwVKaKc"
@@ -21,7 +34,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "394814120278-3adau1p3fbdrd1msbuckjcgn9t17rg36.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
