@@ -12,6 +12,10 @@ rules_version = '2';
 //     that signed-in owner (settings, project metadata, per-file metadata).
 //     API keys, the Linux rootfs/OpenCode install, and chat history are never
 //     stored in Firestore.
+//   * Opt-in usage records (usage/) may be created/updated by anyone only when
+//     strictly validated (optIn==true, random deviceId); only admins may read
+//     or delete them. The Android app does not currently write usage records,
+//     so the panel's Overview/Users tabs show an empty state until it does.
 //   * Every other collection and document is denied.
 //
 // Firestore rules are not filters: a public query MUST include
@@ -59,6 +63,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function validUsage(data) {
+      return data.optIn == true
+        && data.deviceId is string
+        && data.deviceId.size() > 0
+        && data.deviceId.size() <= 128
+        && data.day is string
+        && data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.tokens is int
+        && data.tokens >= 0
+        && data.tokens <= 100000000
+        && (
+          !data.keys().hasAny(['appVersion'])
+          || data.appVersion == null
+          || (data.appVersion is string && data.appVersion.size() <= 32)
+        )
+        && (
+          !data.keys().hasAny(['platform'])
+          || data.platform == null
+          || (data.platform is string && data.platform.size() <= 16)
+        )
+        && data.lastSeen is timestamp
+        && data.createdAt is timestamp;
+    }
+
     match /announcements/{announcementId} {
       allow read: if resource.data.active == true || isAdmin();
       allow create: if isAdmin() && validAnnouncement(request.resource.data);
@@ -66,6 +94,18 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && validAnnouncement(request.resource.data);
       allow delete: if isAdmin();
+    }
+
+    // Opt-in usage records (merged from firestore.rules.with-usage): the app may
+    // create a record and keep updating the same document for the same device,
+    // but cannot change device identity or creation time. No public read;
+    // admins read/delete for the Overview/Users tabs. Rate limiting needs App Check.
+    match /usage/{recordId} {
+      allow create: if validUsage(request.resource.data);
+      allow update: if validUsage(request.resource.data)
+        && request.resource.data.deviceId == resource.data.deviceId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow read, delete: if isAdmin();
     }
 
     // App user sync data (mandatory Google sign-in in the Android app):
