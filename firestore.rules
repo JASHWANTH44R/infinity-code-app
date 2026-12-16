@@ -1,21 +1,78 @@
 rules_version = '2';
 
-// Infinity Code — Firestore security rules (project infinitycode-30a61).
-// Deploy: paste into Firebase console (Firestore Database -> Rules) or `firebase deploy --only firestore:rules`.
-// Per-user data is scoped to users/{uid}/... and writable only by that authenticated user.
-// Everything else is denied by default. This is intentionally separate from Cloud Storage
-// rules (see storage.rules) and preserves the pre-existing public announcements read access,
-// which is fetched unauthenticated via REST and managed from the Firebase console only.
+// Infinity Code announcements — baseline rules.
+//
+// Security model:
+//   * Anyone (including signed-out clients) may read an announcement only
+//     when active == true. (The Android app now also signs in with Google for
+//     its own sync data below; announcement reads stay unauthenticated REST.)
+//   * Only a signed-in Firebase Auth user whose ID token contains the custom
+//     claim admin == true may read inactive announcements or write anything.
+//   * App user sync data lives under users/{uid}/... and is writable only by
+//     that signed-in owner (settings, project metadata, per-file metadata).
+//     API keys, the Linux rootfs/OpenCode install, and chat history are never
+//     stored in Firestore.
+//   * Every other collection and document is denied.
+//
+// Firestore rules are not filters: a public query MUST include
+// where('active', '==', true), otherwise the query is rejected.
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Public announcements: anyone may read; only console/service-account writes (never clients).
-    match /announcements/{announcementId} {
-      allow read: if true;
-      allow write: if false;
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
     }
 
-    // Per-user app data: only the signed-in owner can read or write their own subtree.
+    // Shared shape validation for announcements. Runs on the complete
+    // post-write document, so partial update() calls are checked too.
+    function validAnnouncement(data) {
+      return data.keys().hasAll([
+          'type', 'title', 'message', 'blocking', 'active', 'startsAt', 'createdAt', 'updatedAt'
+        ])
+        && data.type is string
+        && data.type in ['update', 'maintenance', 'info']
+        && data.title is string
+        && data.title.trim().size() > 0
+        && data.title.size() <= 100
+        && data.message is string
+        && data.message.trim().size() > 0
+        && data.message.size() <= 300
+        && data.blocking is bool
+        // Blocking is only meaningful for maintenance and must be false otherwise.
+        && (data.type == 'maintenance' || data.blocking == false)
+        && data.active is bool
+        && data.startsAt is timestamp
+        && (
+          !data.keys().hasAny(['endsAt'])
+          || data.endsAt == null
+          || (data.endsAt is timestamp && data.endsAt > data.startsAt)
+        )
+        && (
+          !data.keys().hasAny(['minVersion'])
+          || data.minVersion == null
+          || (
+            data.minVersion is string
+            && data.minVersion.size() <= 24
+            && data.minVersion.matches('^[0-9A-Za-z][0-9A-Za-z._+-]*$')
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && validAnnouncement(request.resource.data);
+      allow update: if isAdmin()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validAnnouncement(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // App user sync data (mandatory Google sign-in in the Android app):
+    // owner-only access to the signed-in user's own subtree. These paths are
+    // completely separate from announcements above — app users (non-admins)
+    // can never touch announcements, and admins gain no access to user data
+    // through these rules (use the Firebase console for support access).
     match /users/{uid}/settings {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
@@ -28,7 +85,8 @@ service cloud.firestore {
       }
     }
 
-    // No other paths are accessible.
+    // Explicit deny-all fallback. Firestore already denies unmatched paths,
+    // this makes the intent obvious and keeps accidental collections private.
     match /{document=**} {
       allow read, write: if false;
     }
