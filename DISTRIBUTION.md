@@ -1,32 +1,15 @@
-# Infinity Code — Distribution Plan (GitHub Releases; F-Droid channel removed)
+# Infinity Code — Distribution Plan (F-Droid & GitHub Releases)
 
 ## 1. Why Google Play Is Not the Primary Distribution Channel
 Google Play's **Device and Network Abuse / Dynamic Code Loading (DCL)** policy prohibits apps from downloading and executing native code or binaries from outside Google Play updates. Because Infinity Code's core architecture downloads an official Linux userspace (`Ubuntu 24.04.5 LTS` or experimental `Alpine Linux`) and the pinned **OpenCode** native binary (`v2.4.5`) at runtime and runs them under PRoot, Google Play is **very likely to reject or suspend** the app.
 
 Accordingly:
-- Primary distribution is **GitHub Releases** (direct signed APK sideload with SHA-256 verification). Google Play remains unlikely for the DCL reason above (mandatory Google sign-in does not change that analysis).
-
-> **Product decision (2026-12-16): mandatory Google sign-in + automatic Firebase sync.**
-> Every build now requires Firebase Authentication (Google provider via Android Credential
-> Manager) plus Firestore/Cloud Storage and Google Play Services. This was approved explicitly
-> by the product owner after being asked, with the consequence stated plainly:
-> **F-Droid is no longer a viable distribution channel.** F-Droid's inclusion rules prohibit
-> proprietary Google dependencies, which sign-in/sync require, and a sign-in-less fork would
-> violate the mandatory-account requirement. The former zero-Google `fdroid` flavor was
-> therefore **dropped from the build** (not silently — this note is the record), and §2 below
-> is retained only as a historical checklist. Channels that allow the Google dependency
-> (direct APK/GitHub Releases today; Play Store only if the DCL issue is ever resolved) remain.
-
-- **Zero Google Play-only code paths** are included (no Play Integrity, Play Billing, or Play Core). Google Play Services is used *only* for Firebase Auth/Firestore/Storage/Messaging sign-in and sync.
-- Primary distribution channel is **GitHub Releases** (direct signed APK sideload with SHA-256 verification).
+- **Zero Google Play-only code paths** are included (no Play Integrity, Play Billing, Play Core, or Play Services runtime dependencies).
+- Primary distribution channels are **F-Droid** and **GitHub Releases** (direct signed APK sideload with SHA-256 verification).
 
 ---
 
-## 2. F-Droid Preparation Checklist — REMOVED (historical reference only)
-
-> **Status: channel removed by product decision (2026-12-16).** Do not submit to F-Droid:
-> mandatory Google sign-in requires proprietary Google Play Services/Firebase libraries that
-> F-Droid prohibits. The items below are kept only so the reasoning stays auditable.
+## 2. F-Droid Preparation Checklist
 
 F-Droid builds every APK from clean source code in an isolated Debian container with strict Free/Open-Source requirements:
 
@@ -43,7 +26,7 @@ F-Droid builds every APK from clean source code in an isolated Debian container 
 ### B. Zero Proprietary Blobs & Prebuilt Binary Rules
 1. **AI Studio Template Plugins Removed & Package Set to `com.infinitycode`**:
    - `applicationId` and `namespace` are set to `com.infinitycode` (with source packages moved to `com/infinitycode/`).
-   - *(Superseded)* `com.google.gms.google-services` is now applied in every build and `app/google-services.json` (project `infinitycode-30a61`) is committed — required for mandatory sign-in/sync. This alone disqualifies F-Droid.
+   - `com.google.gms.google-services` and `com.google.android.libraries.mapsplatform.secrets-gradle-plugin` have been removed from `app/build.gradle.kts`, root `build.gradle.kts`, and `gradle/libs.versions.toml`.
    - When exporting outside AI Studio, you may also remove `metadata.json` (which is retained in the workspace only for the AI Studio platform sidebar).
 2. **Prebuilt Native `.so` Binaries in `app/src/main/jniLibs/arm64-v8a/`**:
    F-Droid's scanner (`fdroid scanner`) flags prebuilt `.so` binaries in git. For official `f-droid.org` inclusion (as opposed to a custom F-Droid repo), either:
@@ -51,7 +34,7 @@ F-Droid builds every APK from clean source code in an isolated Debian container 
    - Distribute via your own self-hosted / IzzyOnDroid F-Droid repository where reproducible upstream Termux artifacts are permitted with documented provenance.
 3. **No Signing Block / Dependency Info Blobs**:
    - `app/build.gradle.kts` already sets `dependenciesInfo { includeInApk = false }` so Google's proprietary dependency metadata block is excluded from APKs (required by F-Droid).
-   - Release builds bundle ARM64 and armeabi-v7a native libraries; the release workflow emits ABI-split APKs. The ARMv7 APK runs the full PRoot Linux environment (Ubuntu armhf / Debian armhf / Alpine armv7) but OpenCode is unavailable because no 32-bit ARM OpenCode build is published. R8 minification & resource shrinking remain enabled (`isMinifyEnabled = true`, `isShrinkResources = true`).
+   - Release builds bundle ARM64 and armeabi-v7a native libraries; the release workflow emits ABI-split APKs. The ARMv7 APK is installable but Linux setup/OpenCode are unsupported because preflight requires ARM64 and the pinned OpenCode runtime has no 32-bit ARM binary. R8 minification & resource shrinking remain enabled (`isMinifyEnabled = true`, `isShrinkResources = true`).
 
 ### C. Reproducible Builds Notes
 - Pin Gradle wrapper version (`gradle/wrapper/gradle-wrapper.properties`) and all library versions in `gradle/libs.versions.toml` (no `+` or `SNAPSHOT` versions).
@@ -78,7 +61,7 @@ F-Droid builds every APK from clean source code in an isolated Debian container 
    *(If `KEYSTORE_PATH` does not exist or passwords are missing, Gradle fails cleanly during release signing rather than silently producing an unsigned broken release.)*
 3. **Published Artifacts**:
     - `InfinityCode-<tag>-arm64-v8a-release.apk` (supported, R8-minified, `useLegacyPackaging = true` for PRoot extraction)
-    - `InfinityCode-<tag>-armeabi-v7a-release.apk` (supported for Linux: Ubuntu armhf, Debian armhf, Alpine armv7 rootfs; OpenCode unavailable — no 32-bit ARM build published)
+    - `InfinityCode-<tag>-armeabi-v7a-unsupported-release.apk` (install/compatibility testing only; Linux setup and OpenCode unsupported)
     - A matching `.sha256` file for each APK
 4. **Release Verification**:
    - Verify SHA-256 checksum before sideloading.

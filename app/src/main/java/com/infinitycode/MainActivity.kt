@@ -31,16 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import androidx.compose.runtime.rememberCoroutineScope
 import com.infinitycode.announcements.AnnouncementPushManager
-import com.infinitycode.auth.AuthManager
-import com.infinitycode.auth.AuthUiState
-import com.infinitycode.auth.PostSignInRoute
-import com.infinitycode.auth.postSignInRoute
-import com.infinitycode.sync.SyncManager
-import com.infinitycode.ui.components.SyncConflictDialog
-import com.infinitycode.ui.screens.SignInScreen
-import kotlinx.coroutines.launch
 import com.infinitycode.data.ModelCatalogRepository
 import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.model.SettingsHubStatus
@@ -97,7 +88,6 @@ import kotlinx.coroutines.flow.map
 
 object Routes {
     const val SPLASH = "splash"
-    const val SIGN_IN = "signin"
     const val PERMISSIONS = "permissions"
     const val CHOOSE_LINUX = "choose_linux"
     const val INSTALLING_LINUX = "installing_linux"
@@ -277,16 +267,6 @@ fun InfinityCodeApp(
             }
         }
     }
-    val authState by AuthManager.state.collectAsStateWithLifecycle()
-    val syncUiState by SyncManager.uiState.collectAsStateWithLifecycle()
-    val authScope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { AuthManager.resolveInitialSession() }
-    LaunchedEffect(editorViewModel) {
-        editorViewModel.onProjectFileSaved = { projectId, relativePath ->
-            SyncManager.enqueueUpload(projectId, relativePath)
-        }
-    }
-
     val persistedState by viewModel.persistedState.collectAsStateWithLifecycle()
     val selectedDistro by viewModel.selectedDistro.collectAsStateWithLifecycle()
     val mcpServerCountFlow = remember(mcpServersViewModel) {
@@ -335,21 +315,6 @@ fun InfinityCodeApp(
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
-
-    // Mandatory sign-in gate: whenever the session becomes signed-out (sign-out action,
-    // expiry), return to the sign-in screen immediately, clearing the back stack.
-    LaunchedEffect(authState, currentRoute) {
-        if (authState is AuthUiState.SignedOut &&
-            currentRoute != null &&
-            currentRoute != Routes.SIGN_IN &&
-            currentRoute != Routes.SPLASH
-        ) {
-            navController.navigate(Routes.SIGN_IN) {
-                popUpTo(0) { inclusive = true }
-                launchSingleTop = true
-            }
-        }
-    }
     val suspiciousStartupNotice by viewModel.suspiciousStartupNotice.collectAsStateWithLifecycle()
     val canShowSuspiciousNotice = currentRoute != null &&
         currentRoute != Routes.SPLASH &&
@@ -395,15 +360,6 @@ fun InfinityCodeApp(
         }
     }
 
-    // Same-file sync conflicts block on a forced choice (never silently overwrite).
-    syncUiState.conflicts.firstOrNull()?.let { conflict ->
-        SyncConflictDialog(
-            conflict = conflict,
-            onKeepMine = { SyncManager.resolveConflict(conflict, keepMine = true) },
-            onUseCloud = { SyncManager.resolveConflict(conflict, keepMine = false) },
-        )
-    }
-
     NavHost(
         navController = navController,
         startDestination = Routes.SPLASH,
@@ -424,41 +380,6 @@ fun InfinityCodeApp(
                 onNavigateToDashboard = {
                     navController.navigate(Routes.HOME) {
                         popUpTo(Routes.SPLASH) { inclusive = true }
-                    }
-                },
-                authState = authState,
-                onNavigateToSignIn = {
-                    navController.navigate(Routes.SIGN_IN) {
-                        popUpTo(Routes.SPLASH) { inclusive = true }
-                    }
-                },
-            )
-        }
-
-        composable(Routes.SIGN_IN) {
-            val activity = LocalContext.current as? Activity
-            SignInScreen(
-                authState = authState,
-                onSignInClick = {
-                    if (activity != null) {
-                        authScope.launch { AuthManager.signInWithGoogle(activity) }
-                    }
-                },
-                onSignedIn = {
-                    val destination = postSignInRoute(
-                        setupComplete = persistedState.setupComplete,
-                        linuxInstalled = persistedState.linuxInstalled,
-                        openCodeInstalled = persistedState.openCodeInstalled,
-                        openCodeSupported = DevicePreflightChecker.currentArch().isOpenCodeSupported,
-                    )
-                    val route = when (destination) {
-                        PostSignInRoute.PERMISSIONS -> Routes.PERMISSIONS
-                        PostSignInRoute.INSTALL_OPENCODE -> Routes.INSTALLING_OPENCODE
-                        PostSignInRoute.DASHBOARD -> Routes.HOME
-                    }
-                    navController.navigate(route) {
-                        popUpTo(Routes.SIGN_IN) { inclusive = true }
-                        launchSingleTop = true
                     }
                 },
             )
@@ -712,19 +633,6 @@ fun InfinityCodeApp(
                     }
                 },
                 openCodeSupported = DevicePreflightChecker.currentArch().isOpenCodeSupported,
-                accountEmail = syncUiState.email,
-                accountLastSyncedAtMs = syncUiState.lastSyncedAtMs,
-                accountPendingCount = syncUiState.pendingCount,
-                projectSyncStatuses = syncUiState.projectStatuses,
-                onSyncNowProject = { SyncManager.syncNow(it) },
-                onSignOut = { authScope.launch { AuthManager.signOut() } },
-                onDeleteAccountData = {
-                    authScope.launch {
-                        runCatching { SyncManager.deleteAllUserData() }
-                        AuthManager.signOut()
-                    }
-                },
-                onSyncNow = { SyncManager.syncNow() },
             )
         }
 

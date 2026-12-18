@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.infinitycode.model.AppThemeMode
@@ -82,13 +81,6 @@ class InstallPreferencesRepository(
         val ANALYSIS_INSTALL_SUMMARY = stringPreferencesKey("analysis_install_summary")
         val ANALYSIS_ACKNOWLEDGED = booleanPreferencesKey("analysis_acknowledged")
         val RESPONSE_TIMEOUT_SEC = intPreferencesKey("response_timeout_sec")
-        // Cloud sync bookkeeping (mandatory Google sign-in): timestamps, per-file baseline
-        // hashes ("projectId<US>relativePath" -> sha256), and the offline upload queue.
-        // Never holds credentials or file contents.
-        val SYNC_LAST_SETTINGS_SYNCED_AT = longPreferencesKey("sync_last_settings_synced_at")
-        val SYNC_LAST_ANY_SYNCED_AT = longPreferencesKey("sync_last_any_synced_at")
-        val SYNC_BASELINES_JSON = stringPreferencesKey("sync_baselines_json")
-        val SYNC_PENDING_UPLOADS_JSON = stringPreferencesKey("sync_pending_uploads_json")
     }
 
     val stateFlow: Flow<PersistedInstallState> = context.installDataStore.data.map { prefs ->
@@ -529,64 +521,6 @@ class InstallPreferencesRepository(
     suspend fun setAnalysisAcknowledged(acknowledged: Boolean) {
         context.installDataStore.edit { prefs ->
             prefs[Keys.ANALYSIS_ACKNOWLEDGED] = acknowledged
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Cloud sync bookkeeping (local-only: timestamps, baseline hashes, pending queue)
-    // -------------------------------------------------------------------------
-
-    suspend fun lastSettingsSyncedAtMs(): Long =
-        context.installDataStore.data.first()[Keys.SYNC_LAST_SETTINGS_SYNCED_AT] ?: 0L
-
-    suspend fun setLastSettingsSyncedAtMs(value: Long) {
-        context.installDataStore.edit { it[Keys.SYNC_LAST_SETTINGS_SYNCED_AT] = value }
-    }
-
-    suspend fun lastAnySyncedAtMs(): Long =
-        context.installDataStore.data.first()[Keys.SYNC_LAST_ANY_SYNCED_AT] ?: 0L
-
-    suspend fun setLastAnySyncedAtMs(value: Long) {
-        context.installDataStore.edit { it[Keys.SYNC_LAST_ANY_SYNCED_AT] = value }
-    }
-
-    /** Baseline hashes keyed by "projectId<US>relativePath" (US = unit separator). */
-    suspend fun syncBaselines(): Map<String, String> =
-        parseStringMapJson(context.installDataStore.data.first()[Keys.SYNC_BASELINES_JSON].orEmpty())
-
-    suspend fun setSyncBaseline(key: String, hash: String) {
-        val current = syncBaselines().toMutableMap()
-        current[key] = hash
-        context.installDataStore.edit { it[Keys.SYNC_BASELINES_JSON] = encodeStringMapJson(current) }
-    }
-
-    suspend fun removeSyncBaseline(key: String) {
-        val current = syncBaselines().toMutableMap()
-        if (current.remove(key) == null) return
-        context.installDataStore.edit { it[Keys.SYNC_BASELINES_JSON] = encodeStringMapJson(current) }
-    }
-
-    suspend fun pendingSyncUploads(): Set<String> =
-        parseStringSetJson(context.installDataStore.data.first()[Keys.SYNC_PENDING_UPLOADS_JSON].orEmpty())
-
-    suspend fun addPendingSyncUpload(entry: String) {
-        val current = pendingSyncUploads().toMutableSet()
-        if (!current.add(entry)) return
-        context.installDataStore.edit { it[Keys.SYNC_PENDING_UPLOADS_JSON] = encodeStringSetJson(current) }
-    }
-
-    suspend fun removePendingSyncUpload(entry: String) {
-        val current = pendingSyncUploads().toMutableSet()
-        if (!current.remove(entry)) return
-        context.installDataStore.edit { it[Keys.SYNC_PENDING_UPLOADS_JSON] = encodeStringSetJson(current) }
-    }
-
-    suspend fun clearSyncState() {
-        context.installDataStore.edit {
-            it.remove(Keys.SYNC_LAST_SETTINGS_SYNCED_AT)
-            it.remove(Keys.SYNC_LAST_ANY_SYNCED_AT)
-            it.remove(Keys.SYNC_BASELINES_JSON)
-            it.remove(Keys.SYNC_PENDING_UPLOADS_JSON)
         }
     }
 

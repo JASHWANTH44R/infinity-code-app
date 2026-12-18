@@ -10,7 +10,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 - **[Distribution Plan (`DISTRIBUTION.md`)](DISTRIBUTION.md)**, **[Privacy Policy (`PRIVACY.md`)](PRIVACY.md)** & **[Third-Party Notices (`THIRD_PARTY_NOTICES.md`)](THIRD_PARTY_NOTICES.md)**
 
 ## Quick Start
-1. **Requirements**: A physical **ARM64 (`arm64-v8a`)** or **32-bit ARM (`armeabi-v7a`)** Android phone running **Android 10+ (API 29+)** (minSdk 24, recommended Android 10–15), at least **2 GB free storage** (for the rootfs + packages; add OpenCode on ARM64), **4 GB+ RAM**, and an active internet connection for first-run downloads and sign-in. A **Google account is required** — Infinity Code cannot be used until you sign in with Google; your settings and project files then sync automatically to your account (API keys, Linux environment and chat history never upload). The OpenCode AI agent requires ARM64 because OpenCode publishes no 32-bit ARM build; 32-bit devices get the Linux terminal, editor, files and package management.
+1. **Requirements**: A physical **ARM64 (`arm64-v8a`)** or **32-bit ARM (`armeabi-v7a`)** Android phone running **Android 10+ (API 29+)** (minSdk 24, recommended Android 10–15), at least **2 GB free storage** (for the rootfs + packages; add OpenCode on ARM64), **4 GB+ RAM**, and an active internet connection for first-run downloads. The OpenCode AI agent requires ARM64 because OpenCode publishes no 32-bit ARM build; 32-bit devices get the Linux terminal, editor, files and package management.
 2. **Install & Verify Checksum**:
    - Download `InfinityCode-<version>-signed.apk` and `InfinityCode-<version>-signed.apk.sha256` from GitHub Releases (or build locally with your release keystore — see [Building a Signed Release APK](#building-a-signed-release-apk)).
    - Verify integrity before sideloading:
@@ -18,7 +18,6 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
      sha256sum -c InfinityCode-<version>-signed.apk.sha256
      ```
 3. **First-Run Onboarding**:
-   - **Sign in with Google (mandatory, blocking — no skip path)**: settings and project files then sync automatically to your Google account across devices. API keys, the Linux environment and chat history are never uploaded (see [`PRIVACY.md`](PRIVACY.md)). Signing out (Settings -> Account) returns you to this screen; every later launch re-checks the session first.
    - Grant **Notifications** (Android 13+) so the background Linux runtime notification stays visible, and optionally choose an Android workspace folder via Android's Storage Access Framework (`OpenDocumentTree`).
    - Select **Ubuntu 24.04 LTS (Recommended)**, **Debian 13 Trixie**, or **Alpine Linux**; the app detects the device ABI and downloads the matching rootfs with resumable, SHA-256 verified transfer and safe extraction.
    - Let **OpenCode (`v2.4.5`)** install and auto-start on `127.0.0.1:4096`.
@@ -119,17 +118,19 @@ Every conversation in Infinity Code is backed by a local **Room** record (`chat_
 - **App License & Compatibility Audit**: See [`LICENSE`](LICENSE) (analyzes `GPL-3.0-or-later`, `Apache-2.0`, `MIT`, and `proprietary` against bundled `GPL-2.0-or-later` PRoot and `LGPL-2.1` Rosemoe Sora Editor).
 - **Third-Party Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and `app/src/main/assets/THIRD_PARTY_NOTICES.txt`.
 - **Settings -> About**: Per operator specification, the in-app **Settings -> About Infinity Code** card displays the app version (`Version: 1.0 (build 1)`), developer (`Developer: Infinity codes free`), and Telegram link (`https://t.me/Infinitycodesfree`).
-- **Distribution Plan (GitHub Releases; F-Droid removed)**: Mandatory Google sign-in conflicts with F-Droid's rules on proprietary Google dependencies, so the F-Droid channel and the zero-Google `fdroid` flavor were dropped by product decision. See [`DISTRIBUTION.md`](DISTRIBUTION.md).
-- **Privacy, Mandatory Sign-In & Sync (`PRIVACY.md`)**: A Google account is required (blocking sign-in screen, no skip). Settings (theme/fonts/toggles/default picker) and project files/metadata then sync automatically to your Google account (Firestore `users/{uid}/settings` + `users/{uid}/projects/...`, Cloud Storage `users/{uid}/projects/{projectId}/files/...`), with a conflict picker instead of silent overwrites and a **Delete my account data** action in Settings -> Account. API keys, the Linux rootfs/OpenCode install, and chat history are **never uploaded**. No analytics or advertising SDKs are included; Firebase is used only for authentication, this sync, announcements, and optional push.
-  - **Firestore REST Query (All Builds)**: Queries `POST https://firestore.googleapis.com/v1/projects/infinitycode-30a61/databases/(default)/documents:runQuery` (`active == true`, ordered by `createdAt` descending, `limit = 5`) with zero authentication headers, API keys, or device identifiers (separate from signed-in sync).
-  - **Required Firestore Security Rules & Composite Index (`infinitycode-30a61`)**: Deploy the repository rules (`firestore.rules` + `storage.rules`): public read on active announcements, per-user read/write only under `users/{uid}/...`, deny everything else; create a composite index on collection `announcements` (`active ASC`, `createdAt DESC`).
-  - **FCM Push (all builds)**: `firebase-messaging` is included in every build (the `fdroid`/`play` flavors were removed with mandatory sign-in). With push enabled the app subscribes only to the public `"announcements"` topic, transmitting only FCM's required token. `app/google-services.json` is committed on purpose (public identifiers + package/SHA-1-restricted API key, not a secret).
+- **Distribution Plan (F-Droid & GitHub Releases)**: See [`DISTRIBUTION.md`](DISTRIBUTION.md).
+- **Privacy & Public Announcements (`PRIVACY.md`)**: The app fetches public announcements; with push enabled it receives messages from Firebase; no account, no analytics, no personal data is sent.
+  - **Firestore REST Query (All Builds)**: Queries `POST https://firestore.googleapis.com/v1/projects/infinitycode-30a61/databases/(default)/documents:runQuery` (`active == true`, ordered by `createdAt` descending, `limit = 5`) with zero authentication headers, API keys, or device identifiers.
+  - **Required Firestore Security Rules & Composite Index (`infinitycode-30a61`)**: To serve unauthenticated REST queries without HTTP 403 `PERMISSION_DENIED`, configure public read access on active announcements (`allow read: if resource.data.active == true; allow write: if false;`) and create a composite index on collection `announcements` (`active ASC`, `createdAt DESC`).
+  - **Optional FCM Push (`play` flavor only)**: Building with `-PenableFlavors=true` enables two flavors: `fdroid` (zero Google/Firebase libraries, Google Services tasks disabled) and `play` (applies `com.google.gms.google-services` + `firebase-messaging` for public `"announcements"` topic push, transmitting only FCM's required token). Keep `app/google-services.json` out of public git commits (ignored via `.gitignore`).
 
-## Running Automated Tests & Builds
+## Running Automated Tests & Flavor Builds
 ```bash
-# Unit tests & debug APK (every build includes mandatory Google sign-in + Firebase sync;
-# the former fdroid/play flavors were removed — see DISTRIBUTION.md)
+# Default Google-free build & unit tests
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
+
+# Multi-flavor F-Droid (Google-free) and Play (FCM push enabled) tests & debug APKs
+./gradlew -PenableFlavors=true :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest :app:assembleFdroidDebug :app:assemblePlayDebug
 ```
 
 ## Building a Signed Release APK
