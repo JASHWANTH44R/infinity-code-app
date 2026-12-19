@@ -457,7 +457,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
                 .collect {
                     viewModelScope.launch(Dispatchers.IO) {
-                        providerSyncDelegate.syncIncludedProviderToOpenCode()
+                        providerConfigMutex.withLock {
+                            providerSyncDelegate.syncIncludedProviderToOpenCode()
+                        }
                     }
                 }
         }
@@ -470,7 +472,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 .collect { token ->
                     if (!token.isNullOrBlank()) {
                         viewModelScope.launch(Dispatchers.IO) {
-                            providerSyncDelegate.syncIncludedProviderToOpenCode()
+                            providerConfigMutex.withLock {
+                                providerSyncDelegate.syncIncludedProviderToOpenCode()
+                            }
                         }
                     }
                 }
@@ -485,7 +489,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (becameAlive) {
                     launch {
                         providerSyncDelegate.syncPendingProvidersWithBackoff()
-                        providerSyncDelegate.syncIncludedProviderToOpenCode()
+                        providerConfigMutex.withLock {
+                            providerSyncDelegate.syncIncludedProviderToOpenCode()
+                        }
                         refreshModelCatalog()
                         refreshSlashCommands()
                         probeWebSearchAvailability()

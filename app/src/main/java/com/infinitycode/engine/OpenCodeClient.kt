@@ -3270,9 +3270,17 @@ class OpenCodeClient(
                         "retry" -> OpenCodeStreamEvent.Status(
                             if (detail.isNotBlank()) "Retrying: ${detail.take(120)}" else "Retrying…",
                         )
-                        "failed", "error" -> OpenCodeStreamEvent.Failed(
-                            message = detail.ifBlank { "OpenCode reported a provider failure." },
-                        )
+                        "failed", "error" -> {
+                            val statusCode = statusObj?.optJSONObject("error")
+                                ?.optInt("status", 0)
+                                ?.takeIf { it > 0 }
+                                ?: statusObj?.optInt("status", 0)?.takeIf { it > 0 }
+                                ?: data.optInt("status", 0).takeIf { it > 0 }
+                            OpenCodeStreamEvent.Failed(
+                                message = detail.ifBlank { "OpenCode reported a provider failure." },
+                                httpStatus = statusCode,
+                            )
+                        }
                         else -> null
                     }
                 }

@@ -2,6 +2,7 @@ package com.infinitycode.included
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import com.infinitycode.BuildConfig
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,8 @@ object IncludedModelsManager {
 
     fun init(context: Context) {
         if (initialized) return
+        // Unit/Robolectric tests must stay hermetic: never sign in or hit the live backend.
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
         synchronized(this) {
             if (initialized) return
             val appContext = context.applicationContext
