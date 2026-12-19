@@ -56,7 +56,7 @@ class IncludedModelsTest {
         assertFalse(models[1].enabled)
         assertEquals(models, IncludedModels.fromCacheJson(IncludedModels.toCacheJson(models)))
 
-        val withDefault = IncludedModels.parseJson(
+        val withDefault = IncludedModels.parseAdminModelsJson(
             """[{"id":"d1","displayName":"Default Model","enabled":true,"dailyTokenQuotaPerUser":1000,"isDefault":true}]""",
         )
         assertTrue(withDefault.single().isDefault)
