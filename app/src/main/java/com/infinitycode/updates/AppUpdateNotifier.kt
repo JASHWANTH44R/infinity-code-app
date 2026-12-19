@@ -95,7 +95,11 @@ class AppUpdateNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
-        return true
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            true
+        }.onFailure { error ->
+            Log.w("AppUpdateNotifier", "notification failed: ${error.message}")
+        }.getOrDefault(false)
     }
 }

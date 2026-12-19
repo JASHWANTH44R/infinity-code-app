@@ -27,13 +27,16 @@ class AppUpdateCheckWorker(
             prefsRepo = prefsRepo,
             isDebugBuild = false,
         )
-        val result = runCatching { repository.checkForUpdates() }.getOrNull() ?: return Result.success()
+        val result = runCatching { repository.checkForUpdates() }.getOrNull()
+        Log.d("AppUpdateWorker", "background check result=${result?.javaClass?.simpleName}")
         if (result is UpdateCheckResult.UpdateAvailable) {
             val release = result.release
             val lastNotified = repository.lastNotifiedVersionCode()
+            Log.d("AppUpdateWorker", "available=${release.versionCode} lastNotified=$lastNotified")
             if (lastNotified != release.versionCode) {
-                AppUpdateNotifier(applicationContext).showUpdateAvailable(release, result.mandatory)
-                repository.markVersionNotified(release.versionCode)
+                val shown = AppUpdateNotifier(applicationContext).showUpdateAvailable(release, result.mandatory)
+                Log.d("AppUpdateWorker", "notification shown=$shown")
+                if (shown) repository.markVersionNotified(release.versionCode)
             }
         }
         return Result.success()
