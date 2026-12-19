@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -57,7 +58,10 @@ class AppUpdateNotifier(private val context: Context) {
     }
 
     fun showUpdateAvailable(release: AppRelease, mandatory: Boolean): Boolean {
-        if (!canNotify()) return false
+        if (!canNotify()) {
+            Log.d("AppUpdateNotifier", "notifications unavailable/disabled; skipping")
+            return false
+        }
         ensureChannel()
         val intent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
