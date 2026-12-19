@@ -1,0 +1,141 @@
+rules_version = '2';
+
+// Infinity Code announcements + OPTIONAL opt-in usage analytics.
+//
+// Deploy this file instead of firestore.rules only when the Android app is
+// ready to send anonymised usage data. The admin panel's Overview and Users
+// tabs read from usage/ and are off by default.
+//
+// Privacy: deviceId should be a random installation ID, never an email, phone
+// number, advertising ID, or account UID. Data is opt-in (optIn == true).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function validAnnouncement(data) {
+      return data.keys().hasAll([
+          'type', 'title', 'message', 'blocking', 'active', 'startsAt', 'createdAt', 'updatedAt'
+        ])
+        && data.type is string
+        && data.type in ['update', 'maintenance', 'info']
+        && data.title is string
+        && data.title.trim().size() > 0
+        && data.title.size() <= 100
+        && data.message is string
+        && data.message.trim().size() > 0
+        && data.message.size() <= 300
+        && data.blocking is bool
+        && (data.type == 'maintenance' || data.blocking == false)
+        && data.active is bool
+        && data.startsAt is timestamp
+        && (
+          !data.keys().hasAny(['endsAt'])
+          || data.endsAt == null
+          || (data.endsAt is timestamp && data.endsAt > data.startsAt)
+        )
+        && (
+          !data.keys().hasAny(['minVersion'])
+          || data.minVersion == null
+          || (
+            data.minVersion is string
+            && data.minVersion.size() <= 24
+            && data.minVersion.matches('^[0-9A-Za-z][0-9A-Za-z._+-]*$')
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validUsage(data) {
+      return data.optIn == true
+        && data.deviceId is string
+        && data.deviceId.size() > 0
+        && data.deviceId.size() <= 128
+        && data.day is string
+        && data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.tokens is int
+        && data.tokens >= 0
+        && data.tokens <= 100000000
+        && (
+          !data.keys().hasAny(['appVersion'])
+          || data.appVersion == null
+          || (data.appVersion is string && data.appVersion.size() <= 32)
+        )
+        && (
+          !data.keys().hasAny(['platform'])
+          || data.platform == null
+          || (data.platform is string && data.platform.size() <= 16)
+        )
+        && data.lastSeen is timestamp
+        && data.createdAt is timestamp;
+    }
+
+
+    // Shared shape validation for admin-published Android APK releases.
+    function validAppRelease(data) {
+      return data.keys().hasAll([
+          'versionCode', 'versionName', 'changelog', 'downloadUrl', 'fileSizeBytes',
+          'sha256', 'isCritical', 'minSupportedVersionCode', 'isBeta', 'createdAt', 'active'
+        ])
+        && data.versionCode is int
+        && data.versionCode > 0
+        && data.versionName is string
+        && data.versionName.trim().size() > 0
+        && data.versionName.size() <= 64
+        && data.changelog is list
+        && data.changelog.size() <= 50
+        && data.downloadUrl is string
+        && data.downloadUrl.matches('^https://.+')
+        && data.downloadUrl.size() <= 2048
+        && data.fileSizeBytes is int
+        && data.fileSizeBytes > 0
+        && data.fileSizeBytes <= 524288000
+        && data.sha256 is string
+        && data.sha256.matches('^[a-f0-9]{64}$')
+        && data.isCritical is bool
+        && data.minSupportedVersionCode is int
+        && data.minSupportedVersionCode >= 0
+        && data.isBeta is bool
+        && data.createdAt is timestamp
+        && data.active is bool;
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && validAnnouncement(request.resource.data);
+      allow update: if isAdmin()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validAnnouncement(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // The app may create a record and keep updating the same document for the
+    // same device. It cannot change the device identity or creation time.
+    // There is no public read. Rate limiting/spam protection needs App Check.
+
+    // Admin-published Android app releases (APK metadata only; the APK lives in Cloud Storage).
+    // Public reads are limited to active == true; all writes are admin-only.
+    match /appReleases/{releaseId} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && validAppRelease(request.resource.data);
+      allow update: if isAdmin()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validAppRelease(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /usage/{recordId} {
+      allow create: if validUsage(request.resource.data);
+      allow update: if validUsage(request.resource.data)
+        && request.resource.data.deviceId == resource.data.deviceId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow read, delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

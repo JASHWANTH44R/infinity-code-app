@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.infinitycode.model.AppThemeMode
@@ -81,6 +82,9 @@ class InstallPreferencesRepository(
         val ANALYSIS_INSTALL_SUMMARY = stringPreferencesKey("analysis_install_summary")
         val ANALYSIS_ACKNOWLEDGED = booleanPreferencesKey("analysis_acknowledged")
         val RESPONSE_TIMEOUT_SEC = intPreferencesKey("response_timeout_sec")
+        val BETA_UPDATES_ENABLED = booleanPreferencesKey("beta_updates_enabled")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val LAST_NOTIFIED_UPDATE_VERSION_CODE = intPreferencesKey("last_notified_update_version_code")
     }
 
     val stateFlow: Flow<PersistedInstallState> = context.installDataStore.data.map { prefs ->
@@ -521,6 +525,33 @@ class InstallPreferencesRepository(
     suspend fun setAnalysisAcknowledged(acknowledged: Boolean) {
         context.installDataStore.edit { prefs ->
             prefs[Keys.ANALYSIS_ACKNOWLEDGED] = acknowledged
+        }
+    }
+
+    suspend fun getBetaUpdatesEnabled(): Boolean =
+        context.installDataStore.data.first()[Keys.BETA_UPDATES_ENABLED] ?: false
+
+    suspend fun setBetaUpdatesEnabled(enabled: Boolean) {
+        context.installDataStore.edit { prefs ->
+            prefs[Keys.BETA_UPDATES_ENABLED] = enabled
+        }
+    }
+
+    suspend fun getLastUpdateCheckMs(): Long =
+        context.installDataStore.data.first()[Keys.LAST_UPDATE_CHECK_MS] ?: 0L
+
+    suspend fun setLastUpdateCheckMs(timestampMs: Long) {
+        context.installDataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = timestampMs
+        }
+    }
+
+    suspend fun getLastNotifiedUpdateVersionCode(): Int =
+        context.installDataStore.data.first()[Keys.LAST_NOTIFIED_UPDATE_VERSION_CODE] ?: 0
+
+    suspend fun setLastNotifiedUpdateVersionCode(versionCode: Int) {
+        context.installDataStore.edit { prefs ->
+            prefs[Keys.LAST_NOTIFIED_UPDATE_VERSION_CODE] = versionCode
         }
     }
 

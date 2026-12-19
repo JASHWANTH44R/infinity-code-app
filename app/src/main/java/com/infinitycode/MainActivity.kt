@@ -41,7 +41,9 @@ import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
 import com.infinitycode.service.EnvironmentCoordinator
 import com.infinitycode.service.LinuxEnvironmentService
+import com.infinitycode.ui.components.AppUpdateDialogHost
 import com.infinitycode.ui.screens.AboutScreen
+import com.infinitycode.ui.screens.AppUpdatesScreen
 import com.infinitycode.ui.screens.ChatHistoryScreen
 import com.infinitycode.ui.screens.ChooseLinuxScreen
 import com.infinitycode.ui.screens.DataLossProtectionScreen
@@ -83,6 +85,8 @@ import com.infinitycode.viewmodel.PluginViewModel
 import com.infinitycode.viewmodel.ProjectsViewModel
 import com.infinitycode.viewmodel.SettingsViewModel
 import com.infinitycode.viewmodel.TerminalViewModel
+import com.infinitycode.updates.AppUpdateNotifier
+import com.infinitycode.updates.AppUpdateViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -121,12 +125,14 @@ object Routes {
     const val ABOUT = "about"
     const val DATA_LOSS_PROTECTION = "data_loss_protection"
     const val REA = "rea"
+    const val UPDATES = "updates"
 }
 
 class MainActivity : ComponentActivity() {
     private val pushRefreshNonce = MutableStateFlow(0)
     private val expandFromBubbleNonce = MutableStateFlow(0)
     private val floatRequestNonce = MutableStateFlow(0)
+    private val openUpdatesNonce = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,15 +148,20 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(LinuxEnvironmentService.EXTRA_FLOAT_FROM_NOTIFICATION, false) == true) {
             floatRequestNonce.value += 1
         }
+        if (intent?.getBooleanExtra(AppUpdateNotifier.EXTRA_OPEN_UPDATES, false) == true) {
+            openUpdatesNonce.value += 1
+        }
         enableEdgeToEdge()
         setContent {
             val refreshNonce by pushRefreshNonce.collectAsStateWithLifecycle()
             val expandNonce by expandFromBubbleNonce.collectAsStateWithLifecycle()
             val floatRequest by floatRequestNonce.collectAsStateWithLifecycle()
+            val openUpdates by openUpdatesNonce.collectAsStateWithLifecycle()
             InfinityCodeAppRoot(
                 pushRefreshNonce = refreshNonce,
                 expandFromBubbleNonce = expandNonce,
                 floatRequestNonce = floatRequest,
+                openUpdatesNonce = openUpdates,
             )
         }
     }
@@ -166,6 +177,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(LinuxEnvironmentService.EXTRA_FLOAT_FROM_NOTIFICATION, false)) {
             floatRequestNonce.value += 1
+        }
+        if (intent.getBooleanExtra(AppUpdateNotifier.EXTRA_OPEN_UPDATES, false)) {
+            openUpdatesNonce.value += 1
         }
     }
 }
@@ -185,9 +199,11 @@ fun InfinityCodeAppRoot(
     pluginViewModel: PluginViewModel = viewModel(),
     gitViewModel: GitViewModel = viewModel(),
     settingsViewModel: SettingsViewModel = viewModel(),
+    appUpdateViewModel: AppUpdateViewModel = viewModel(),
     pushRefreshNonce: Int = 0,
     expandFromBubbleNonce: Int = 0,
     floatRequestNonce: Int = 0,
+    openUpdatesNonce: Int = 0,
 ) {
     val themeAndHapticsFlow = remember(viewModel) {
         viewModel.persistedState.map { it.themeMode to it.hapticsEnabled }.distinctUntilChanged()
@@ -226,6 +242,7 @@ fun InfinityCodeAppRoot(
             pluginViewModel = pluginViewModel,
             gitViewModel = gitViewModel,
             settingsViewModel = settingsViewModel,
+            appUpdateViewModel = appUpdateViewModel,
             onSetThemeMode = { mode ->
                 pendingThemeMode = mode.takeUnless { it == themeAndHaptics.first }
                 viewModel.setThemeMode(mode)
@@ -233,6 +250,7 @@ fun InfinityCodeAppRoot(
             pushRefreshNonce = pushRefreshNonce,
             expandFromBubbleNonce = expandFromBubbleNonce,
             floatRequestNonce = floatRequestNonce,
+            openUpdatesNonce = openUpdatesNonce,
         )
     }
 }
@@ -252,12 +270,14 @@ fun InfinityCodeApp(
     pluginViewModel: PluginViewModel = viewModel(),
     gitViewModel: GitViewModel = viewModel(),
     settingsViewModel: SettingsViewModel = viewModel(),
+    appUpdateViewModel: AppUpdateViewModel = viewModel(),
     onSetThemeMode: (AppThemeMode) -> Unit = viewModel::setThemeMode,
     openCodeSkillsViewModel: OpenCodeSkillsViewModel = viewModel(),
     openCodeProvidersViewModel: OpenCodeProvidersViewModel = viewModel(),
     pushRefreshNonce: Int = 0,
     expandFromBubbleNonce: Int = 0,
     floatRequestNonce: Int = 0,
+    openUpdatesNonce: Int = 0,
 ) {
     val navController = rememberNavController()
     // One-shot request: after "Open in Terminal Here" the workspace shell should switch to its
@@ -310,6 +330,14 @@ fun InfinityCodeApp(
             navController.popBackStack(Routes.HOME, inclusive = false)
         }
     }
+
+    LaunchedEffect(openUpdatesNonce) {
+        if (openUpdatesNonce > 0) {
+            navController.navigate(Routes.UPDATES) { launchSingleTop = true }
+        }
+    }
+
+    val appUpdateState by appUpdateViewModel.uiState.collectAsStateWithLifecycle()
 
     val activeProjectFlow = remember(projectsViewModel) {
         projectsViewModel.uiState.map { it.activeProject }.distinctUntilChanged()
@@ -620,6 +648,7 @@ fun InfinityCodeApp(
                 onSetPushAnnouncementsEnabled = settingsViewModel::setPushAnnouncementsEnabled,
                 onPushPermissionResult = settingsViewModel::onPushPermissionResult,
                 onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                onOpenUpdates = { navController.navigate(Routes.UPDATES) },
                 onOpenProviderSetupForModel = { pid, pname ->
                     navController.navigate(Routes.providerSetup(pid, pname))
                 },
@@ -763,6 +792,18 @@ fun InfinityCodeApp(
                 onOpenModels = { navController.navigate(Routes.MODEL_SETTINGS) },
                 onOpenRea = { navController.navigate(Routes.REA) },
                 isChatStreaming = chatForCli.isStreaming || chatForCli.runningChatIds.isNotEmpty(),
+            )
+        }
+
+        composable(Routes.UPDATES) {
+            AppUpdatesScreen(
+                state = appUpdateState,
+                onCheckForUpdates = appUpdateViewModel::checkForUpdates,
+                onSetBetaUpdatesEnabled = appUpdateViewModel::setBetaUpdatesEnabled,
+                onDownloadAndInstall = appUpdateViewModel::downloadAndInstallUpdate,
+                onOpenInstallPermissionSettings = appUpdateViewModel::openInstallPermissionSettings,
+                onDismissMessages = appUpdateViewModel::clearMessages,
+                onBack = { navController.popBackStack() },
             )
         }
 
@@ -1139,5 +1180,14 @@ fun InfinityCodeApp(
             )
         }
 
+    }
+
+    if (currentRoute != null && currentRoute != Routes.SPLASH) {
+        AppUpdateDialogHost(
+            state = appUpdateState,
+            onDownloadAndInstall = appUpdateViewModel::downloadAndInstallUpdate,
+            onOpenInstallPermissionSettings = appUpdateViewModel::openInstallPermissionSettings,
+            onDismiss = appUpdateViewModel::dismissUpdateDialog,
+        )
     }
 }

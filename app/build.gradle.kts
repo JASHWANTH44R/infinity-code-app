@@ -33,8 +33,8 @@ android {
     applicationId = "com.infinitycode"
     minSdk = 24
     targetSdk = 36
-    versionCode = 34
-    versionName = "1.0.34"
+    versionCode = 35
+    versionName = "1.0.35"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
     buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrlValue))
@@ -204,6 +204,7 @@ dependencies {
   // terminal-view is vendored from AntiGem (app/src/main/java/com/termux/view) — see THIRD_PARTY_NOTICES.
   coreLibraryDesugaring(libs.desugar.jdk.libs)
   implementation(libs.androidx.documentfile)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.xz)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)

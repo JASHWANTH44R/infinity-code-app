@@ -87,6 +87,36 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+
+    // Shared shape validation for admin-published Android APK releases.
+    function validAppRelease(data) {
+      return data.keys().hasAll([
+          'versionCode', 'versionName', 'changelog', 'downloadUrl', 'fileSizeBytes',
+          'sha256', 'isCritical', 'minSupportedVersionCode', 'isBeta', 'createdAt', 'active'
+        ])
+        && data.versionCode is int
+        && data.versionCode > 0
+        && data.versionName is string
+        && data.versionName.trim().size() > 0
+        && data.versionName.size() <= 64
+        && data.changelog is list
+        && data.changelog.size() <= 50
+        && data.downloadUrl is string
+        && data.downloadUrl.matches('^https://.+')
+        && data.downloadUrl.size() <= 2048
+        && data.fileSizeBytes is int
+        && data.fileSizeBytes > 0
+        && data.fileSizeBytes <= 524288000
+        && data.sha256 is string
+        && data.sha256.matches('^[a-f0-9]{64}$')
+        && data.isCritical is bool
+        && data.minSupportedVersionCode is int
+        && data.minSupportedVersionCode >= 0
+        && data.isBeta is bool
+        && data.createdAt is timestamp
+        && data.active is bool;
+    }
+
     match /announcements/{announcementId} {
       allow read: if resource.data.active == true || isAdmin();
       allow create: if isAdmin() && validAnnouncement(request.resource.data);
@@ -100,6 +130,18 @@ service cloud.firestore {
     // create a record and keep updating the same document for the same device,
     // but cannot change device identity or creation time. No public read;
     // admins read/delete for the Overview/Users tabs. Rate limiting needs App Check.
+
+    // Admin-published Android app releases (APK metadata only; the APK lives in Cloud Storage).
+    // Public reads are limited to active == true; all writes are admin-only.
+    match /appReleases/{releaseId} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && validAppRelease(request.resource.data);
+      allow update: if isAdmin()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validAppRelease(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
     match /usage/{recordId} {
       allow create: if validUsage(request.resource.data);
       allow update: if validUsage(request.resource.data)

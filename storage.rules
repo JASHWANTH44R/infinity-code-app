@@ -11,6 +11,13 @@ service firebase.storage {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Admin-published app update APKs. Signed-in clients may read; only admins
+    // (Firebase custom claim admin == true) may upload, overwrite, or delete.
+    match /releases/{versionCode}/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

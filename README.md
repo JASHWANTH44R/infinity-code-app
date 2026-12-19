@@ -136,6 +136,29 @@ The admin panel's **Admin Models** tab lets an administrator save a real provide
 - **Backend source & deployment**: see [`ARCHITECTURE.md`](ARCHITECTURE.md) and the admin project's `supabase/` folder (schema/RLS migration, `chat-proxy`, `admin-models`, `health`, tests). Keep-warm: ping the public `/functions/v1/health` URL every 2–3 days from a free external scheduler to avoid Supabase free-tier 7-day pause.
 - **Privacy**: for these models the prompt is proxied through Infinity Code's backend, authenticated with the anonymous session, subject to a daily quota, and no personal provider key is involved (see [`PRIVACY.md`](PRIVACY.md)).
 
+## Admin-Controlled App Updates (Admin Panel → App)
+
+Admins publish app updates from the admin panel's **App Updates** tab — no GitHub release, Play Store, or separate hosting is used by the app.
+
+### Cutting a release from the admin panel
+1. Bump `versionCode` / `versionName` in `app/build.gradle.kts` and build a **signed release APK** (for example via the existing `Build & Release Android APK` workflow or locally with your release keystore). Debug-signed builds are intentionally excluded from update checks.
+2. Sign in to https://infinitycode-30a61.web.app → **App Updates**.
+3. Under **Publish new release**, choose the APK file, enter `versionCode` (must be higher than every existing **active** release), `versionName`, changelog (one bullet per line), `minSupportedVersionCode` (use `0` for none), and optionally **Critical update** / **Beta release**. Click **Publish release**.
+4. The panel computes the APK's **SHA-256** and file size automatically in the browser, uploads with real progress to `releases/{versionCode}/app-release.apk`, and writes `appReleases/{versionCode}` in Firestore (`versionCode`, `versionName`, `changelog`, `downloadUrl`, `fileSizeBytes`, `sha256`, `isCritical`, `minSupportedVersionCode`, `isBeta`, `createdAt`, `active: true`).
+5. Use **Deactivate** to stop offering a release, **Activate** to restore it, or **Delete** to remove the Firestore document and its stored APK.
+
+### App behavior
+- Release builds check on launch and via a daily WorkManager job (requires network + battery not low). A quiet notification is posted only once per newly available `versionCode`.
+- Newer versions show a dismissible update dialog unless `isCritical` is true or the installed `versionCode` is below `minSupportedVersionCode` — then the dialog is mandatory and cannot be dismissed.
+- **Settings → Updates** shows current version, **Check for updates** with a real result, last-checked time, and **Get beta updates** (off by default; includes `isBeta` releases when on). The app downloads the APK with progress, verifies SHA-256 before touching the installer, deletes mismatched files with a clear error, and hands the verified APK to Android's package installer via `FileProvider`. If `Install unknown apps` is not granted, the app opens that system setting.
+- **Debug builds never check for updates.**
+
+### Backend rules & Storage note (important)
+- Firestore rules (`firestore.rules`, `firestore.rules.with-usage`) allow public reads of `appReleases` only when `active == true`; writes are admin-only (`admin: true` claim).
+- Firebase Storage rules (`storage.rules`) protect `releases/{versionCode}/{fileName}`: signed-in reads, admin-only writes.
+- **Firebase Storage free-tier / billing warning:** Cloud Storage for Firebase now requires the **Blaze pay-as-you-go plan** to provision a default bucket for projects created after Oct 30, 2024, and downloads beyond the free daily allowance are billed. A tens-of-MB APK downloaded by many users can consume meaningful bandwidth; do not assume Firebase Storage stays free indefinitely at scale. On `infinitycode-30a61`, billing is currently **not enabled**, so **Firebase Storage cannot create a bucket yet**.
+- **Working fallback built in:** if Firebase Storage is unavailable, the admin panel automatically uses the existing Supabase project's public `app-releases` Storage bucket through an admin-authenticated signed-upload URL (`admin-models` action `createReleaseUpload` / `deleteReleaseObject`), still storing metadata in Firestore `appReleases` and computing SHA-256 in the browser. Once Blaze is enabled and a Firebase Storage bucket exists, the panel automatically uses Firebase Storage again. Storage rules remain the intended path for that bucket and should be deployed with `firebase deploy --only storage` after enabling Storage.
+
 ## Running Automated Tests & Flavor Builds
 ```bash
 # Default Google-free build & unit tests

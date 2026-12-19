@@ -240,6 +240,7 @@ fun MainWorkspaceShell(
     onSetPushAnnouncementsEnabled: (Boolean) -> Unit = {},
     onPushPermissionResult: (Boolean) -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenUpdates: () -> Unit = {},
     onOpenProviderSetupForModel: (providerId: String, providerName: String) -> Unit = { _, _ -> onOpenProviderSetup() },
     onRenameActiveChat: (String, String) -> Unit = { _, _ -> },
     onDeleteActiveChat: (String) -> Unit = {},
@@ -958,6 +959,7 @@ fun MainWorkspaceShell(
                         onSetPushAnnouncementsEnabled = onSetPushAnnouncementsEnabled,
                         onPushPermissionResult = onPushPermissionResult,
                         onOpenAbout = onOpenAbout,
+                        onOpenUpdates = onOpenUpdates,
                         onOpenDataLossProtection = onOpenDataLossProtection,
                         openCodeSupported = openCodeSupported,
                     )

@@ -12,6 +12,8 @@ import com.infinitycode.floatingchat.FloatingChatBubbleController
 import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.included.OpenCodeFreeModelsManager
 import com.infinitycode.service.StartupDiagnosticsStore
+import com.infinitycode.updates.AppUpdateCheckWorker
+import com.infinitycode.updates.AppUpdateNotifier
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +69,10 @@ class InfinityApplication : Application() {
         OpenCodeFreeModelsManager.init(this)
         if (BuildConfig.PUSH_FCM_SUPPORTED) {
             AnnouncementPushManager(this).ensureNotificationChannel()
+        }
+        if (!BuildConfig.DEBUG) {
+            AppUpdateNotifier(this).ensureChannel()
+            AppUpdateCheckWorker.schedule(this)
         }
         FloatingChatBubbleController.bind(this)
         registerActivityLifecycleCallbacks(

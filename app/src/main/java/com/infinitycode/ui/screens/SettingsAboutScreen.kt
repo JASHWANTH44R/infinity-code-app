@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
@@ -152,6 +153,7 @@ fun SettingsAboutScreen(
     onSetPushAnnouncementsEnabled: (Boolean) -> Unit = {},
     onPushPermissionResult: (Boolean) -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenUpdates: () -> Unit = {},
     onOpenDataLossProtection: () -> Unit = {},
     onOpenRea: () -> Unit = {},
     openCodeSupported: Boolean = true,
@@ -846,6 +848,13 @@ fun SettingsAboutScreen(
 
             // 5. About
             SettingsCard(title = "About") {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Refresh,
+                    title = "Updates",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME} · Check for app updates",
+                    tag = "settings_updates_button",
+                    onClick = onOpenUpdates,
+                )
                 SettingsNavRow(
                     icon = Icons.Rounded.Info,
                     title = "About",

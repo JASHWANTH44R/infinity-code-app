@@ -42,6 +42,7 @@ googleid = "1.1.1"
 soraEditor = "0.24.7"
 termuxTerminal = "v0.118.3"
 documentfile = "1.1.0"
+workManager = "2.9.1"
 googleServices = "4.4.2"
 xz = "1.10"
 
@@ -106,6 +107,7 @@ sora-editor = { group = "io.github.rosemoe", name = "editor" }
 termux-terminal-emulator = { group = "com.github.termux.termux-app", name = "terminal-emulator", version.ref = "termuxTerminal" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version = "2.1.5" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workManager" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 
 

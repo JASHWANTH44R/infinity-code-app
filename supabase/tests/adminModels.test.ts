@@ -640,6 +640,44 @@ test("OpenCode free-model allowlist CRUD actions work with service role", async 
   }
 });
 
+test("createReleaseUpload returns a signed upload target and deleteReleaseObject removes it", async () => {
+  clearFirebaseJwksCache();
+  const { key, token } = await adminToken();
+  let deletedUrl = "";
+  const mock = mockFetch((call) => {
+    if (call.url === FIREBASE_JWKS_URL) return jsonFetchResponse({ keys: [key.publicJwk] });
+    if (call.url === `${SUPABASE_URL}/storage/v1/object/upload/sign/app-releases/releases/36/app-release.apk` && call.method === "POST") {
+      return jsonFetchResponse({
+        url: "/object/upload/sign/app-releases/releases/36/app-release.apk?token=signed-token-123",
+      });
+    }
+    if (call.url === `${SUPABASE_URL}/storage/v1/object/app-releases/releases/36/app-release.apk` && call.method === "DELETE") {
+      deletedUrl = call.url;
+      return jsonFetchResponse({ ok: true });
+    }
+    return null;
+  });
+  try {
+    const res = await handleAdminModels(adminRequest({ action: "createReleaseUpload", versionCode: 36 }, token));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.path, "releases/36/app-release.apk");
+    assert.equal(body.token, "signed-token-123");
+    assert.match(body.signedUploadUrl, /token=signed-token-123/);
+    assert.match(body.publicUrl, /\/storage\/v1\/object\/public\/app-releases\/releases\/36\/app-release\.apk$/);
+
+    const del = await handleAdminModels(adminRequest({ action: "deleteReleaseObject", versionCode: 36 }, token));
+    assert.equal(del.status, 200);
+    assert.equal(deletedUrl, `${SUPABASE_URL}/storage/v1/object/app-releases/releases/36/app-release.apk`);
+
+    const bad = await handleAdminModels(adminRequest({ action: "createReleaseUpload", versionCode: "abc" }, token));
+    assert.equal(bad.status, 400);
+  } finally {
+    clearFirebaseJwksCache();
+    mock.restore();
+  }
+});
+
 test("setDefaultAdminModel sets one explicit default via RPC and can clear it", async () => {
   clearFirebaseJwksCache();
   const { key, token } = await adminToken();

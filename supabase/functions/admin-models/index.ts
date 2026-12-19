@@ -665,6 +665,101 @@ async function deleteModel(input: Record<string, unknown>): Promise<{ ok: true }
   return { ok: true };
 }
 
+const APP_RELEASE_BUCKET = "app-releases";
+
+function requireReleaseVersionCode(value: unknown): number {
+  const number = typeof value === "number" ? value : Number(String(value ?? "").trim());
+  if (!Number.isFinite(number) || !Number.isInteger(number) || number <= 0 || number > 2_100_000_000) {
+    throw new AdminError(400, "invalid_input", "versionCode must be a positive whole number.");
+  }
+  return number;
+}
+
+function releaseObjectPath(versionCode: number): string {
+  return `releases/${versionCode}/app-release.apk`;
+}
+
+function storageAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const key = serviceRoleKey();
+  return {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    ...extra,
+  };
+}
+
+async function createReleaseUpload(
+  input: Record<string, unknown>,
+): Promise<{ bucket: string; path: string; token: string; signedUploadUrl: string; publicUrl: string }> {
+  const versionCode = requireReleaseVersionCode(input.versionCode);
+  const path = releaseObjectPath(versionCode);
+  const base = supabaseUrl().replace(/\/+$/, "");
+  const response = await fetch(
+    `${base}/storage/v1/object/upload/sign/${APP_RELEASE_BUCKET}/${path}`,
+    {
+      method: "POST",
+      headers: storageAuthHeaders({ "Content-Type": "application/json", "x-upsert": "true" }),
+      body: "{}",
+    },
+  );
+  const raw = await response.text().catch(() => "");
+  if (!response.ok) {
+    throw new AdminError(
+      500,
+      "storage_error",
+      `Could not create a signed upload URL (HTTP ${response.status}).`,
+    );
+  }
+  let data: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") data = parsed as Record<string, unknown>;
+  } catch {
+    data = {};
+  }
+  const relativeUrl = typeof data.url === "string" ? data.url.trim() : "";
+  let token = "";
+  try {
+    token = relativeUrl ? new URL(relativeUrl, base).searchParams.get("token") || "" : "";
+  } catch {
+    token = "";
+  }
+  if (!relativeUrl || !token) {
+    throw new AdminError(500, "storage_error", "Storage did not return a signed upload token.");
+  }
+  const signedUploadUrl = relativeUrl.startsWith("http")
+    ? relativeUrl
+    : `${base}/storage/v1${relativeUrl.startsWith("/") ? "" : "/"}${relativeUrl}`;
+  return {
+    bucket: APP_RELEASE_BUCKET,
+    path,
+    token,
+    signedUploadUrl,
+    publicUrl: `${base}/storage/v1/object/public/${APP_RELEASE_BUCKET}/${path}`,
+  };
+}
+
+async function deleteReleaseObject(input: Record<string, unknown>): Promise<{ ok: true }> {
+  const versionCode = requireReleaseVersionCode(input.versionCode);
+  const path = releaseObjectPath(versionCode);
+  const base = supabaseUrl().replace(/\/+$/, "");
+  const response = await fetch(
+    `${base}/storage/v1/object/${APP_RELEASE_BUCKET}/${path}`,
+    {
+      method: "DELETE",
+      headers: storageAuthHeaders(),
+    },
+  );
+  if (!response.ok && response.status !== 404) {
+    throw new AdminError(
+      500,
+      "storage_error",
+      `Could not delete the release APK from storage (HTTP ${response.status}).`,
+    );
+  }
+  return { ok: true };
+}
+
 async function usageSummary(): Promise<{ models: unknown[] }> {
   const rows = await rpc<unknown[]>("admin_usage_summary", {});
   return { models: Array.isArray(rows) ? rows : [] };
@@ -729,6 +824,12 @@ export async function handleAdminModels(req: Request): Promise<Response> {
         break;
       case "setDefaultAdminModel":
         result = await setDefaultAdminModel(body);
+        break;
+      case "createReleaseUpload":
+        result = await createReleaseUpload(body);
+        break;
+      case "deleteReleaseObject":
+        result = await deleteReleaseObject(body);
         break;
       case "usageSummary":
         result = await usageSummary();
