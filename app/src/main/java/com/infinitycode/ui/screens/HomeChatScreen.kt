@@ -277,17 +277,7 @@ fun HomeChatScreen(
     openCodeSupported: Boolean = true,
     onOpenTerminal: () -> Unit = {},
 ) {
-    if (!openCodeSupported) {
-        LinuxOnlyHome(
-            modifier = modifier,
-            announcementsEnabled = persistedState.announcementBannersEnabled,
-            announcementNotices = announcementNotices,
-            onDismissAnnouncement = onDismissAnnouncement,
-            linuxPrettyName = persistedState.linuxPrettyName,
-            onOpenTerminal = onOpenTerminal,
-        )
-        return
-    }
+    val directChatMode = !openCodeSupported
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var showProjectTagDialog by remember { mutableStateOf(false) }
@@ -498,6 +488,40 @@ fun HomeChatScreen(
                     notices = announcementNotices,
                     onDismissNotice = onDismissAnnouncement,
                 )
+            }
+
+            if (directChatMode) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("direct_chat_mode_banner"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "32-bit ARM phone — direct AI chat mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "The local OpenCode agent needs a 64-bit ARM device. AI chat still works here with Infinity Models (admin-provided) and OpenAI-compatible BYOK providers; terminal, editor, files and Git remain available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = onOpenTerminal,
+                            modifier = Modifier.testTag("direct_chat_open_terminal_button"),
+                        ) {
+                            Text("Open terminal")
+                        }
+                    }
+                }
             }
 
             // Conditional real token usage chip (hidden completely when OpenCode returns no usage)
@@ -727,26 +751,28 @@ fun HomeChatScreen(
             // Show full status line only on the empty-state Home screen.
             // Inside an active conversation, hide it completely unless OpenCode becomes unhealthy/stopped/errored,
             // in which case show a compact inline alert banner instead.
-            if (!isConversationActive) {
-                RealStatusLine(
-                    persistedState = persistedState,
-                    runtimeHealth = runtimeHealth,
-                    activeModelLabel = chatState.activeModelDisplayLabel
-                        ?: activeProvider?.let { "${it.name} · ${it.modelId}" },
-                    activeModelIsFree = chatState.activeModelIsFree,
-                    onRetryStart = onStartOpenCodeServer,
-                    onRepairOpenCode = onRepairOpenCode,
-                )
-            } else {
-                val isRuntimeHealthy = runtimeHealth.isServerAlive &&
-                    runtimeHealth.lifecyclePhase == OpenCodeLifecyclePhase.READY &&
-                    runtimeHealth.lastError.isNullOrBlank()
-                if (!isRuntimeHealthy) {
-                    CompactRuntimeAlertBanner(
+            if (!directChatMode) {
+                if (!isConversationActive) {
+                    RealStatusLine(
+                        persistedState = persistedState,
                         runtimeHealth = runtimeHealth,
+                        activeModelLabel = chatState.activeModelDisplayLabel
+                            ?: activeProvider?.let { "${it.name} · ${it.modelId}" },
+                        activeModelIsFree = chatState.activeModelIsFree,
                         onRetryStart = onStartOpenCodeServer,
                         onRepairOpenCode = onRepairOpenCode,
                     )
+                } else {
+                    val isRuntimeHealthy = runtimeHealth.isServerAlive &&
+                        runtimeHealth.lifecyclePhase == OpenCodeLifecyclePhase.READY &&
+                        runtimeHealth.lastError.isNullOrBlank()
+                    if (!isRuntimeHealthy) {
+                        CompactRuntimeAlertBanner(
+                            runtimeHealth = runtimeHealth,
+                            onRetryStart = onStartOpenCodeServer,
+                            onRepairOpenCode = onRepairOpenCode,
+                        )
+                    }
                 }
             }
 

@@ -21,8 +21,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 32-bit ARM devices have Linux but no OpenCode. These tests pin the "Linux-only mode" UX so the
- * app never presents an AI composer or OpenCode settings that can only fail on those phones.
+ * 32-bit ARM devices have Linux but no OpenCode agent. They now get direct AI chat mode
+ * (Infinity Models / OpenAI-compatible BYOK) instead of a dead-end screen.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -32,7 +32,7 @@ class LinuxOnlyModeRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun homeChatScreen_linuxOnlyShowsNoticeAndTerminalButtonWithoutComposer() {
+    fun homeChatScreen_32bitShowsDirectChatBannerAndComposerAndTerminalButton() {
         var openedTerminal = false
         composeRule.setContent {
             InfinityCodeTheme {
@@ -65,11 +65,12 @@ class LinuxOnlyModeRobolectricTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("home_linux_only_title").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_open_terminal_button").performClick()
+        composeRule.onNodeWithTag("direct_chat_mode_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("direct_chat_open_terminal_button").performClick()
         assertTrue(openedTerminal)
-        composeRule.onNodeWithTag("composer_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("composer_card").assertIsDisplayed()
         composeRule.onNodeWithTag("home_status_line").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_linux_only_title").assertDoesNotExist()
     }
 
     @Test
@@ -113,7 +114,7 @@ class LinuxOnlyModeRobolectricTest {
         }
         composeRule.onNodeWithTag("settings_linux_only_note").assertExists()
         composeRule.onNodeWithTag("settings_opencode_manager_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_model_settings_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_model_settings_button").assertExists()
         composeRule.onNodeWithTag("settings_mcp_servers_button").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_rea_button").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_plugin_manager_button").assertDoesNotExist()

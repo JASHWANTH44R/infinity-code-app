@@ -12,6 +12,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.infinitycode.BuildConfig
 import com.infinitycode.announcements.AnnouncementRefreshSignal
 import com.infinitycode.announcements.AnnouncementRepository
 import com.infinitycode.announcements.AnnouncementUiState
@@ -26,6 +27,11 @@ import com.infinitycode.data.db.ChatSessionEntity
 import com.infinitycode.data.db.InfinityDatabase
 import com.infinitycode.data.db.MessageRole
 import com.infinitycode.data.db.ProviderConfigEntity
+import com.infinitycode.data.db.ProviderType
+import com.infinitycode.engine.DirectChatClient
+import com.infinitycode.engine.DirectChatEndpoint
+import com.infinitycode.engine.DirectChatEvent
+import com.infinitycode.engine.DirectChatMessage
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.OpenCodeSessionLookup
 import com.infinitycode.engine.OpenCodeStreamEvent
@@ -45,6 +51,7 @@ import com.infinitycode.included.OpenCodeFreeModelsAvailability
 import com.infinitycode.included.OpenCodeFreeModelsManager
 import com.infinitycode.included.OpenCodeFreeModelsState
 import com.infinitycode.model.CustomAgentConfig
+import com.infinitycode.model.DeviceArch
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +122,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val providerRepo = ProviderRepository(db.providerDao())
     private val prefsRepo = InstallPreferencesRepository(application)
     private val openCodeClient = OpenCodeClient()
+    private val directChatClient = DirectChatClient()
     private val modelCatalogRepo = ModelCatalogRepository(db.modelCatalogDao(), openCodeClient)
     private val prootRunner = ProotRunner(application)
     private val announcementRepo = AnnouncementRepository(
@@ -127,6 +135,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeChatId = MutableStateFlow<String?>(null)
     private val _chatUiState = MutableStateFlow(ChatScreenUiState())
     val chatUiState: StateFlow<ChatScreenUiState> = _chatUiState.asStateFlow()
+
+    /** 32-bit ARM phones cannot run OpenCode's ARM64-only local agent; use direct HTTP chat instead. */
+    private fun isDirectChatMode(): Boolean =
+        !DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported
 
     private fun updateChatTurnUi(chatId: String, transform: (ChatScreenUiState) -> ChatScreenUiState) {
         _chatUiState.update { state ->
@@ -1631,7 +1643,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 queuedChatLocalId = next.chatLocalId,
                 activeChatId = activeChatId,
                 isStreaming = activeChatStreaming,
-                isServerAlive = health.isServerAlive,
+                isServerAlive = health.isServerAlive || isDirectChatMode(),
                 queuedDraftToken = next.pendingDraftToken,
                 activeDraftToken = activeUiState.pendingDraftToken,
             )
@@ -1664,7 +1676,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
-        if (!health.isServerAlive) {
+        val directMode = isDirectChatMode()
+        if (!directMode && !health.isServerAlive) {
             _chatUiState.update {
                 it.copy(
                     errorMessage = "OpenCode is not ready yet (${health.lifecyclePhase.name.lowercase()}). Wait for startup or open OpenCode Manager to retry/repair.",
@@ -1691,7 +1704,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 streamingText = "",
                 streamingReasoning = "",
                 reasoningStartedAtMs = null,
-                streamingStatus = "Connecting to OpenCode…",
+                streamingStatus = if (directMode) "Connecting to AI…" else "Connecting to OpenCode…",
             )
         }
         updateUiForChatSnapshot(chatSnapshot, beginTurn)
@@ -1705,7 +1718,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchTurn
             }
 
-            executeRealOpenCodeTurn(
+            executeChatTurn(
                 prompt = prompt,
                 attachments = attachments,
                 target = target,
@@ -1740,7 +1753,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launchTurn
             }
-            executeRealOpenCodeTurn(
+            executeChatTurn(
                 prompt = prompt,
                 attachments = atts,
                 target = target,
@@ -1779,7 +1792,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchTurn
             }
             val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
-            if (!health.isServerAlive) {
+            if (!isDirectChatMode() && !health.isServerAlive) {
                 if (chatId != null) updateChatTurnUi(chatId) {
                     it.copy(isStreaming = false, streamingStatus = "", errorMessage = "OpenCode server is not ready yet.")
                 }
@@ -1788,7 +1801,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (lastAssistant != null) {
                 chatRepo.deleteMessage(lastAssistant.chatLocalId, lastAssistant.id)
             }
-            executeRealOpenCodeTurn(
+            executeChatTurn(
                 prompt = lastUser.content,
                 attachments = emptyList(),
                 target = target,
@@ -1834,14 +1847,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchTurn
             }
             val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
-            if (!health.isServerAlive) {
+            if (!isDirectChatMode() && !health.isServerAlive) {
                 if (chatId != null) updateChatTurnUi(chatId) {
                     it.copy(isStreaming = false, streamingStatus = "", errorMessage = "OpenCode server is not ready yet.")
                 }
                 return@launchTurn
             }
             msgs.drop(idx).forEach { chatRepo.deleteMessage(session.localId, it.id) }
-            executeRealOpenCodeTurn(
+            executeChatTurn(
                 prompt = userMsg.content,
                 attachments = emptyList(),
                 target = target,
@@ -2163,6 +2176,301 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     agentLabel = currentAgentHeaderLabel(),
                 )
             }
+    }
+
+    private suspend fun executeChatTurn(
+        prompt: String,
+        attachments: List<ComposerAttachment>,
+        target: ActiveModelTarget,
+        persistUserMessage: Boolean,
+        chatSnapshot: ChatScreenUiState,
+        projectDirectory: String?,
+    ) {
+        if (isDirectChatMode()) {
+            executeDirectChatTurn(
+                prompt = prompt,
+                attachments = attachments,
+                target = target,
+                persistUserMessage = persistUserMessage,
+                chatSnapshot = chatSnapshot,
+                projectDirectory = projectDirectory,
+            )
+        } else {
+            executeRealOpenCodeTurn(
+                prompt = prompt,
+                attachments = attachments,
+                target = target,
+                persistUserMessage = persistUserMessage,
+                chatSnapshot = chatSnapshot,
+                projectDirectory = projectDirectory,
+            )
+        }
+    }
+
+    private suspend fun buildDirectChatEndpoint(target: ActiveModelTarget): DirectChatEndpoint {
+        if (IncludedModels.isIncludedProvider(target.openCodeProviderId)) {
+            val token = IncludedModelsManager.ensureFreshAccessToken()
+                ?: IncludedModelsManager.session.value?.accessToken
+            val baseUrl = IncludedModels.chatProxyBaseUrl()
+            if (token.isNullOrBlank() || baseUrl.isBlank() || BuildConfig.SUPABASE_PUBLISHABLE_KEY.isBlank()) {
+                throw java.io.IOException(
+                    "Infinity Models session is unavailable. Check your internet connection and try again.",
+                )
+            }
+            return DirectChatEndpoint.Included(
+                modelId = target.modelId,
+                baseUrl = baseUrl,
+                accessToken = token,
+                publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+            )
+        }
+        val saved = target.savedProvider ?: throw java.io.IOException(
+            "This model needs the OpenCode agent, which isn't available on 32-bit ARM phones. " +
+                "Select an Infinity Models model or connect an OpenAI-compatible provider key.",
+        )
+        val type = saved.providerType
+        if (type == ProviderType.ANTHROPIC || type == ProviderType.ANTHROPIC_COMPATIBLE) {
+            throw java.io.IOException(
+                "32-bit direct chat supports Infinity Models and OpenAI-compatible providers. " +
+                    "Anthropic-compatible providers require the 64-bit OpenCode agent.",
+            )
+        }
+        val base = saved.baseUrl.trim().ifBlank { type.defaultBaseUrl }.trimEnd('/')
+        if (base.isBlank()) throw java.io.IOException("Provider base URL is missing.")
+        val effectiveBase = if (type == ProviderType.GEMINI && base.endsWith("/v1beta")) {
+            "$base/openai"
+        } else {
+            base
+        }
+        val apiKey = runCatching { providerRepo.decryptApiKey(saved) }.getOrDefault("")
+        if (type.requiresApiKey && apiKey.isBlank()) {
+            throw java.io.IOException("Provider API key is missing. Add it in Providers.")
+        }
+        return DirectChatEndpoint.OpenAiCompatible(
+            modelId = target.modelId,
+            chatCompletionsUrl = "$effectiveBase/chat/completions",
+            apiKey = apiKey,
+        )
+    }
+
+    private suspend fun executeDirectChatTurn(
+        prompt: String,
+        attachments: List<ComposerAttachment>,
+        target: ActiveModelTarget,
+        persistUserMessage: Boolean,
+        chatSnapshot: ChatScreenUiState,
+        projectDirectory: String?,
+    ) {
+        val draftToken = chatSnapshot.pendingDraftToken
+        val currentTurnJob = currentCoroutineContext()[Job]
+        var localSession = chatSnapshot.activeSession
+        if (localSession == null) {
+            localSession = chatRepo.createSession(
+                openCodeSessionId = null,
+                title = ChatRepository.deriveAutoTitle(prompt),
+                projectName = chatSnapshot.pendingProjectName,
+                projectPath = projectDirectory,
+                providerId = target.savedProvider?.id ?: target.openCodeProviderId,
+                modelId = target.modelId,
+                reasoningVariant = chatSnapshot.selectedReasoningVariant,
+            )
+            val stillActiveDraft = draftToken != null &&
+                _chatUiState.value.pendingDraftToken == draftToken
+            if (stillActiveDraft && draftToken != null) {
+                _activeChatId.value = localSession.localId
+                _chatUiState.update { state ->
+                    if (state.pendingDraftToken == draftToken) {
+                        val draftTurn = state.rootTurnUi()
+                        state.copy(
+                            activeChatId = localSession.localId,
+                            pendingDraftToken = null,
+                            activeSession = localSession,
+                            queuedPrompts = state.queuedPrompts.bindDraftPromptsToChat(
+                                draftToken = draftToken,
+                                chatLocalId = localSession.localId,
+                            ),
+                            turnUiByChat = state.turnUiByChat + (localSession.localId to draftTurn),
+                            runningChatIds = if (draftTurn.isStreaming) {
+                                state.runningChatIds + localSession.localId
+                            } else {
+                                state.runningChatIds
+                            },
+                        ).projectTurn(localSession.localId)
+                    } else state
+                }
+                if (currentTurnJob != null) {
+                    activeStreamJobs[localSession.localId] = currentTurnJob
+                }
+                prefsRepo.setActiveChatLocalId(localSession.localId)
+            } else if (draftToken != null) {
+                _chatUiState.update { state ->
+                    state.copy(
+                        queuedPrompts = state.queuedPrompts.bindDraftPromptsToChat(
+                            draftToken = draftToken,
+                            chatLocalId = localSession.localId,
+                        ),
+                    )
+                }
+            }
+        }
+        val capturedLocalId = localSession.localId
+        val attachmentNames = attachments.joinToString(", ") { it.name }
+        val effectivePrompt = if (attachmentNames.isNotBlank()) {
+            "$prompt\n\nAttached files (not readable by direct 32-bit chat): $attachmentNames"
+        } else {
+            prompt
+        }
+        if (persistUserMessage) {
+            chatRepo.appendMessage(
+                chatLocalId = capturedLocalId,
+                role = MessageRole.USER,
+                content = effectivePrompt,
+                attachmentNames = attachmentNames,
+            )
+        }
+        lastFailedPromptByChat[capturedLocalId] = prompt
+        lastFailedAttachmentsByChat[capturedLocalId] = attachments
+        updateChatTurnUi(capturedLocalId) {
+            it.copy(
+                isStreaming = true,
+                streamingText = "",
+                streamingReasoning = "",
+                reasoningStartedAtMs = null,
+                streamingStatus = "Connecting to AI…",
+                errorMessage = null,
+                canRetryLastPrompt = false,
+                pendingPermission = null,
+                activeToolCards = emptyList(),
+                pendingForm = null,
+            )
+        }
+
+        val endpoint = try {
+            buildDirectChatEndpoint(target)
+        } catch (t: Throwable) {
+            val error = t.message ?: "Direct chat is not available for this model."
+            updateChatTurnUi(capturedLocalId) {
+                it.copy(
+                    isStreaming = false,
+                    streamingStatus = "",
+                    errorMessage = error,
+                    canRetryLastPrompt = true,
+                )
+            }
+            drainQueuedPrompt()
+            return
+        }
+
+        val history = runCatching { chatRepo.getMessages(capturedLocalId) }.getOrDefault(emptyList())
+            .filter { msg ->
+                (msg.messageRole == MessageRole.USER || msg.messageRole == MessageRole.ASSISTANT) &&
+                    !msg.isError && msg.content.isNotBlank()
+            }
+            .takeLast(40)
+            .map {
+                DirectChatMessage(
+                    role = if (it.messageRole == MessageRole.USER) "user" else "assistant",
+                    content = it.content,
+                )
+            }
+            .ifEmpty { listOf(DirectChatMessage("user", effectivePrompt)) }
+
+        val text = StringBuilder()
+        val reasoning = StringBuilder()
+        var inputTokens: Long? = null
+        var outputTokens: Long? = null
+        var failedMessage: String? = null
+        var completed = false
+        try {
+            directChatClient.stream(endpoint, history).collect { event ->
+                when (event) {
+                    is DirectChatEvent.TextDelta -> {
+                        text.append(event.delta)
+                        updateChatTurnUi(capturedLocalId) {
+                            it.copy(streamingText = text.toString(), streamingStatus = "Streaming…")
+                        }
+                    }
+                    is DirectChatEvent.ReasoningDelta -> {
+                        reasoning.append(event.delta)
+                        updateChatTurnUi(capturedLocalId) {
+                            it.copy(streamingReasoning = reasoning.toString(), streamingStatus = "Thinking…")
+                        }
+                    }
+                    is DirectChatEvent.Completed -> {
+                        completed = true
+                        inputTokens = event.inputTokens
+                        outputTokens = event.outputTokens
+                    }
+                    is DirectChatEvent.Failed -> {
+                        failedMessage = event.message
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            failedMessage = t.message ?: "Direct chat stream failed."
+        }
+
+        val finalText = text.toString()
+        val finalReasoning = reasoning.toString().takeIf { it.isNotBlank() }
+        val agentLabel = currentAgentHeaderLabel(chatSnapshot)
+        if (failedMessage == null && (completed || finalText.isNotBlank())) {
+            if (finalText.isNotBlank()) {
+                chatRepo.appendMessage(
+                    chatLocalId = capturedLocalId,
+                    role = MessageRole.ASSISTANT,
+                    content = finalText,
+                    reasoningText = finalReasoning,
+                    agentLabel = agentLabel,
+                    inputTokens = inputTokens,
+                    outputTokens = outputTokens,
+                )
+            }
+            if (prefsRepo.getSnapshot().hapticsEnabled) buzzTurnComplete()
+            lastFailedPromptByChat.remove(capturedLocalId)
+            lastFailedAttachmentsByChat.remove(capturedLocalId)
+            updateChatTurnUi(capturedLocalId) {
+                it.copy(
+                    isStreaming = false,
+                    streamingText = "",
+                    streamingReasoning = "",
+                    reasoningStartedAtMs = null,
+                    streamingStatus = "",
+                    pendingPermission = null,
+                    errorMessage = null,
+                    canRetryLastPrompt = false,
+                )
+            }
+        } else {
+            if (finalText.isNotBlank()) {
+                chatRepo.appendMessage(
+                    chatLocalId = capturedLocalId,
+                    role = MessageRole.ASSISTANT,
+                    content = finalText,
+                    reasoningText = finalReasoning,
+                    agentLabel = agentLabel,
+                    inputTokens = inputTokens,
+                    outputTokens = outputTokens,
+                )
+            }
+            val error = IncludedModelErrors.humanize(failedMessage)
+                ?: failedMessage
+                ?: "Direct chat failed. Check your internet connection and try again."
+            updateChatTurnUi(capturedLocalId) {
+                it.copy(
+                    isStreaming = false,
+                    streamingText = "",
+                    streamingReasoning = "",
+                    reasoningStartedAtMs = null,
+                    streamingStatus = "",
+                    pendingPermission = null,
+                    errorMessage = error,
+                    canRetryLastPrompt = true,
+                )
+            }
+        }
+        drainQueuedPrompt()
     }
 
     private suspend fun executeRealOpenCodeTurn(

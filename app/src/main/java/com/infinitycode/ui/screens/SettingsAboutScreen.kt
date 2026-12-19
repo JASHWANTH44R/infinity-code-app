@@ -496,13 +496,6 @@ fun SettingsAboutScreen(
                     onClick = onOpenOpenCodeManager,
                 )
                 SettingsNavRow(
-                    icon = Icons.Rounded.Tune,
-                    title = "Model Settings",
-                    subtitle = modelSubtitle,
-                    tag = "settings_model_settings_button",
-                    onClick = onOpenModelSettings,
-                )
-                SettingsNavRow(
                     icon = Icons.Rounded.Hub,
                     title = stringResource(R.string.settings_mcp_servers),
                     subtitle = stringResource(R.string.settings_mcp_servers_subtitle),
@@ -534,6 +527,15 @@ fun SettingsAboutScreen(
                     onClick = onOpenPluginManager,
                 )
                 }
+                // Model Settings stays available on 32-bit ARM too: direct chat mode can select
+                // Infinity Models / saved providers even though the local OpenCode agent is absent.
+                SettingsNavRow(
+                    icon = Icons.Rounded.Tune,
+                    title = "Model Settings",
+                    subtitle = modelSubtitle,
+                    tag = "settings_model_settings_button",
+                    onClick = onOpenModelSettings,
+                )
                 SettingsNavRow(
                     icon = Icons.Rounded.Memory,
                     title = "Linux Environment",
