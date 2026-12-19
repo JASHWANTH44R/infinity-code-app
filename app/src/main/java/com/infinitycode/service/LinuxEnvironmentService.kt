@@ -1,6 +1,7 @@
 package com.infinitycode.service
 
 import android.app.Notification
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -552,6 +553,13 @@ class LinuxEnvironmentService : Service() {
             EnvironmentCoordinator.appendLog("LIFECYCLE", "Exit requested from the notification.")
             prefsRepo.setRuntimeDesiredRunning(false)
             EnvironmentCoordinator.requestRuntimeExit()
+            // Also remove the task directly so Exit closes the app even when MainActivity
+            // was destroyed while the task stayed in Recents.
+            runCatching {
+                getSystemService(ActivityManager::class.java)
+                    ?.appTasks
+                    ?.forEach { it.finishAndRemoveTask() }
+            }
             cancelActiveInstallation()
             stopOpenCodeServerInternal(setStoppedPhase = true)
             releaseWakeLock(showToast = false)
