@@ -26,6 +26,9 @@ sealed interface RealtimeEvent {
         val type: String,
         val record: IncludedModel?,
         val oldId: String?,
+        val table: String = "adminModels",
+        val recordJson: JSONObject? = null,
+        val oldJson: JSONObject? = null,
     ) : RealtimeEvent
     data class Disconnected(val reason: String) : RealtimeEvent
     data object Other : RealtimeEvent
@@ -34,6 +37,8 @@ sealed interface RealtimeEvent {
 /** Pure Phoenix/Realtime protocol helpers (also used by unit tests). */
 object RealtimeProtocol {
     const val TOPIC = "realtime:public:adminModels"
+
+    fun topicFor(table: String): String = "realtime:public:$table"
 
     fun socketUrl(baseUrl: String, publishableKey: String): String {
         val trimmed = baseUrl.trim().trimEnd('/')
@@ -50,7 +55,7 @@ object RealtimeProtocol {
         return "$wsBase/realtime/v1/websocket?apikey=$encodedKey&vsn=1.0.0"
     }
 
-    fun joinMessage(accessToken: String, ref: String): String {
+    fun joinMessage(accessToken: String, ref: String, table: String = "adminModels"): String {
         val payload = JSONObject()
             .put(
                 "config",
@@ -63,22 +68,22 @@ object RealtimeProtocol {
                             JSONObject()
                                 .put("event", "*")
                                 .put("schema", "public")
-                                .put("table", "adminModels"),
+                                .put("table", table),
                         ),
                     ),
             )
             .put("access_token", accessToken)
         return JSONObject()
-            .put("topic", TOPIC)
+            .put("topic", topicFor(table))
             .put("event", "phx_join")
             .put("payload", payload)
             .put("ref", ref)
             .toString()
     }
 
-    fun accessTokenMessage(accessToken: String, ref: String): String =
+    fun accessTokenMessage(accessToken: String, ref: String, table: String = "adminModels"): String =
         JSONObject()
-            .put("topic", TOPIC)
+            .put("topic", topicFor(table))
             .put("event", "access_token")
             .put("payload", JSONObject().put("access_token", accessToken))
             .put("ref", ref)
@@ -114,11 +119,26 @@ object RealtimeProtocol {
                 val type = data.optString("type", "").ifBlank { data.optString("eventType", "") }
                 val recordObj = data.optJSONObject("record") ?: data.optJSONObject("new")
                 val oldObj = data.optJSONObject("old_record") ?: data.optJSONObject("old")
-                val record = IncludedModels.parseAdminModelRecord(recordObj)
+                val table = data.optString("table", "").trim().ifBlank {
+                    root.optString("topic", "").substringAfterLast(':').ifBlank { "adminModels" }
+                }
+                val record = if (table == "adminModels") {
+                    IncludedModels.parseAdminModelRecord(recordObj)
+                } else {
+                    null
+                }
                 val oldId = oldObj?.optString("id", "")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: oldObj?.optString("modelId", "")?.trim()?.takeIf { it.isNotEmpty() }
                     ?: record?.id
                 if (type.isBlank()) RealtimeEvent.Other
-                else RealtimeEvent.PostgresChange(type = type, record = record, oldId = oldId)
+                else RealtimeEvent.PostgresChange(
+                    type = type,
+                    record = record,
+                    oldId = oldId,
+                    table = table,
+                    recordJson = recordObj,
+                    oldJson = oldObj,
+                )
             }
             "phx_error", "phx_close" -> {
                 val reason = payload.optJSONObject("response")?.optString("reason", "").orEmpty()
@@ -139,6 +159,7 @@ class SupabaseRealtimeClient(
         .pingInterval(20, TimeUnit.SECONDS)
         .build(),
     private val heartbeatIntervalMs: Long = 20_000L,
+    private val table: String = "adminModels",
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refCounter = AtomicInteger(0)
@@ -162,7 +183,7 @@ class SupabaseRealtimeClient(
             request,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    webSocket.send(RealtimeProtocol.joinMessage(accessToken, nextRef()))
+                    webSocket.send(RealtimeProtocol.joinMessage(accessToken, nextRef(), table))
                     heartbeatJob?.cancel()
                     heartbeatJob = scope.launch {
                         while (isActive) {
@@ -196,7 +217,7 @@ class SupabaseRealtimeClient(
 
     fun updateAccessToken(accessToken: String) {
         val current = socket ?: return
-        current.send(RealtimeProtocol.accessTokenMessage(accessToken, nextRef()))
+        current.send(RealtimeProtocol.accessTokenMessage(accessToken, nextRef(), table))
     }
 
     fun close() {

@@ -193,6 +193,47 @@ Limits to document honestly:
   and keeps retrying/resubscribing.
 - Supabase free tier also has project/egress limits; keep-warm does not change those.
 
+## OpenCode free-model allowlist (separate, key-free curation layer)
+
+This is a **separate, simpler visibility gate** for OpenCode's *own built-in free models*
+(provider `opencode`, flagged `isFree` in OpenCode's live catalog). It is intentionally
+distinct from Admin Models / the paid proxy above:
+
+- **No API key, no provider validation, no proxy.** OpenCode still calls its own free
+  model endpoints directly. The backend only stores which `modelId`s are allowed.
+- **Table**: `public."openCodeModelAllowlist"` (`modelId` PK, `displayNameOverride`,
+  `enabled` default true, `createdAt`, `updatedAt`).
+  - RLS enabled; `authenticated` (including the app's anonymous Supabase session) has
+    `SELECT` only; clients have no INSERT/UPDATE/DELETE privileges.
+  - Writes happen only through the `admin-models` Edge Function (service-role key after
+    Firebase admin token verification): `listOpenCodeFreeModels`,
+    `createOpenCodeFreeModel`, `updateOpenCodeFreeModel`, `deleteOpenCodeFreeModel`.
+  - Added to `supabase_realtime` publication with replica identity full.
+- **Default is explicit/deny**: a model with no row or `enabled = false` is hidden. On a
+  fresh setup users see **zero** OpenCode free models until the admin adds at least one
+  enabled row. The admin tab shows the banner
+  "No OpenCode free models are currently visible to users — add at least one model to the allowlist."
+  when zero rows are enabled.
+- **App cross-reference**: the app subscribes to `openCodeModelAllowlist` via Supabase
+  Realtime (same Phoenix WebSocket client, table/topic generalized), caches the last-known
+  allowlist in `SharedPreferences` (`opencode_free_models_v1`), and filters the per-device
+  OpenCode live/cached catalog in `OpenCodeFreeModels.applyAllowlist`:
+  - only `providerId == "opencode"` free models are gated,
+  - a model survives only if its exact `modelId` has an enabled allowlist row,
+  - `displayNameOverride` replaces `modelName` when set,
+  - allowlist ids that don't exist in OpenCode's catalog simply never match.
+- **Empty state**: when the live OpenCode free-model catalog and the enabled allowlist have
+  zero overlap, the model picker and Model Settings show
+  **"No free models currently available"** while the normal BYOK / Admin Models paths stay
+  available.
+- **Unaffected**: user BYOK providers, third-party providers, and Admin Models (paid proxy
+  models, provider `infinity-included`) are not filtered by this feature.
+- **Disabled selection**: if the currently selected OpenCode model is removed/disabled
+  from the allowlist, the app clears that selection and `resolveActiveModelTarget` refuses
+  to resolve an OpenCode model that is no longer present in the curated catalog.
+- **Offline**: the app uses the last cached allowlist with the cached OpenCode catalog;
+  Realtime reconnects/reconciles automatically and REST failures keep cached entries.
+
 ## Current deployed project (2026-12-19)
 
 - Supabase project: `infinity-code-models` (`ocqxiinuczgyjinjdmfk`, region `eu-central-1`)

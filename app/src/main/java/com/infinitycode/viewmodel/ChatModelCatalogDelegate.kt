@@ -11,6 +11,8 @@ import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
+import com.infinitycode.included.OpenCodeFreeModels
+import com.infinitycode.included.OpenCodeFreeModelsManager
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,11 +106,14 @@ internal class ChatModelCatalogDelegate(
                 val prefs = prefsRepo.getSnapshot()
                 val providers = providerRepo.getAll()
                 val cachedModels = IncludedModels.mergeCatalog(
-                    modelCatalogRepo.getCachedModels(),
+                    OpenCodeFreeModels.applyAllowlist(
+                        modelCatalogRepo.getCachedModels(),
+                        OpenCodeFreeModelsManager.state.value.entries,
+                    ),
                     IncludedModelsManager.state.value.models,
                 )
                 val projOverride = activeProjectId?.let { modelCatalogRepo.getProjectOverride(it) }
-                ModelCatalogRepository.resolveEffectiveModelTarget(
+                val resolved = ModelCatalogRepository.resolveEffectiveModelTarget(
                     chatCatalogProviderId = chat.selectedCatalogProviderId,
                     chatCatalogModelId = chat.selectedCatalogModelId,
                     chatSavedProviderId = chat.selectedProviderId,
@@ -118,6 +123,18 @@ internal class ChatModelCatalogDelegate(
                     savedProviders = providers,
                     catalogModels = cachedModels,
                 )
+                if (
+                    resolved != null &&
+                    resolved.openCodeProviderId.equals("opencode", ignoreCase = true) &&
+                    cachedModels.none {
+                        it.providerId.equals("opencode", ignoreCase = true) &&
+                            it.modelId.equals(resolved.modelId, ignoreCase = true)
+                    }
+                ) {
+                    null
+                } else {
+                    resolved
+                }
             }.getOrNull()
         }
 
@@ -172,7 +189,10 @@ internal class ChatModelCatalogDelegate(
             )
             if (result.success) {
                 val cachedNow = IncludedModels.mergeCatalog(
-                    modelCatalogRepo.getCachedModels(),
+                    OpenCodeFreeModels.applyAllowlist(
+                        modelCatalogRepo.getCachedModels(),
+                        OpenCodeFreeModelsManager.state.value.entries,
+                    ),
                     IncludedModelsManager.state.value.models,
                 )
                 val prefs = prefsRepo.getSnapshot()

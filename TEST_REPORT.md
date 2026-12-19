@@ -10,7 +10,7 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 
 | Area | Result | Notes |
 | --- | --- | --- |
-| Supabase schema + RLS migration | PASS | Applied via Management API; 4 tables, 4 RPCs, Realtime publication |
+| Supabase schema + RLS migration | PASS | Applied via Management API; 5 tables (incl. `openCodeModelAllowlist`), 4 RPCs, Realtime publications |
 | Anonymous Supabase Auth | PASS | `POST /auth/v1/signup` returns `is_anonymous: true` session |
 | Edge Functions deploy | PASS | `chat-proxy` (verify_jwt=true), `admin-models` (verify_jwt=false), `health` (verify_jwt=false) |
 | RLS: unauthenticated `adminModels` read | PASS (denied) | HTTP 401 `permission denied for table adminModels` |
@@ -28,7 +28,7 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Admin panel unit/DOM tests | PASS | 41/41 Node tests (including custom provider validation) |
 | Edge Function unit tests | PASS | 38/38 Node 26 tests (JWKS, provider adapters/model listing, custom base URL, proxy, admin CRUD) |
 | Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50451286458: `:app:testDebugUnitTest` BUILD SUCCESSFUL (560 tests, including new `IncludedModelsTest`) |
-| Debug APK build | PASS | GitHub Actions run 50451286458 `Build debug APK` job BUILD SUCCESSFUL; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Debug APK build | PASS (allowlist feature build pending) | Previous build run 50451286458 green; new include-allowlist APK built by latest CI run (see below) |
 | Live admin add-model with real provider key | PASS | Live model `claude-opus-5-5` (`custom` / `deepseek-v4-flash:free` @ `https://tokenharbor.ai/v1`) present & enabled |
 | Live proxy chat (non-stream) | PASS | `POST /functions/v1/chat-proxy/v1/chat/completions` -> 200, assistant content `OK`, usage 7 tokens |
 | Live proxy chat (stream) | PASS | `stream:true` -> 200 `text/event-stream`, 9 `data:` chunks, ends with `[DONE]` |

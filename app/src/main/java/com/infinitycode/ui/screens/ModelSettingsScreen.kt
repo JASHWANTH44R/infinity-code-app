@@ -322,6 +322,25 @@ fun ModelSettingsScreen(
                     }
                 }
 
+                if (uiState.showNoOpenCodeFreeModelsNotice) {
+                    item(key = "no_free_models_notice") {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("model_settings_no_free_models"),
+                        ) {
+                            Text(
+                                text = "No free models currently available — add a provider key to use BYOK models, or ask the admin to add OpenCode free models to the allowlist.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                }
+
                 // 2. Typed Model ID with Live Validation before saving
                 item(key = "typed_model_validation_card") {
                     Card(

@@ -27,6 +27,7 @@ import {
   patchRows,
   restJson,
   rpc,
+  SupabaseRestError,
 } from "../_shared/supabaseRest.ts";
 import {
   listProviderModels,
@@ -206,6 +207,94 @@ function DenoOrProcessEnv(name: string): string {
   if (deno?.env?.get) return deno.env.get(name) || "";
   const proc = (globalThis as any).process;
   return proc?.env?.[name] || "";
+}
+
+/* ---------- OpenCode free-model allowlist (no key, no proxy) ---------- */
+
+type OpenCodeFreeModelRow = {
+  modelId: string;
+  displayNameOverride: string | null;
+  enabled: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+function requireFreeModelId(value: unknown): string {
+  return requireString(value, "modelId", 1, 200);
+}
+
+function optionalDisplayOverride(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new AdminError(400, "invalid_input", "displayNameOverride must be text.");
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 120) {
+    throw new AdminError(400, "invalid_input", "Display name override must be 120 characters or fewer.");
+  }
+  return trimmed;
+}
+
+async function listOpenCodeFreeModels(): Promise<{ models: OpenCodeFreeModelRow[] }> {
+  const rows = await restJson<OpenCodeFreeModelRow[]>(
+    `openCodeModelAllowlist?select=modelId,displayNameOverride,enabled,createdAt,updatedAt&order=createdAt.desc`,
+  );
+  return { models: Array.isArray(rows) ? rows : [] };
+}
+
+async function createOpenCodeFreeModel(
+  input: Record<string, unknown>,
+): Promise<{ model: OpenCodeFreeModelRow }> {
+  const modelId = requireFreeModelId(input.modelId);
+  const displayNameOverride = optionalDisplayOverride(input.displayNameOverride);
+  const enabled = optionalBoolean(input.enabled, "enabled") ?? true;
+  try {
+    const inserted = await insertRow<OpenCodeFreeModelRow[]>("openCodeModelAllowlist", {
+      modelId,
+      displayNameOverride,
+      enabled,
+    });
+    const model = Array.isArray(inserted) ? inserted[0] : (inserted as unknown as OpenCodeFreeModelRow);
+    return { model };
+  } catch (error) {
+    if (error instanceof SupabaseRestError && error.status === 409) {
+      throw new AdminError(409, "already_exists", "This model ID is already in the allowlist.");
+    }
+    throw error;
+  }
+}
+
+async function updateOpenCodeFreeModel(
+  input: Record<string, unknown>,
+): Promise<{ model: OpenCodeFreeModelRow }> {
+  const modelId = requireFreeModelId(input.modelId);
+  const patch: Record<string, unknown> = {};
+  if (input.enabled !== undefined) {
+    const enabled = optionalBoolean(input.enabled, "enabled");
+    if (enabled !== undefined) patch.enabled = enabled;
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "displayNameOverride")) {
+    patch.displayNameOverride = optionalDisplayOverride(input.displayNameOverride);
+  }
+  if (Object.keys(patch).length === 0) {
+    throw new AdminError(400, "invalid_input", "Nothing to update.");
+  }
+  patch.updatedAt = new Date().toISOString();
+  const updated = await patchRows<OpenCodeFreeModelRow[]>(
+    `openCodeModelAllowlist?modelId=eq.${encodeURIComponent(modelId)}`,
+    patch,
+  );
+  if (!Array.isArray(updated) || updated.length === 0) {
+    throw new AdminError(404, "not_found", "Allowlist model not found.");
+  }
+  return { model: updated[0] };
+}
+
+async function deleteOpenCodeFreeModel(input: Record<string, unknown>): Promise<{ ok: true }> {
+  const modelId = requireFreeModelId(input.modelId);
+  await deleteRows(`openCodeModelAllowlist?modelId=eq.${encodeURIComponent(modelId)}`);
+  return { ok: true };
 }
 
 async function secretModelIds(): Promise<Set<string>> {
@@ -574,6 +663,18 @@ export async function handleAdminModels(req: Request): Promise<Response> {
       case "usageSummary":
         result = await usageSummary();
         break;
+      case "listOpenCodeFreeModels":
+        result = await listOpenCodeFreeModels();
+        break;
+      case "createOpenCodeFreeModel":
+        result = await createOpenCodeFreeModel(body);
+        break;
+      case "updateOpenCodeFreeModel":
+        result = await updateOpenCodeFreeModel(body);
+        break;
+      case "deleteOpenCodeFreeModel":
+        result = await deleteOpenCodeFreeModel(body);
+        break;
       default:
         return errorResponse(req, 400, "invalid_action", `Unknown action: ${action}`);
     }
@@ -581,7 +682,13 @@ export async function handleAdminModels(req: Request): Promise<Response> {
       action,
       admin: String(claims.sub || "").slice(0, 64),
     });
-    return respond(req, result, action === "create" || action === "createMany" ? 201 : 200);
+    const createdStatus =
+      action === "create" ||
+      action === "createMany" ||
+      action === "createOpenCodeFreeModel"
+        ? 201
+        : 200;
+    return respond(req, result, createdStatus);
   } catch (error) {
     if (error instanceof AdminError) {
       return errorResponse(req, error.status, error.code, error.message);

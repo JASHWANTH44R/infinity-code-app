@@ -12,6 +12,8 @@ import com.infinitycode.engine.OpenCodeFormField
 import com.infinitycode.engine.ProviderTestResult
 import com.infinitycode.included.IncludedModel
 import com.infinitycode.included.IncludedModelsAvailability
+import com.infinitycode.included.OpenCodeFreeModelEntry
+import com.infinitycode.included.OpenCodeFreeModelsAvailability
 import com.infinitycode.model.CustomAgentConfig
 
 enum class ChatAgentMode(
@@ -246,6 +248,15 @@ data class ModelCatalogUiState(
     val includedModels: List<IncludedModel> = emptyList(),
     val includedAvailability: IncludedModelsAvailability = IncludedModelsAvailability.IDLE,
     val includedError: String? = null,
+    /** Admin-controlled visibility allowlist for OpenCode's own free models. */
+    val openCodeFreeAllowlist: List<OpenCodeFreeModelEntry> = emptyList(),
+    val openCodeFreeAllowlistAvailability: OpenCodeFreeModelsAvailability =
+        OpenCodeFreeModelsAvailability.IDLE,
+    val openCodeFreeAllowlistError: String? = null,
+    val openCodeFreeCatalogCount: Int = 0,
+    val openCodeFreeAllowedMatchCount: Int = 0,
+    val openCodeFreeAllowlistEnabledCount: Int = 0,
+    val showNoOpenCodeFreeModelsNotice: Boolean = false,
 ) {
     val includedUnavailable: Boolean get() = includedAvailability == IncludedModelsAvailability.UNAVAILABLE
 }

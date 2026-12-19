@@ -33,9 +33,16 @@ import com.infinitycode.engine.ProotRunner
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatCommandHandler
 import com.infinitycode.floatingchat.FloatingChatSnapshot
+import com.infinitycode.data.db.CachedCatalogModelEntity
+import com.infinitycode.data.db.ProjectModelOverrideEntity
 import com.infinitycode.included.IncludedModelErrors
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
+import com.infinitycode.included.IncludedModelsState
+import com.infinitycode.included.OpenCodeFreeModels
+import com.infinitycode.included.OpenCodeFreeModelsAvailability
+import com.infinitycode.included.OpenCodeFreeModelsManager
+import com.infinitycode.included.OpenCodeFreeModelsState
 import com.infinitycode.model.CustomAgentConfig
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.CoroutineStart
@@ -91,6 +98,13 @@ internal object StallWatchdogPolicy {
     fun isRetryLabel(label: String): Boolean =
         label.startsWith("Retrying") || label.startsWith("Provider asked to retry")
 }
+
+private data class CatalogCombineState(
+    val roomModels: List<CachedCatalogModelEntity>,
+    val overrides: List<ProjectModelOverrideEntity>,
+    val included: IncludedModelsState,
+    val freeAllowlist: OpenCodeFreeModelsState,
+)
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
@@ -416,21 +430,51 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Automatically re-fetch announcements when connectivity transitions back online (e.g. disabling Airplane mode).
         registerAnnouncementConnectivityCallback()
 
-        // Observe cached/live OpenCode catalog models, per-project overrides and admin-provided models.
+        // Observe cached/live OpenCode catalog models, per-project overrides, admin-provided
+        // paid models and the OpenCode free-model allowlist.
         viewModelScope.launch {
             combine(
                 modelCatalogRepo.catalogModelsFlow,
                 modelCatalogRepo.projectOverridesFlow,
                 IncludedModelsManager.state,
-            ) { models, overrides, included -> Triple(models, overrides, included) }.collect { (models, overrides, included) ->
-                val mergedModels = IncludedModels.mergeCatalog(models, included.models)
+                OpenCodeFreeModelsManager.state,
+            ) { models, overrides, included, freeAllowlist ->
+                CatalogCombineState(models, overrides, included, freeAllowlist)
+            }.collect { combinedFlow ->
+                val roomModels = combinedFlow.roomModels
+                val included = combinedFlow.included
+                val freeAllowlist = combinedFlow.freeAllowlist
+                val curatedModels = OpenCodeFreeModels.applyAllowlist(roomModels, freeAllowlist.entries)
+                val mergedModels = IncludedModels.mergeCatalog(curatedModels, included.models)
+                val rawOpenCodeFreeCount = roomModels.count {
+                    ModelCatalogRepository.isOpenCodeFreeModel(it)
+                }
+                val allowedMatchCount = OpenCodeFreeModels.allowedMatchCount(
+                    roomModels,
+                    freeAllowlist.entries,
+                )
+                val enabledAllowlistCount = OpenCodeFreeModels.enabledCount(freeAllowlist.entries)
+                val showNoFreeModelsNotice = allowedMatchCount == 0 &&
+                    (rawOpenCodeFreeCount > 0 || enabledAllowlistCount == 0)
+                val allowedOpenCodeIds = mergedModels
+                    .filter { it.providerId.equals("opencode", ignoreCase = true) }
+                    .map { it.modelId }
+                    .toSet()
+
                 _modelCatalogUiState.update { state ->
                     state.copy(
                         models = mergedModels,
-                        projectOverrides = overrides,
+                        projectOverrides = combinedFlow.overrides,
                         includedModels = included.models,
                         includedAvailability = included.availability,
                         includedError = included.errorMessage,
+                        openCodeFreeAllowlist = freeAllowlist.entries,
+                        openCodeFreeAllowlistAvailability = freeAllowlist.availability,
+                        openCodeFreeAllowlistError = freeAllowlist.errorMessage,
+                        openCodeFreeCatalogCount = rawOpenCodeFreeCount,
+                        openCodeFreeAllowedMatchCount = allowedMatchCount,
+                        openCodeFreeAllowlistEnabledCount = enabledAllowlistCount,
+                        showNoOpenCodeFreeModelsNotice = showNoFreeModelsNotice,
                         isShowingCached = mergedModels.isNotEmpty() && state.lastRefreshedAtMs == 0L,
                         emptyReason = if (mergedModels.isEmpty()) {
                             val h = EnvironmentCoordinator.runtimeHealthFlow.value
@@ -443,6 +487,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         } else null,
                     )
+                }
+                // If the currently selected OpenCode model was hidden/disabled by the admin,
+                // clear the selection so a turned-off free model can never be used silently.
+                _chatUiState.update { state ->
+                    val provider = state.selectedCatalogProviderId
+                    val modelId = state.selectedCatalogModelId
+                    if (
+                        provider != null &&
+                        provider.equals("opencode", ignoreCase = true) &&
+                        !modelId.isNullOrBlank() &&
+                        modelId !in allowedOpenCodeIds
+                    ) {
+                        state.copy(selectedCatalogProviderId = null, selectedCatalogModelId = null)
+                    } else {
+                        state
+                    }
                 }
                 recomputeActiveModelBadge()
             }
@@ -480,6 +540,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
         IncludedModelsManager.requestRefresh()
+        OpenCodeFreeModelsManager.requestRefresh()
 
         // Auto-sync any pending providers (with backoff) and refresh OpenCode models whenever OpenCode becomes healthy!
         viewModelScope.launch {
@@ -821,6 +882,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (wasOffline) {
                         refreshAnnouncements(force = true)
                         IncludedModelsManager.requestRefresh()
+                        OpenCodeFreeModelsManager.requestRefresh()
                     }
                 }
 

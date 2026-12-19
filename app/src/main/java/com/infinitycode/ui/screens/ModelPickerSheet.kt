@@ -335,6 +335,24 @@ internal fun ModelPickerSheet(
                 }
             }
 
+            if (modelCatalogState.showNoOpenCodeFreeModelsNotice) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("model_picker_no_free_models"),
+                ) {
+                    Text(
+                        text = "No free models currently available — add your own provider key below to use BYOK models, or ask the admin to allow OpenCode free models.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
             modelCatalogState.catalogError?.takeIf { it.isNotBlank() }?.let { error ->
                 Text(
                     text = error,

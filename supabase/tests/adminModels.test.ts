@@ -518,6 +518,103 @@ test("replaceKey validates the new key and writes it without echoing it", async 
   }
 });
 
+test("OpenCode free-model allowlist CRUD actions work with service role", async () => {
+  clearFirebaseJwksCache();
+  const { key, token } = await adminToken();
+  let insertedBody: Record<string, unknown> | null = null;
+  let patchBody: Record<string, unknown> | null = null;
+  let deleteUrl = "";
+  const mock = mockFetch((call) => {
+    if (call.url === FIREBASE_JWKS_URL) return jsonFetchResponse({ keys: [key.publicJwk] });
+    if (call.url.includes("/rest/v1/openCodeModelAllowlist") && call.method === "GET") {
+      return jsonFetchResponse([
+        {
+          modelId: "deepseek-v4.1-flash-free",
+          displayNameOverride: "Flash Free",
+          enabled: true,
+          createdAt: "2026-12-19T00:00:00.000Z",
+        },
+      ]);
+    }
+    if (call.url.endsWith("/rest/v1/openCodeModelAllowlist") && call.method === "POST") {
+      insertedBody = call.body as Record<string, unknown>;
+      return jsonFetchResponse([
+        {
+          modelId: "gpt-oss-free",
+          displayNameOverride: null,
+          enabled: true,
+          createdAt: "2026-12-19T00:00:00.000Z",
+        },
+      ]);
+    }
+    if (call.url.includes("/rest/v1/openCodeModelAllowlist?modelId=eq.") && call.method === "PATCH") {
+      patchBody = call.body as Record<string, unknown>;
+      return jsonFetchResponse([
+        {
+          modelId: "deepseek-v4.1-flash-free",
+          displayNameOverride: "Flash Free",
+          enabled: false,
+          createdAt: "2026-12-19T00:00:00.000Z",
+        },
+      ]);
+    }
+    if (call.url.includes("/rest/v1/openCodeModelAllowlist?modelId=eq.") && call.method === "DELETE") {
+      deleteUrl = call.url;
+      return new Response(null, { status: 204 });
+    }
+    return null;
+  });
+  try {
+    const list = await handleAdminModels(adminRequest({ action: "listOpenCodeFreeModels" }, token));
+    assert.equal(list.status, 200);
+    const listBody = await list.json();
+    assert.equal(listBody.models.length, 1);
+    assert.equal(listBody.models[0].modelId, "deepseek-v4.1-flash-free");
+
+    const create = await handleAdminModels(
+      adminRequest(
+        { action: "createOpenCodeFreeModel", modelId: "gpt-oss-free", displayNameOverride: "" },
+        token,
+      ),
+    );
+    assert.equal(create.status, 201);
+    assert.ok(insertedBody);
+    assert.equal((insertedBody as Record<string, unknown>).modelId, "gpt-oss-free");
+    assert.equal((insertedBody as Record<string, unknown>).displayNameOverride, null);
+    assert.equal((insertedBody as Record<string, unknown>).enabled, true);
+
+    const update = await handleAdminModels(
+      adminRequest(
+        {
+          action: "updateOpenCodeFreeModel",
+          modelId: "deepseek-v4.1-flash-free",
+          enabled: false,
+          displayNameOverride: "Flash Free",
+        },
+        token,
+      ),
+    );
+    assert.equal(update.status, 200);
+    assert.ok(patchBody);
+    assert.equal((patchBody as Record<string, unknown>).enabled, false);
+    assert.equal((patchBody as Record<string, unknown>).displayNameOverride, "Flash Free");
+
+    const del = await handleAdminModels(
+      adminRequest({ action: "deleteOpenCodeFreeModel", modelId: "gpt-oss-free" }, token),
+    );
+    assert.equal(del.status, 200);
+    assert.match(deleteUrl, /openCodeModelAllowlist\?modelId=eq\.gpt-oss-free/);
+
+    const bad = await handleAdminModels(
+      adminRequest({ action: "createOpenCodeFreeModel", modelId: "   " }, token),
+    );
+    assert.equal(bad.status, 400);
+  } finally {
+    clearFirebaseJwksCache();
+    mock.restore();
+  }
+});
+
 test("delete removes the model row and usage summary proxies the aggregate RPC", async () => {
   clearFirebaseJwksCache();
   const { key, token } = await adminToken();
