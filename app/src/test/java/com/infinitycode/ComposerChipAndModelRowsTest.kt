@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -377,7 +379,7 @@ class ComposerChipAndModelRowsTest {
         composeRule.onNodeWithText("Included · 500K tokens/day").assertExists()
         composeRule.onNodeWithText("Context: 1,000,000").assertExists()
         composeRule.onNodeWithText("Max out: 32,768").assertExists()
-        composeRule.onNodeWithText("Tools").assertExists()
+        composeRule.onAllNodesWithText("Tools").assertCountEquals(2)
         composeRule.onNodeWithText("Status: active").assertExists()
 
         composeRule.onNodeWithTag("model_settings_screen")
