@@ -24,6 +24,10 @@ on:
         description: "Mark the manual GitHub Release as a pre-release"
         type: boolean
         default: false
+      use_debug_signing:
+        description: "QA only: sign this release build with the repository debug keystore so it installs over debug builds in place"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
