@@ -28,6 +28,7 @@ import com.infinitycode.data.db.ProviderType
 import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
 import com.infinitycode.included.INCLUDED_PROVIDER_ID
 import com.infinitycode.included.IncludedModel
+import com.infinitycode.included.IncludedModels
 import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.OpenCodeLifecyclePhase
 import com.infinitycode.model.PersistedInstallState
