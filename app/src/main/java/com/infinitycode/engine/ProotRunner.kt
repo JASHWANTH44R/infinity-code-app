@@ -1,6 +1,7 @@
 package com.infinitycode.engine
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.system.Os
 import com.infinitycode.model.LinuxDistro
 import java.io.BufferedReader
@@ -67,15 +68,7 @@ class ProotRunner(private val context: Context) {
         File(rootHome, "workspace").mkdirs()
 
         // Configure reliable DNS resolvers for PRoot guest networking.
-        val resolvConf = File(etcDir, "resolv.conf")
-        if (resolvConf.exists()) resolvConf.delete()
-        resolvConf.writeText(
-            """
-            nameserver 1.1.1.1
-            nameserver 8.8.8.8
-            nameserver 9.9.9.9
-            """.trimIndent() + "\n"
-        )
+        syncGuestDns(distro)
 
         val hostsFile = File(etcDir, "hosts")
         if (!hostsFile.exists()) {
@@ -104,6 +97,47 @@ class ProotRunner(private val context: Context) {
         // Prepare read-safe /proc stubs for Android 8+ SELinux restrictions (same approach as proot-distro).
         prepareProcStubs()
         procStubsVerified.set(true)
+    }
+
+    /**
+     * Returns DNS resolvers configured on Android's currently active network. Some mobile/Wi-Fi
+     * networks intercept or return wrong answers for public DNS servers while the Android
+     * resolver works; using the active network's DNS inside the PRoot guest avoids TLS/ECONNRESET
+     * failures for provider APIs (e.g. Supabase Edge Functions).
+     */
+    internal fun readActiveNetworkDnsServers(): List<String> {
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return emptyList()
+            val network = cm.activeNetwork ?: return emptyList()
+            val linkProperties = cm.getLinkProperties(network) ?: return emptyList()
+            val addresses = linkProperties.dnsServers.mapNotNull { it.hostAddress }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val ipv4 = addresses.filter { !it.contains(':') }
+            val ipv6 = addresses.filter { it.contains(':') && !it.lowercase().startsWith("fe80") }
+            (ipv4 + ipv6).take(3)
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Writes the rootfs `/etc/resolv.conf` using the phone's current active-network DNS, with
+     * public DNS fallback only when Android reports none. Returns true when the file changed.
+     */
+    fun syncGuestDns(distro: LinuxDistro): Boolean {
+        val rootfs = rootfsDir(distro)
+        if (!rootfs.exists()) return false
+        val etcDir = File(rootfs, "etc").apply { mkdirs() }
+        val servers = readActiveNetworkDnsServers().ifEmpty {
+            listOf("1.1.1.1", "8.8.8.8", "9.9.9.9")
+        }
+        val content = servers.joinToString("\n") { "nameserver $it" } + "\n"
+        val resolvConf = File(etcDir, "resolv.conf")
+        val existing = if (resolvConf.exists()) runCatching { resolvConf.readText() }.getOrNull() else null
+        if (existing == content) return false
+        resolvConf.writeText(content)
+        return true
     }
 
     private fun prepareProcStubs() {

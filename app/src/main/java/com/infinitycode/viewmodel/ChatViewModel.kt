@@ -2148,6 +2148,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val turnDirectory = projectDirectory
         val currentTurnJob = currentCoroutineContext()[Job]
 
+        // Keep the PRoot guest's /etc/resolv.conf aligned with the phone's active-network DNS
+        // so provider requests (e.g. Supabase Edge Functions) don't fail on networks whose
+        // public DNS answers are intercepted or wrong.
+        withContext(Dispatchers.IO) {
+            runCatching { prootRunner.syncGuestDns(prefsRepo.getSnapshot().selectedDistro) }
+        }
+
         // 0. Included models need the hidden provider + fresh Supabase session credential in
         // OpenCode before the session/model call. Only this provider path touches Supabase; BYOK
         // and OpenCode free models are never blocked by an unreachable included-models backend.

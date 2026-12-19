@@ -84,9 +84,25 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 - Robolectric tests no longer contact the live Supabase project.
 - Added regression tests in `OpenCodeClientMilestone2Test`; CI run `50458978437` green (unit tests + debug APK).
 
+## OpenCode free-model allowlist tests (this feature)
+
+- **Schema/RLS live**: `openCodeModelAllowlist` applied; unauthenticated read -> 401; authenticated anonymous session read -> 200 `[]`; authenticated client insert -> 403.
+- **Realtime live**: INSERT, UPDATE (enabled=false), DELETE events delivered on `realtime:public:openCodeModelAllowlist`; test row deleted afterwards, so the live allowlist is empty by default (admin panel shows the required warning banner until the admin adds rows).
+- **Unit tests**: `OpenCodeFreeModelsTest` covers missing/disabled/unlisted -> hidden, displayNameOverride applied, typo/nonexistent id harmless, BYOK + admin-paid models untouched, empty allowlist -> zero matches, cache JSON round-trip, Realtime event apply, REST API auth/URL parsing, and Realtime protocol for the second table.
+- **Admin panel tests**: 42/42 pass, including OpenCode Free Models form validation/normalisation and UI IDs/warning text.
+- **Pending on-device check**: install the new APK; admin adds an exact OpenCode free model ID (e.g. from Model Settings / OpenCode's list) in the new **OpenCode Free Models** tab, verify it appears within seconds, disable/delete -> disappears, add typo id -> no effect, empty list -> picker shows “No free models currently available”, offline shows cached allowlist.
+
+## On-device chat verification (2026-12-19, Realme RMX3081 / Android 13)
+
+- The app was installed and exercised on the device via the automation connector.
+- Root cause of earlier stuck/retrying chats: the PRoot guest `/etc/resolv.conf` used public DNS (`1.1.1.1/8.8.8.8/9.9.9.9`), and this mobile/Wi-Fi network returns a hijacked/unreachable IP for `ocqxiinuczgyjinjdmfk.supabase.co` on those resolvers (TLS reset / `ECONNRESET`), while Android's active-network DNS resolves the correct Cloudflare IP.
+- Fix: `ProotRunner.syncGuestDns` now reads the phone's active-network DNS via `ConnectivityManager` and writes it to the guest `/etc/resolv.conf` at OpenCode start and before turns (with public DNS fallback only when Android reports none).
+- After syncing the guest DNS, typing “Reply with OK” in the app streamed a real assistant reply (`OK`) from the included model `claude-opus-5-5` (`deepseek-v4-flash:free` through the Supabase proxy). Chat is working end-to-end on device.
+
 ## Pending live verification (needs user action)
 
 1. Sign in to the admin panel (Firebase admin account) → **Admin Models** → add a real provider key/model and enable it.
+   - Also open the new **OpenCode Free Models** tab, add exact OpenCode model ID(s) you want visible, and enable them (the allowlist starts empty by design).
 2. With that enabled model, verify:
    - model appears in the app picker under **Included with your account** within seconds (Realtime),
    - chat streams through the proxy and usage increments in `usage`,

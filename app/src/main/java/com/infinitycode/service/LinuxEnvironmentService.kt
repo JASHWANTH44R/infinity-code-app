@@ -1079,6 +1079,13 @@ class LinuxEnvironmentService : Service() {
         prefsRepo.setRuntimeDesiredRunning(true)
         val rootfs = prootRunner.rootfsDir(distro)
         if (rootfs.exists()) {
+            val dnsSynced = runCatching { prootRunner.syncGuestDns(distro) }.getOrDefault(false)
+            if (dnsSynced) {
+                EnvironmentCoordinator.appendLog(
+                    "ENV",
+                    "Synced guest /etc/resolv.conf with active network DNS (${prootRunner.readActiveNetworkDnsServers().joinToString(", ")})",
+                )
+            }
             val db = InfinityDatabase.getInstance(applicationContext)
             val providerRepo = ProviderRepository(db.providerDao())
             val allMcpServers = db.mcpServerDao().getAll()
