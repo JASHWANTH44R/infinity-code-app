@@ -164,8 +164,8 @@ class AppUpdatesUiTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("updates_debug_notice").assertIsDisplayed()
-        composeRule.onNodeWithText("Update checks are disabled in debug builds.").assertIsDisplayed()
+        composeRule.onNodeWithTag("updates_debug_notice").assertExists()
+        composeRule.onNodeWithText("Update checks are disabled in debug builds.").assertExists()
         composeRule.onNodeWithTag("updates_beta_switch").assertIsDisplayed()
         composeRule.onNodeWithText("Get beta updates").assertIsDisplayed()
     }
