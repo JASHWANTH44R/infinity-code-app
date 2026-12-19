@@ -25,10 +25,12 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Atomic quota concurrency | PASS | 10 concurrent reserve(100) against quota 500 → exactly 5 allowed, tokensUsed = 500 |
 | Realtime adminModels update | PASS | Anonymous session joined `realtime:public:adminModels` and received `postgres_changes` UPDATE |
 | Health / keep-warm endpoint | PASS | HTTP 200 `{ok:true, db:"ok"}` |
-| Admin panel unit/DOM tests | PASS | 41/41 Node tests (including custom provider validation) |
-| Edge Function unit tests | PASS | 38/38 Node 26 tests (JWKS, provider adapters/model listing, custom base URL, proxy, admin CRUD) |
-| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50451286458: `:app:testDebugUnitTest` BUILD SUCCESSFUL (560 tests, including new `IncludedModelsTest`) |
-| Debug APK build | PASS (allowlist feature build pending) | Previous build run 50451286458 green; new include-allowlist APK built by latest CI run (see below) |
+| OpenCode free-model allowlist schema + RLS | PASS | Table `openCodeModelAllowlist` live; unauth read 401, auth read 200 `[]`, auth insert 403 |
+| OpenCode free-model allowlist Realtime | PASS | Live INSERT/UPDATE/DELETE `postgres_changes` events received on `openCodeModelAllowlist`; test row cleaned up (allowlist empty by default) |
+| Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI) |
+| Edge Function unit tests | PASS | 39/39 Node 26 tests (JWKS, providers, allowlist CRUD, proxy, batch admin CRUD) |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50460872120 (rerun): 567 tests, including new `OpenCodeFreeModelsTest` (allowlist filter/override/disabled/typo/cache/realtime/API) |
+| Debug APK build | PASS | GitHub Actions run 50460872120 `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
 | Live admin add-model with real provider key | PASS | Live model `claude-opus-5-5` (`custom` / `deepseek-v4-flash:free` @ `https://tokenharbor.ai/v1`) present & enabled |
 | Live proxy chat (non-stream) | PASS | `POST /functions/v1/chat-proxy/v1/chat/completions` -> 200, assistant content `OK`, usage 7 tokens |
 | Live proxy chat (stream) | PASS | `stream:true` -> 200 `text/event-stream`, 9 `data:` chunks, ends with `[DONE]` |
