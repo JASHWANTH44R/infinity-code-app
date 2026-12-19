@@ -1,0 +1,27 @@
+# Supabase CLI configuration for the Infinity Code admin-models backend.
+#
+# 1. Replace YOUR_PROJECT_REF with your Supabase project ref (or run `supabase link`).
+# 2. Enable anonymous sign-ins in Dashboard -> Authentication -> Providers
+#    (or deploy auth config with the CLI).
+#
+# verify_jwt:
+#   chat-proxy   -> true  (platform verifies the Supabase session JWT signature/expiry)
+#   admin-models -> false (verifies the Firebase admin ID token itself via Google JWKS)
+#   health       -> false (public keep-warm ping, no data access)
+project_id = "YOUR_PROJECT_REF"
+
+[functions.chat-proxy]
+verify_jwt = true
+
+[functions.admin-models]
+verify_jwt = false
+
+[functions.health]
+verify_jwt = false
+
+[auth]
+enable_signup = true
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true

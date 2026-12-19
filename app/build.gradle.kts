@@ -13,13 +13,15 @@ plugins {
 fun buildConfigString(value: String): String =
   "\"" + value.trim().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+// Defaults point at the Infinity Code Supabase project (public URL + publishable key).
+// Both are safe to ship in the APK; real provider keys stay server-side in Edge Functions.
 val supabaseUrlValue: String = providers.gradleProperty("supabaseUrl")
   .orElse(providers.environmentVariable("SUPABASE_URL"))
-  .orElse("")
+  .orElse("https://ocqxiinuczgyjinjdmfk.supabase.co")
   .get()
 val supabasePublishableKeyValue: String = providers.gradleProperty("supabasePublishableKey")
   .orElse(providers.environmentVariable("SUPABASE_PUBLISHABLE_KEY"))
-  .orElse("")
+  .orElse("sb_publishable_sq5h6apZOs0PXKNz6FWFiw_Kf_AxB4V")
   .get()
 
 android {

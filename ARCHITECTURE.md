@@ -170,11 +170,14 @@ unavailable" and retries automatically.
 Approach:
 
 1. Deploy the public `health` function (`verify_jwt = false`).
-2. Create a free external scheduler job (e.g. cron-job.org, UptimeRobot, or a GitHub
-   Actions `schedule` workflow) that calls
+2. Create a free external scheduler job (e.g. cron-job.org, UptimeRobot, or the included
+   GitHub Actions workflow `.github/workflows/keep-warm.yml`, which is scheduled every 2
+   days) that calls
    `GET https://<project-ref>.supabase.co/functions/v1/health` **every 2–3 days** (e.g.
    every 48 hours). The function performs a trivial `adminModels` REST query with the
    service role so both Edge Functions and Postgres see activity.
+   The live endpoint for this project is
+   `https://ocqxiinuczgyjinjdmfk.supabase.co/functions/v1/health`.
 3. Optional in-database backup using `pg_cron` + `pg_net` to call the same URL daily
    (stored URL/secret in Vault) — this does **not** help while the project is already
    paused because `pg_cron` also stops, so an external scheduler remains required.
@@ -188,6 +191,14 @@ Limits to document honestly:
   after a pause may take minutes or fail with 503. The app shows "Temporarily unavailable"
   and keeps retrying/resubscribing.
 - Supabase free tier also has project/egress limits; keep-warm does not change those.
+
+## Current deployed project (2026-12-19)
+
+- Supabase project: `infinity-code-models` (`ocqxiinuczgyjinjdmfk`, region `eu-central-1`)
+- Public URL: `https://ocqxiinuczgyjinjdmfk.supabase.co`
+- Publishable key is compiled into the app and set as the admin panel default.
+- Anonymous sign-ins enabled; migration applied; `chat-proxy` (verify_jwt=true),
+  `admin-models` (verify_jwt=false), `health` (verify_jwt=false) deployed.
 
 ## Deployment checklist
 
