@@ -35,6 +35,8 @@ import com.infinitycode.service.EnvironmentCoordinator
 import com.infinitycode.viewmodel.AuthCredential
 import com.infinitycode.viewmodel.AuthIntegration
 import com.infinitycode.viewmodel.OpenCodeProviderPortLogic
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -446,6 +448,7 @@ class OpenCodeClient(
         providers: List<ProviderConfigEntity>,
         defaultModelOverride: String? = null,
         enabledPluginSpecs: List<String>? = null,
+        enabledPluginOptions: Map<String, String> = emptyMap(),
         customAgents: List<CustomAgentConfig>? = null,
     ): Result<File> = runCatching {
         val configDir = File(rootfsDir, "root/.config/opencode")
@@ -529,7 +532,24 @@ class OpenCodeClient(
             if (enabledPluginSpecs != null) {
                 if (enabledPluginSpecs.isNotEmpty()) {
                     root["plugin"] = buildJsonArray {
-                        enabledPluginSpecs.forEach { add(JsonPrimitive(it)) }
+                        enabledPluginSpecs.forEach { spec ->
+                            val options = enabledPluginOptions[spec]
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() && it != "{}" }
+                                ?.let { raw ->
+                                    runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+                                }
+                            if (options != null && options.isNotEmpty()) {
+                                add(
+                                    buildJsonArray {
+                                        add(JsonPrimitive(spec))
+                                        add(options)
+                                    },
+                                )
+                            } else {
+                                add(JsonPrimitive(spec))
+                            }
+                        }
                     }
                 } else {
                     root.remove("plugin")

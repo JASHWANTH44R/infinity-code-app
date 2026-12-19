@@ -171,6 +171,28 @@ class OpenCodeClientConfigWriteTest {
     }
 
     @Test
+    fun pluginConfigJsonIsEmittedAsTupleOnlyWhenNonEmpty() {
+        val rootfs = temp.newFolder("rootfs_plugins")
+        val file = configFile(rootfs)
+        file.parentFile!!.mkdirs()
+        val specA = "file:///root/.config/opencode/plugins/p1/index.js"
+        val specB = "file:///root/.config/opencode/plugins/p2/index.js"
+
+        client.writeOpenCodeConfig(
+            rootfsDir = rootfs,
+            providers = listOf(provider()),
+            enabledPluginSpecs = listOf(specA, specB),
+            enabledPluginOptions = mapOf(specA to """{"apiKey":"secret"}""", specB to "{}"),
+        ).getOrThrow()
+
+        val plugins = parse(file)["plugin"] as JsonArray
+        val configured = plugins[0] as JsonArray
+        assertEquals(specA, configured[0].jsonPrimitive.content)
+        assertEquals("secret", (configured[1] as JsonObject)["apiKey"]!!.jsonPrimitive.content)
+        assertEquals(specB, plugins[1].jsonPrimitive.content)
+    }
+
+    @Test
     fun clearingManagedAgentsPreservesTheMcpBlockAndOtherKeys() {
         val rootfs = temp.newFolder("rootfs")
         val file = configFile(rootfs)

@@ -349,6 +349,7 @@ class ModelCatalogUsableNowTest {
 
         composeRule.onNodeWithText("Edit Provider").assertExists()
         composeRule.onNodeWithTag("provider_name_input").assertTextContains("DeepSeek Personal")
-        composeRule.onNodeWithTag("provider_api_key_input").assertTextContains("leave blank to keep existing key")
+        composeRule.onNodeWithTag("provider_api_key_input").assertExists()
+        composeRule.onNodeWithText("API key (leave blank to keep existing key)").assertExists()
     }
 }

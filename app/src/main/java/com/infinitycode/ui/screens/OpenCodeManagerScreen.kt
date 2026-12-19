@@ -123,7 +123,6 @@ fun OpenCodeManagerScreen(
     fun runUnlessStreaming(action: () -> Unit) {
         if (isChatStreaming) pendingStreamingAction = action else action()
     }
-    var showUnverifiedScriptConfirm by remember { mutableStateOf(false) }
     var showCustomAgentDialog by remember { mutableStateOf(false) }
     var editingCustomAgent by remember { mutableStateOf<CustomAgentConfig?>(null) }
 
@@ -507,12 +506,6 @@ fun OpenCodeManagerScreen(
                         ) {
                             TextButton(onClick = onOpenProviders) { Text("Custom providers") }
                             TextButton(onClick = onOpenModels) { Text("Model Settings") }
-                            TextButton(
-                                onClick = { showUnverifiedScriptConfirm = true },
-                                modifier = Modifier.testTag("opencode_unverified_script_button"),
-                            ) {
-                                Text("Unverified Script…")
-                            }
                         }
                     }
                 }
@@ -941,35 +934,6 @@ fun OpenCodeManagerScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showReinstallConfirm = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showUnverifiedScriptConfirm) {
-        AlertDialog(
-            onDismissRequest = { showUnverifiedScriptConfirm = false },
-            title = { Text("Run Unverified Install Script?") },
-            text = {
-                Text(
-                    "Warning: This runs `curl -fsSL https://opencode.ai/v2/install | bash` WITHOUT pinned SHA-256 archive verification. " +
-                        "Infinity Code disables this by default to protect against supply-chain tampering. " +
-                        "Only proceed if you explicitly trust the remote script and need an unpinned target (e.g. musl/Alpine)."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showUnverifiedScriptConfirm = false
-                        viewModel.installUnverifiedOpenCodeScriptConfirmed()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_unverified_opencode_button"),
-                ) {
-                    Text("I Understand — Run Unverified")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnverifiedScriptConfirm = false }) { Text("Cancel") }
             },
         )
     }

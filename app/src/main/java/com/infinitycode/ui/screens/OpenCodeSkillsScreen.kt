@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,8 @@ fun OpenCodeSkillsScreen(
     onBack: () -> Unit,
 ) {
     var pendingRemove by remember { mutableStateOf<SkillInfo?>(null) }
+
+    LaunchedEffect(Unit) { onRefresh() }
 
     Scaffold(
         topBar = {
@@ -299,7 +302,7 @@ fun OpenCodeSkillsScreen(
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
             title = { Text(stringResource(R.string.opencode_skills_remove_confirm, target.name)) },
-            text = { Text(stringResource(R.string.opencode_skills_new_chat_help)) },
+            text = { Text(stringResource(R.string.opencode_skills_remove_body)) },
             confirmButton = {
                 Button(
                     onClick = {

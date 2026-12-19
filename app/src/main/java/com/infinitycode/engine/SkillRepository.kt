@@ -122,12 +122,15 @@ class SkillRepository(context: Context) {
                     out.parentFile?.mkdirs()
                     out.writeBytes(bytes)
                 }
+                val sourcePage = "https://github.com/${source.owner}/${source.repo}/tree/${discovery.ref}/$folderPath"
                 File(target, ".infinity-source.json").writeText(
                     JSONObject()
                         .put("owner", source.owner)
                         .put("repo", source.repo)
                         .put("ref", discovery.ref)
                         .put("folder", folderPath)
+                        .put("source", "${source.owner}/${source.repo}")
+                        .put("html_url", sourcePage)
                         .toString(),
                 )
                 added += id
@@ -202,8 +205,11 @@ class SkillRepository(context: Context) {
         val file = File(folder, ".infinity-source.json")
         if (!file.isFile) return ""
         return runCatching {
-            JSONObject(file.readText()).optString("html_url", "").ifBlank {
-                JSONObject(file.readText()).optString("source", "")
+            val obj = JSONObject(file.readText())
+            obj.optString("source", "").ifBlank {
+                val owner = obj.optString("owner", "")
+                val repo = obj.optString("repo", "")
+                if (owner.isNotBlank() && repo.isNotBlank()) "$owner/$repo" else obj.optString("html_url", "")
             }
         }.getOrDefault("")
     }

@@ -158,6 +158,7 @@ class PluginViewModel(application: Application) : AndroidViewModel(application) 
             }
             val existing = dao.getById(pluginId) ?: return@launch
             dao.upsert(existing.copy(configJson = trimmed, updatedAtMs = System.currentTimeMillis()))
+            syncPluginsToOpenCodeConfig()
             _uiState.update { it.copy(bannerMessage = "Updated configuration for ${existing.name}.", errorMessage = null) }
         }
     }
@@ -193,13 +194,17 @@ class PluginViewModel(application: Application) : AndroidViewModel(application) 
             val prefs = prefsRepo.getSnapshot()
             val rootfs = prootRunner.rootfsDir(prefs.selectedDistro)
             if (rootfs.exists()) {
-                val enabledSpecs = dao.getAll()
-                    .filter { it.enabled }
+                val enabledPlugins = dao.getAll().filter { it.enabled }
+                val enabledSpecs = enabledPlugins
                     .map { "file:///root/.config/opencode/plugins/${it.id}/${File(it.installedPath).name}" }
+                val enabledOptions = enabledPlugins.associate { plugin ->
+                    "file:///root/.config/opencode/plugins/${plugin.id}/${File(plugin.installedPath).name}" to plugin.configJson
+                }
                 openCodeClient.writeOpenCodeConfig(
                     rootfsDir = rootfs,
                     providers = db.providerDao().getAll(),
                     enabledPluginSpecs = enabledSpecs,
+                    enabledPluginOptions = enabledOptions,
                 )
                 // Make enable/disable/install/uninstall visible without forcing a full OpenCode restart.
                 val health = EnvironmentCoordinator.sessionState.value.runtimeHealth

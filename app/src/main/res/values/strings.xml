@@ -281,6 +281,7 @@
     <string name="opencode_skills_empty">No skills yet.</string>
     <string name="opencode_skills_remove">Remove</string>
     <string name="opencode_skills_remove_confirm">Remove %1$s?</string>
+    <string name="opencode_skills_remove_body">This deletes this skill\'s files from /root/.config/opencode/skills. This cannot be undone.</string>
     <string name="opencode_skills_add_selected">Add selected</string>
     <string name="opencode_skills_update_desc">Update %1$s</string>
     <string name="opencode_skills_remove_desc">Remove %1$s</string>

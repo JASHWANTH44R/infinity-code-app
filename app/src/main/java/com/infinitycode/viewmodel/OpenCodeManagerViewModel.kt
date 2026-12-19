@@ -143,19 +143,6 @@ class OpenCodeManagerViewModel(application: Application) : AndroidViewModel(appl
         )
     }
 
-    fun installUnverifiedOpenCodeScriptConfirmed() {
-        val distro = persistedState.value.selectedDistro
-        LinuxEnvironmentService.sendAction(
-            getApplication(),
-            LinuxEnvironmentService.ACTION_UPDATE_OPENCODE,
-            distro,
-            allowUnverifiedInstall = true,
-        )
-        _uiState.value = _uiState.value.copy(
-            bannerMessage = "Running user-confirmed unverified OpenCode install script (curl | bash)…",
-        )
-    }
-
     fun probeRawCatalogNow() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isProbingCatalog = true)
@@ -370,6 +357,7 @@ class OpenCodeManagerViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun clearBanner() {        _uiState.value = _uiState.value.copy(bannerMessage = null)
+    fun clearBanner() {
+        _uiState.value = _uiState.value.copy(bannerMessage = null)
     }
 }

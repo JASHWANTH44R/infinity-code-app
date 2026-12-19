@@ -662,6 +662,7 @@ fun InfinityCodeApp(
             val pluginState by pluginViewModel.uiState.collectAsStateWithLifecycle()
             val mcpState by mcpServersViewModel.state.collectAsStateWithLifecycle()
             val skillsState by openCodeSkillsViewModel.uiState.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { openCodeSkillsViewModel.refresh() }
             OpenCodeHubScreen(
                 linuxInstalled = persisted.linuxInstalled,
                 cliInstalled = persisted.openCodeInstalled,

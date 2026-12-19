@@ -63,7 +63,7 @@ object OpenCodeHubLogic {
         hubCountRow(HubRow.PLUGINS, CountKey.PLUGINS, inputs.pluginCount, enabled = true),
         hubCountRow(HubRow.PROVIDERS, CountKey.PROVIDERS, inputs.providerCount, enabled = true),
         hubCountRow(HubRow.MCP, CountKey.MCP_SERVERS, inputs.mcpServerCount, enabled = true),
-        // Skills has no page yet; when a count exists the row is live, otherwise it says coming soon.
+        // Skills loads asynchronously; until its first count arrives, keep the row guarded.
         if (inputs.skillsCount == null) {
             HubRowState(HubRow.SKILLS, HubValue.ComingSoon, enabled = false)
         } else {

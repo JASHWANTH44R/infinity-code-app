@@ -3,8 +3,11 @@ package com.infinitycode.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.infinitycode.data.InstallPreferencesRepository
+import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.SkillInfo
 import com.infinitycode.engine.SkillRepository
+import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +33,7 @@ data class OpenCodeSkillsUiState(
 class OpenCodeSkillsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = SkillRepository(application)
+    private val prefsRepo = InstallPreferencesRepository(application)
     private val _uiState = MutableStateFlow(OpenCodeSkillsUiState())
     val uiState: StateFlow<OpenCodeSkillsUiState> = _uiState.asStateFlow()
 
@@ -43,6 +47,19 @@ class OpenCodeSkillsViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             val skills = withContext(Dispatchers.IO) { repository.listSkills() }
             _uiState.update { it.copy(loading = false, skills = skills) }
+        }
+    }
+
+    /** Reloads a running OpenCode server so skill enable/disable policies take effect right away. */
+    private suspend fun reloadRunningOpenCodeConfig() {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+                if (health.isServerAlive) {
+                    val password = prefsRepo.ensureServerPassword()
+                    OpenCodeClient().reloadConfig(port = health.port, password = password)
+                }
+            }
         }
     }
 
@@ -110,6 +127,7 @@ class OpenCodeSkillsViewModel(application: Application) : AndroidViewModel(appli
             }
             result.fold(
                 onSuccess = { added ->
+                    reloadRunningOpenCodeConfig()
                     _uiState.update {
                         it.copy(
                             discovering = false,
@@ -133,6 +151,7 @@ class OpenCodeSkillsViewModel(application: Application) : AndroidViewModel(appli
             val result = withContext(Dispatchers.IO) { repository.setEnabled(id, enabled) }
             result.fold(
                 onSuccess = {
+                    reloadRunningOpenCodeConfig()
                     _uiState.update {
                         it.copy(
                             busySkillId = null,
@@ -155,6 +174,7 @@ class OpenCodeSkillsViewModel(application: Application) : AndroidViewModel(appli
             val result = withContext(Dispatchers.IO) { repository.resync(id) }
             result.fold(
                 onSuccess = {
+                    reloadRunningOpenCodeConfig()
                     _uiState.update { it.copy(busySkillId = null, bannerMessage = "'$id' updated") }
                     refresh()
                 },
@@ -165,11 +185,13 @@ class OpenCodeSkillsViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun remove(id: String) {        _uiState.update { it.copy(busySkillId = id, errorMessage = null) }
+    fun remove(id: String) {
+        _uiState.update { it.copy(busySkillId = id, errorMessage = null) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { repository.removeSkill(id) }
             result.fold(
                 onSuccess = {
+                    reloadRunningOpenCodeConfig()
                     _uiState.update { it.copy(busySkillId = null, bannerMessage = "'$id' removed") }
                     refresh()
                 },
