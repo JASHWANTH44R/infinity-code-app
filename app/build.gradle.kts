@@ -15,8 +15,8 @@ android {
     applicationId = "com.infinitycode"
     minSdk = 24
     targetSdk = 36
-    versionCode = 33
-    versionName = "1.0.33"
+    versionCode = 34
+    versionName = "1.0.34"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
     buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "true")
