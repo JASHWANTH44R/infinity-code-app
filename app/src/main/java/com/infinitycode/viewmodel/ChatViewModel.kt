@@ -2470,6 +2470,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+        activeStreamJobs.remove(capturedLocalId)
         drainQueuedPrompt()
     }
 
