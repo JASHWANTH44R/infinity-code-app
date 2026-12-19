@@ -4,7 +4,7 @@ Date: 2026-12-19
 Device: Realme RMX3081 (arm64-v8a), Android 13 (API 33)
 Supabase project: `infinity-code-models` — `https://ocqxiinuczgyjinjdmfk.supabase.co` (eu-central-1)
 Admin panel: https://infinitycode-30a61.web.app
-App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50451286458`)
+App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50469211359`, sha256 `abe5d498866750ed71c24057956b9ed6980c8abe72eb4c219f1a55ced7653d7a`)
 
 ## Summary
 
@@ -27,10 +27,10 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Health / keep-warm endpoint | PASS | HTTP 200 `{ok:true, db:"ok"}` |
 | OpenCode free-model allowlist schema + RLS | PASS | Table `openCodeModelAllowlist` live; unauth read 401, auth read 200 `[]`, auth insert 403 |
 | OpenCode free-model allowlist Realtime | PASS | Live INSERT/UPDATE/DELETE `postgres_changes` events received on `openCodeModelAllowlist`; test row cleaned up (allowlist empty by default) |
-| Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI) |
-| Edge Function unit tests | PASS | 39/39 Node 26 tests (JWKS, providers, allowlist CRUD, proxy, batch admin CRUD) |
-| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50460872120 (rerun): 567 tests, including new `OpenCodeFreeModelsTest` (allowlist filter/override/disabled/typo/cache/realtime/API) |
-| Debug APK build | PASS | GitHub Actions run 50460872120 `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI, including `isDefault`) |
+| Edge Function unit tests | PASS | 40/40 Node 26 tests (JWKS, providers, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`) |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50469211359`: 569 tests, 0 failures, including `DefaultModelPriorityTest` and `OpenCodeFreeModelsTest` |
+| Debug APK build | PASS | GitHub Actions run `50469211359` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
 | Live admin add-model with real provider key | PASS | Live model `claude-opus-5-5` (`custom` / `deepseek-v4-flash:free` @ `https://tokenharbor.ai/v1`) present & enabled |
 | Live proxy chat (non-stream) | PASS | `POST /functions/v1/chat-proxy/v1/chat/completions` -> 200, assistant content `OK`, usage 7 tokens |
 | Live proxy chat (stream) | PASS | `stream:true` -> 200 `text/event-stream`, 9 `data:` chunks, ends with `[DONE]` |
@@ -105,8 +105,13 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 - **Clean display names**: Active Model Routing (global default + project override) resolves the admin/catalog display name instead of raw UUIDs; raw IDs remain only as small secondary text in the model list. Select Model sheet already uses displayName as primary label.
 - **Default priority**: OpenCode own free model > admin-provided model > BYOK among `usableNow=true` models; explicit admin **Set as default** overrides only deliberately. Added `DefaultModelPriorityTest` unit tests.
 - **Admin panel**: Admin Models list now shows a Default badge and **Set as default / Clear default** action; backend `setDefaultAdminModel` action + `isDefault` column/single-default RPC deployed live (admin-models v5). Admin panel hosting redeployed.
-- **Device verification**: on Realme RMX3081 / Android 13, installed the new APK and verified the Select Model sheet: chips now wrap into rows (All 2 on row 1, Included with your account (1) + opencode (1) on row 2, Free only below) with no overlap; model shown as `claude-opus-5-5` (not UUID); long-press tooltip implemented via TooltipBox. Before/after screenshots: `/sdcard/Download/ic_picker_before.png` and `/sdcard/Download/ic_picker_after.png` (also copied to `docs/screenshots/model_picker_before.png` / `model_picker_after.png`).
-- **Default priority / admin default**: unit tests `DefaultModelPriorityTest` pass (OpenCode free > admin-provided > BYOK; explicit admin default overrides); admin panel **Set as default / Clear default** action deployed (admin-models v5) with live single-default RPC. Fresh-install behavior covered by unit test; existing device already had a saved default from earlier, so not re-cleared on-device.
+- **Device verification**: on Realme RMX3081 / Android 13, installed the new APK and verified:
+  - **Select Model sheet**: chips wrap into rows (All 2 on row 1, Included with your account (1) + opencode (1) on row 2, Free only below) with no overlap; model shown as `claude-opus-5-5` (not UUID); long-press tooltip implemented via TooltipBox.
+  - **Large font (system font_scale 1.5)**: same sheet tested with 150% font scale — chips wrap into 3 rows (`All 2` / `Included with your account (1)` / `opencode (1)`), `Free only` below, zero overlap; model labels remain readable. Font scale restored to 1.0 afterwards.
+  - **Model Settings**: Active Model Routing shows `Global default: claude-opus-5-5`; model list primary label `claude-opus-5-5`, raw UUID `af9a712a-ffec-4a9c-8a43-8636c00b8945` only as small secondary text.
+  - **Settings summary**: Model Settings card subtitle shows `Default: claude-opus-5-5` (previously raw UUID).
+  - Before/after screenshots: `docs/screenshots/model_picker_before.png`, `model_picker_after.png`, `model_settings_after.png`, `settings_summary_after.png`, `model_picker_largefont_after.png` (also in `/sdcard/Download/ic_*.png`).
+- **Default priority / admin default**: unit tests `DefaultModelPriorityTest` pass (OpenCode free > admin-provided > BYOK; explicit admin default overrides); admin panel **Set as default / Clear default** action deployed (admin-models v5) with live single-default RPC `set_admin_model_default` and unique single-default index. Fresh-install behavior covered by unit test; existing device already had a saved default from earlier, so its data was not cleared on-device.
 
 ## Pending live verification (needs user action)
 
