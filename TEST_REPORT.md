@@ -4,7 +4,7 @@ Date: 2026-12-19
 Device: Realme RMX3081 (arm64-v8a), Android 13 (API 33)
 Supabase project: `infinity-code-models` — `https://ocqxiinuczgyjinjdmfk.supabase.co` (eu-central-1)
 Admin panel: https://infinitycode-30a61.web.app
-App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50488024354`, sha256 `4bd9b93426090ef962c4417ab9e47469c09691aa4912fc2edb1d1f2705f8c020`)
+App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50491059968`, sha256 `561b51d9d22ef82caa0711dbbdece36f05b637db464bc1e034c88392ba67f66a`)
 
 ## Summary
 
@@ -29,8 +29,8 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | OpenCode free-model allowlist Realtime | PASS | Live INSERT/UPDATE/DELETE `postgres_changes` events received on `openCodeModelAllowlist`; test row cleaned up (allowlist empty by default) |
 | Admin panel unit/DOM tests | PASS | 43/43 Node tests (Admin Models, OpenCode Free Models, App Updates validation/UI and storage rules assertions) |
 | Edge Function unit tests | PASS | 42/42 Node 26 tests (JWKS, providers incl. real metadata parsing, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`, release signed-upload actions) |
-| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50490134352`: 586 tests, 0 failures, including updater parse/selection/beta/mandatory/offline/SHA-256, updater UI, notifier, and Infinity Models/model-row tests |
-| Debug APK build | PASS | GitHub Actions run `50488024354` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50491059968`: 586 tests, 0 failures, including updater parse/selection/beta/mandatory/offline/SHA-256, updater UI, notifier, and Infinity Models/model-row tests |
+| Debug APK build | PASS | GitHub Actions run `50491059968` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
 | Admin-controlled updates backend (Firestore) | PASS | `appReleases` rules deployed live: active-only public reads, admin-only writes; release fixture created with the same schema/paths and read back unauthenticated |
 | Admin-controlled updates storage | PASS (Supabase fallback) / BLOCKED (Firebase Storage) | Firebase Storage default bucket cannot be created on `infinitycode-30a61` because billing is disabled (`billingEnabled=false`); admin panel auto-falls back to the existing Supabase public `app-releases` bucket via an admin-authenticated signed upload URL (`admin-models` v7). Firebase Storage rules are delivered in `storage.rules` and will work once Blaze/bucket is enabled |
 | Admin App Updates UI | PASS (unit/DOM) | Tab, upload/sha256/size/progress, version validation, activate/deactivate/delete, CSP Storage origins, and test IDs all pass; no live admin browser session was available in automation, so the live fixture was written through the same Firestore/Storage schema by the project owner credentials |
@@ -194,8 +194,8 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 `docs/screenshots/app_updates_screen_available.png`, `app_updates_screen_after_check.png`, `app_updates_beta_dialog.png`, `app_updates_debug_disabled.png`, `app_updates_offline_error.png`, `app_updates_up_to_date.png`, `app_update_normal_dialog.png`, `app_update_critical_dialog.png`, `app_update_below_min_required.png`, `app_update_sha256_mismatch.png`, `app_update_install_permission_guidance.png`, `app_update_unknown_sources_setting.png`, `app_update_installer_handoff.png`.
 
 ### Artifacts
-- Debug APK (deliverable): `/sdcard/Download/InfinityCode-admin-models-debug.apk` — SHA-256 `4bd9b93426090ef962c4417ab9e47469c09691aa4912fc2edb1d1f2705f8c020`
-- QA release APK used for device update tests (debug-keystore signed, version 1.0.35): `/sdcard/Download/InfinityCode-qa-release-debugsigned.apk` — SHA-256 `d965bcd0c9c8426e3c4033339d619b99eb2a9cec3cefbadd4ab4d5ed2e7cb635`
+- Debug APK (deliverable): `/sdcard/Download/InfinityCode-admin-models-debug.apk` — SHA-256 `561b51d9d22ef82caa0711dbbdece36f05b637db464bc1e034c88392ba67f66a`
+- QA release APK used for device update tests (debug-keystore signed, version 1.0.35): `/sdcard/Download/InfinityCode-qa-release-debugsigned.apk` — SHA-256 `3072f356e3c6c00998f368791e8b1445324471221b943e785ef93310116b7c72`
 - Production-style release workflow (`Build & Release Android APK`) remains available with normal release signing; optional `use_debug_signing=true` workflow_dispatch input is QA-only.
 
 ## Pending live verification (needs user action)
