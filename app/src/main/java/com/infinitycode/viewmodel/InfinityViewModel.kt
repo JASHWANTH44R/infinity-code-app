@@ -221,7 +221,10 @@ class InfinityViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val state = persistedState.value
-        if (state.isLoaded && (!state.linuxInstalled || !state.openCodeInstalled)) return
+        // Wait for persisted state so we never auto-start with a stale default distro (e.g.
+        // Ubuntu) before the user's actually-installed distro (e.g. Alpine) is loaded.
+        if (!state.isLoaded) return
+        if (!state.linuxInstalled || !state.openCodeInstalled) return
         val health = runtimeHealth.value
         if (health.isServerAlive && health.isServiceRunning) return
         if (health.lifecyclePhase == OpenCodeLifecyclePhase.STARTING ||
