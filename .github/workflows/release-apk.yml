@@ -87,10 +87,18 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          USE_DEBUG_SIGNING: ${{ inputs.use_debug_signing }}
         run: |
           KEYSTORE_FILE="${{ runner.temp }}/release-keystore.jks"
           rm -f "$KEYSTORE_FILE"
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+          if [ "$USE_DEBUG_SIGNING" = "true" ] && [ -f "$GITHUB_WORKSPACE/debug.keystore" ]; then
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/debug.keystore" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+            echo "mode=project-debug" >> "$GITHUB_OUTPUT"
+            echo "Using repository debug keystore for QA release build (installs over debug builds in place)."
+          elif [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_FILE"
             chmod 600 "$KEYSTORE_FILE"
             if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$SECRET_STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
