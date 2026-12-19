@@ -29,8 +29,10 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Edge Function unit tests | PASS | 38/38 Node 26 tests (JWKS, provider adapters/model listing, custom base URL, proxy, admin CRUD) |
 | Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50451286458: `:app:testDebugUnitTest` BUILD SUCCESSFUL (560 tests, including new `IncludedModelsTest`) |
 | Debug APK build | PASS | GitHub Actions run 50451286458 `Build debug APK` job BUILD SUCCESSFUL; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
-| Live admin add-model with real provider key | PENDING | Needs a real provider API key entered in the admin panel |
-| Live app chat stream through proxy | PENDING | Needs an enabled model with a valid provider key |
+| Live admin add-model with real provider key | PASS | Live model `claude-opus-5-5` (`custom` / `deepseek-v4-flash:free` @ `https://tokenharbor.ai/v1`) present & enabled |
+| Live proxy chat (non-stream) | PASS | `POST /functions/v1/chat-proxy/v1/chat/completions` -> 200, assistant content `OK`, usage 7 tokens |
+| Live proxy chat (stream) | PASS | `stream:true` -> 200 `text/event-stream`, 9 `data:` chunks, ends with `[DONE]` |
+| Live app chat stream through proxy | PASS (backend) / needs new APK install | App-side stuck-Running fixes built green in CI run `50458978437`; install new APK and verify UI |
 | Keep-warm scheduler | PASS (configured) | `.github/workflows/keep-warm.yml` every 2 days (public repo, Actions free) + live `pg_cron`/`pg_net` job `infinity-code-keep-warm` every 2 days; health endpoint verified 200 |
 
 ## Live backend test details
@@ -74,9 +76,11 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 
 ## Follow-up fixes (chat stuck on “Running”)
 
-- OpenCode SSE parser now handles `session.status` `failed`/`error`, `session.error`, and `message.failed` as typed failures (so provider 402/429/502 errors surface instead of leaving the UI on “Running”).
-- Included-model credential/config sync now runs only when the selected target is the hidden included provider, so BYOK/OpenCode free-model turns are never delayed by Supabase auth/network.
-- Added regression tests in `OpenCodeClientMilestone2Test`.
+- OpenCode SSE parser now handles `session.status` `failed`/`error` (with status code), `session.error`, and `message.failed` as typed failures (so provider 402/429/502 errors surface instead of leaving the UI on “Running”).
+- Included-model credential/config sync now runs only when the selected target is the hidden included provider, and before creating the OpenCode session for that turn (serialized with the provider config mutex), so the hidden provider/config is loaded before chat.
+- BYOK/OpenCode free-model turns are never delayed by Supabase auth/network.
+- Robolectric tests no longer contact the live Supabase project.
+- Added regression tests in `OpenCodeClientMilestone2Test`; CI run `50458978437` green (unit tests + debug APK).
 
 ## Pending live verification (needs user action)
 
