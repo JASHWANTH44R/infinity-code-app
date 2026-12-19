@@ -192,6 +192,8 @@ data class ChatScreenUiState(
     val selectedCatalogProviderId: String? = null,
     val selectedCatalogModelId: String? = null,
     val activeModelDisplayLabel: String? = null,
+    /** Actual selected model name (displayName) without group/provider prefix; used by composer chip. */
+    val activeModelName: String? = null,
     val activeModelIsFree: Boolean = false,
     val activeModelContextWindow: Long? = null,
     val activeModelVariants: List<String> = emptyList(),

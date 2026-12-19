@@ -754,8 +754,17 @@ fun HomeChatScreen(
                 chatState.customAgents.firstOrNull { it.id == chatState.selectedCustomAgentId }?.name
             }
 
-            val resolvedActiveModelLabel = chatState.activeModelDisplayLabel
-                ?: activeProvider?.let { "${it.name} · ${it.modelId}" }
+            // Composer chip must show the selected model's real name (displayName), never the
+            // provider/group label. Fall back to the last "Provider · Model" segment for older
+            // state, then to the saved provider's model id (never the provider name itself).
+            val resolvedActiveModelName = chatState.activeModelName
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: chatState.activeModelDisplayLabel
+                    ?.substringAfterLast(" · ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                ?: activeProvider?.modelId?.trim()?.takeIf { it.isNotBlank() }
 
             // Rounded Composer Card
             ComposerCard(
@@ -765,7 +774,7 @@ fun HomeChatScreen(
                 agentMode = chatState.agentMode,
                 permissionPolicy = chatState.permissionPolicy,
                 activeCustomAgentName = activeCustomAgentName,
-                activeModelLabel = resolvedActiveModelLabel,
+                activeModelLabel = resolvedActiveModelName,
                 activeModelIsFree = chatState.activeModelIsFree,
                 isRefreshingModels = modelCatalogState.isRefreshing,
                 isStreaming = isTurnForThisChat,
@@ -783,7 +792,7 @@ fun HomeChatScreen(
                 selectedReasoningVariant = chatState.selectedReasoningVariant,
                 onSelectReasoningVariant = onSelectReasoningVariant,
                 onLongPressModel = {
-                    if (!resolvedActiveModelLabel.isNullOrBlank()) {
+                    if (!resolvedActiveModelName.isNullOrBlank()) {
                         showFullModelDialog = true
                     }
                 },
@@ -831,8 +840,14 @@ fun HomeChatScreen(
 
     if (showFullModelDialog) {
         FullModelNameDialog(
-            modelLabel = chatState.activeModelDisplayLabel
-                ?: activeProvider?.let { "${it.name} · ${it.modelId}" }
+            modelLabel = chatState.activeModelName
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: chatState.activeModelDisplayLabel
+                    ?.substringAfterLast(" · ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                ?: activeProvider?.modelId
                 ?: "No model selected",
             providerId = chatState.selectedCatalogProviderId ?: activeProvider?.name,
             modelId = chatState.selectedCatalogModelId ?: activeProvider?.modelId,

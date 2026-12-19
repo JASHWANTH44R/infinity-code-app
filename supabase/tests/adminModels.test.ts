@@ -198,6 +198,12 @@ test("create validates the key with a real test call, stores it server-side, and
           realProvider: "openai",
           realModelId: "gpt-4.1-mini",
           realApiKey: "sk-test-super-secret",
+          modelMetadata: {
+            contextWindow: 1000000,
+            maxOutputTokens: 32000,
+            supportsTools: true,
+            status: "active",
+          },
         },
         token,
       ),
@@ -206,7 +212,19 @@ test("create validates the key with a real test call, stores it server-side, and
     const body = await res.json();
     assert.equal(body.model.keySet, true);
     assert.equal(body.model.id, MODEL_ID);
+    assert.equal(body.model.contextWindow, null);
     assert.doesNotMatch(JSON.stringify(body), /sk-test-super-secret|realApiKey/);
+
+    const modelInsert = mock.calls.find(
+      (call) => call.url.endsWith("/rest/v1/adminModels") && call.method === "POST",
+    );
+    assert.ok(modelInsert);
+    const insertedModel = modelInsert.body as Record<string, unknown>;
+    assert.equal(insertedModel.contextWindow, 1000000);
+    assert.equal(insertedModel.maxOutputTokens, 32000);
+    assert.equal(insertedModel.supportsTools, true);
+    assert.equal(insertedModel.status, "active");
+    assert.equal("supportsVision" in insertedModel, false);
 
     const providerCall = mock.calls.find((call) => call.url.includes("api.openai.com"));
     assert.ok(providerCall, "expected a real provider test call before save");
@@ -307,7 +325,12 @@ test("fetchProviderModels lists custom provider models without saving anything",
     if (call.url === "https://tokenharbor.ai/v1/models") {
       return jsonFetchResponse({
         data: [
-          { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" },
+          {
+            id: "deepseek-v4.1-flash",
+            name: "DeepSeek V4.1 Flash",
+            context_length: 1000000,
+            tool_call: true,
+          },
           { id: "gpt-4.1-mini" },
         ],
       });
@@ -329,6 +352,8 @@ test("fetchProviderModels lists custom provider models without saving anything",
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.deepEqual(body.models.map((model: any) => model.id), ["deepseek-v4.1-flash", "gpt-4.1-mini"]);
+    assert.equal(body.models[0].contextWindow, 1000000);
+    assert.equal(body.models[0].supportsTools, true);
     assert.doesNotMatch(JSON.stringify(body), /sk-live-secret/);
     assert.equal(mock.calls.some((call) => call.url.includes("/rest/v1/")), false);
     const providerCall = mock.calls.find((call) => call.url === "https://tokenharbor.ai/v1/models");

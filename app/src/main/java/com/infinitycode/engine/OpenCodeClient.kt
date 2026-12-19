@@ -537,6 +537,15 @@ class OpenCodeClient(
                         for (model in activeIncluded) {
                             putJsonObject(model.id) {
                                 put("name", model.displayName)
+                                if (model.contextWindow != null || model.maxOutputTokens != null) {
+                                    putJsonObject("limit") {
+                                        model.contextWindow?.takeIf { it > 0L }?.let { put("context", it) }
+                                        model.maxOutputTokens?.takeIf { it > 0L }?.let { put("output", it) }
+                                    }
+                                }
+                                model.supportsTools?.let { put("tool_call", it) }
+                                model.supportsReasoning?.let { put("reasoning", it) }
+                                model.supportsVision?.let { put("attachment", it) }
                                 if (BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) {
                                     putJsonObject("headers") {
                                         put("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)

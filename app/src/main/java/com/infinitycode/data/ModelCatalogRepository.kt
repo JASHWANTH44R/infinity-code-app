@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.Flow
 data class ActiveModelTarget(
     val openCodeProviderId: String,
     val modelId: String,
+    /** Provider-qualified label (e.g. "OpenCode · big-pickle") for status/details surfaces. */
     val displayLabel: String,
+    /** Actual selected model name (displayName) without any group/provider prefix. */
+    val modelDisplayName: String = displayLabel,
     val isFree: Boolean,
     val usableNow: Boolean = true,
     val savedProvider: ProviderConfigEntity? = null,
@@ -300,26 +303,33 @@ class ModelCatalogRepository(
             fun matchSavedByOpenCodeId(providerId: String): ProviderConfigEntity? =
                 savedProviders.firstOrNull { it.openCodeProviderId.equals(providerId, ignoreCase = true) }
 
-            fun includedDisplayLabel(providerId: String, modelId: String): String? =
+            fun includedDisplayName(providerId: String, modelId: String): String? =
                 if (IncludedModels.isIncludedProvider(providerId)) {
                     includedModels.firstOrNull { it.id.equals(modelId, ignoreCase = true) }
                         ?.displayName
                         ?.takeIf { it.isNotBlank() }
-                        ?.let { "$INCLUDED_PROVIDER_DISPLAY_NAME · $it" }
                 } else {
                     null
                 }
+
+            fun includedDisplayLabel(providerId: String, modelId: String): String? =
+                includedDisplayName(providerId, modelId)
+                    ?.let { "$INCLUDED_PROVIDER_DISPLAY_NAME · $it" }
 
             // 1a. Explicit per-chat catalog model
             if (!chatCatalogProviderId.isNullOrBlank() && !chatCatalogModelId.isNullOrBlank()) {
                 val cat = matchCatalog(chatCatalogProviderId, chatCatalogModelId)
                 val saved = matchSavedByOpenCodeId(chatCatalogProviderId)
+                val modelName = cat?.modelName?.takeIf { it.isNotBlank() }
+                    ?: includedDisplayName(chatCatalogProviderId, chatCatalogModelId)
+                    ?: chatCatalogModelId
                 return ActiveModelTarget(
                     openCodeProviderId = chatCatalogProviderId,
                     modelId = chatCatalogModelId,
-                    displayLabel = cat?.let { "${it.providerName} · ${it.modelName}" }
+                    displayLabel = cat?.let { "${it.providerName} · $modelName" }
                         ?: includedDisplayLabel(chatCatalogProviderId, chatCatalogModelId)
-                        ?: "$chatCatalogProviderId · $chatCatalogModelId",
+                        ?: "$chatCatalogProviderId · $modelName",
+                    modelDisplayName = modelName,
                     isFree = cat?.isFree == true,
                     savedProvider = saved,
                     source = "chat",
@@ -334,10 +344,14 @@ class ModelCatalogRepository(
                 val saved = savedProviders.firstOrNull { it.id == chatSavedProviderId }
                 if (saved != null) {
                     val cat = matchCatalog(saved.openCodeProviderId, saved.modelId)
+                    val modelName = cat?.modelName?.takeIf { it.isNotBlank() }
+                        ?: saved.modelId.takeIf { it.isNotBlank() }
+                        ?: saved.name
                     return ActiveModelTarget(
                         openCodeProviderId = saved.openCodeProviderId,
                         modelId = saved.modelId,
-                        displayLabel = "${saved.name} · ${saved.modelId}",
+                        displayLabel = "${saved.name} · $modelName",
+                        modelDisplayName = modelName,
                         isFree = cat?.isFree == true,
                         savedProvider = saved,
                         source = "chat",
@@ -355,13 +369,18 @@ class ModelCatalogRepository(
             ) {
                 val cat = matchCatalog(projectOverride.openCodeProviderId, projectOverride.modelId)
                 val saved = matchSavedByOpenCodeId(projectOverride.openCodeProviderId)
+                val modelName = cat?.modelName?.takeIf { it.isNotBlank() }
+                    ?: includedDisplayName(projectOverride.openCodeProviderId, projectOverride.modelId)
+                    ?: projectOverride.modelId.takeIf { it.isNotBlank() }
+                    ?: projectOverride.openCodeProviderId
                 return ActiveModelTarget(
                     openCodeProviderId = projectOverride.openCodeProviderId,
                     modelId = projectOverride.modelId,
-                    displayLabel = cat?.let { "${it.providerName} · ${it.modelName}" }
+                    displayLabel = cat?.let { "${it.providerName} · $modelName" }
                         ?: includedDisplayLabel(projectOverride.openCodeProviderId, projectOverride.modelId)
                         ?: projectOverride.savedProviderConfigId?.takeIf { it.isNotBlank() }
-                        ?: "${projectOverride.openCodeProviderId} · ${projectOverride.modelId}",
+                        ?: "${projectOverride.openCodeProviderId} · $modelName",
+                    modelDisplayName = modelName,
                     isFree = cat?.isFree == true,
                     savedProvider = saved,
                     source = "project",
@@ -375,12 +394,16 @@ class ModelCatalogRepository(
             if (defaultCatalogProviderId.isNotBlank() && defaultCatalogModelId.isNotBlank()) {
                 val cat = matchCatalog(defaultCatalogProviderId, defaultCatalogModelId)
                 val saved = matchSavedByOpenCodeId(defaultCatalogProviderId)
+                val modelName = cat?.modelName?.takeIf { it.isNotBlank() }
+                    ?: includedDisplayName(defaultCatalogProviderId, defaultCatalogModelId)
+                    ?: defaultCatalogModelId
                 return ActiveModelTarget(
                     openCodeProviderId = defaultCatalogProviderId,
                     modelId = defaultCatalogModelId,
-                    displayLabel = cat?.let { "${it.providerName} · ${it.modelName}" }
+                    displayLabel = cat?.let { "${it.providerName} · $modelName" }
                         ?: includedDisplayLabel(defaultCatalogProviderId, defaultCatalogModelId)
-                        ?: "$defaultCatalogProviderId · $defaultCatalogModelId",
+                        ?: "$defaultCatalogProviderId · $modelName",
+                    modelDisplayName = modelName,
                     isFree = cat?.isFree == true,
                     savedProvider = saved,
                     source = "default",
@@ -394,10 +417,14 @@ class ModelCatalogRepository(
             val savedDefault = savedProviders.firstOrNull { it.isDefault } ?: savedProviders.firstOrNull()
             if (savedDefault != null) {
                 val cat = matchCatalog(savedDefault.openCodeProviderId, savedDefault.modelId)
+                val modelName = cat?.modelName?.takeIf { it.isNotBlank() }
+                    ?: savedDefault.modelId.takeIf { it.isNotBlank() }
+                    ?: savedDefault.name
                 return ActiveModelTarget(
                     openCodeProviderId = savedDefault.openCodeProviderId,
                     modelId = savedDefault.modelId,
-                    displayLabel = "${savedDefault.name} · ${savedDefault.modelId}",
+                    displayLabel = "${savedDefault.name} · $modelName",
+                    modelDisplayName = modelName,
                     isFree = cat?.isFree == true,
                     savedProvider = savedDefault,
                     source = "provider",
@@ -418,6 +445,7 @@ class ModelCatalogRepository(
                     openCodeProviderId = usableModel.providerId,
                     modelId = usableModel.modelId,
                     displayLabel = "${usableModel.providerName} · ${usableModel.modelName}",
+                    modelDisplayName = usableModel.modelName,
                     isFree = usableModel.isFree,
                     usableNow = true,
                     savedProvider = matchSavedByOpenCodeId(usableModel.providerId),

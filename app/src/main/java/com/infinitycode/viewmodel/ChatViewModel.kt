@@ -752,7 +752,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     isStreaming = chatState.isStreaming,
                     streamingText = chatState.streamingText,
                     streamingStatus = chatState.streamingStatus,
-                    activeModelLabel = chatState.activeModelDisplayLabel.orEmpty(),
+                    activeModelLabel = chatState.activeModelName
+                        ?: chatState.activeModelDisplayLabel.orEmpty(),
                     errorMessage = chatState.errorMessage,
                     isServerAlive = health.isServerAlive,
                 )

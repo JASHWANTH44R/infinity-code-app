@@ -42,6 +42,12 @@ type ModelRow = {
   enabled: boolean;
   dailyTokenQuotaPerUser: number;
   isDefault?: boolean;
+  contextWindow?: number | null;
+  maxOutputTokens?: number | null;
+  supportsTools?: boolean | null;
+  supportsVision?: boolean | null;
+  supportsReasoning?: boolean | null;
+  status?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -306,6 +312,28 @@ async function secretModelIds(): Promise<Set<string>> {
   return new Set((rows || []).map((row) => row.modelId));
 }
 
+function optionalMetadataPatch(raw: unknown): Record<string, unknown> {
+  const obj = asRecord(raw);
+  const patch: Record<string, unknown> = {};
+  for (const key of ["contextWindow", "maxOutputTokens"] as const) {
+    const value = obj[key];
+    if (value === undefined || value === null || value === "") continue;
+    const number = typeof value === "number" ? value : Number(value);
+    if (Number.isFinite(number) && Number.isInteger(number) && number > 0) {
+      patch[key] = number;
+    }
+  }
+  for (const key of ["supportsTools", "supportsVision", "supportsReasoning"] as const) {
+    const value = obj[key];
+    if (typeof value === "boolean") patch[key] = value;
+  }
+  if (typeof obj.status === "string") {
+    const status = obj.status.trim().slice(0, 64);
+    if (status) patch.status = status;
+  }
+  return patch;
+}
+
 function toView(model: ModelRow, keyIds: Set<string>): AdminModelView {
   return {
     id: model.id,
@@ -313,6 +341,12 @@ function toView(model: ModelRow, keyIds: Set<string>): AdminModelView {
     enabled: model.enabled === true,
     dailyTokenQuotaPerUser: Number(model.dailyTokenQuotaPerUser),
     isDefault: model.isDefault === true,
+    contextWindow: model.contextWindow == null ? null : Number(model.contextWindow),
+    maxOutputTokens: model.maxOutputTokens == null ? null : Number(model.maxOutputTokens),
+    supportsTools: typeof model.supportsTools === "boolean" ? model.supportsTools : null,
+    supportsVision: typeof model.supportsVision === "boolean" ? model.supportsVision : null,
+    supportsReasoning: typeof model.supportsReasoning === "boolean" ? model.supportsReasoning : null,
+    status: typeof model.status === "string" && model.status.trim() ? model.status : null,
     createdAt: model.createdAt,
     updatedAt: model.updatedAt,
     keySet: keyIds.has(model.id),
@@ -367,10 +401,12 @@ async function createModel(input: Record<string, unknown>): Promise<AdminModelVi
     );
   }
 
+  const metadata = optionalMetadataPatch(input.modelMetadata ?? input);
   const inserted = await insertRow<ModelRow[]>("adminModels", {
     displayName,
     enabled,
     dailyTokenQuotaPerUser,
+    ...metadata,
   });
   const model = Array.isArray(inserted) ? inserted[0] : (inserted as unknown as ModelRow);
   if (!model || !model.id) {
@@ -487,16 +523,19 @@ async function createManyModels(input: Record<string, unknown>): Promise<{ model
     );
   }
 
+  const metadataById = asRecord(input.modelMetadata);
   const created: ModelRow[] = [];
   try {
     for (const modelId of realModelIds) {
       const modelDisplayName = (
         realModelIds.length === 1 ? displayName : `${displayName} · ${modelId}`
       ).slice(0, 120);
+      const metadata = optionalMetadataPatch(metadataById[modelId]);
       const inserted = await insertRow<ModelRow[]>("adminModels", {
         displayName: modelDisplayName,
         enabled,
         dailyTokenQuotaPerUser,
+        ...metadata,
       });
       const model = Array.isArray(inserted) ? inserted[0] : (inserted as unknown as ModelRow);
       if (!model || !model.id) throw new Error("Could not create the model row.");
@@ -538,6 +577,9 @@ async function updateModel(input: Record<string, unknown>): Promise<AdminModelVi
   if (enabled !== undefined) patch.enabled = enabled;
   if (input.dailyTokenQuotaPerUser !== undefined) {
     patch.dailyTokenQuotaPerUser = requireQuota(input.dailyTokenQuotaPerUser);
+  }
+  if (input.modelMetadata !== undefined) {
+    Object.assign(patch, optionalMetadataPatch(input.modelMetadata));
   }
   if (Object.keys(patch).length === 0) {
     throw new AdminError(400, "invalid_input", "Nothing to update.");

@@ -70,6 +70,7 @@ internal class ChatModelCatalogDelegate(
             )
             state.copy(
                 activeModelDisplayLabel = resolved?.displayLabel,
+                activeModelName = resolved?.modelDisplayName,
                 activeModelIsFree = resolved?.isFree == true,
                 activeModelContextWindow = resolved?.contextWindow,
                 activeModelVariants = variants,

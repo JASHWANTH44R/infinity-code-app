@@ -64,6 +64,35 @@ class IncludedModelsTest {
             withDefault,
             IncludedModels.fromCacheJson(IncludedModels.toCacheJson(withDefault)),
         )
+
+        val withMetadata = IncludedModels.parseAdminModelsJson(
+            """[{"id":"m1","displayName":"Admin Model","enabled":true,"dailyTokenQuotaPerUser":1000,"contextWindow":1000000,"maxOutputTokens":32768,"supportsTools":true,"supportsVision":false,"supportsReasoning":true,"status":"active"}]""",
+        ).single()
+        assertEquals(1_000_000L, withMetadata.contextWindow)
+        assertEquals(32_768L, withMetadata.maxOutputTokens)
+        assertEquals(true, withMetadata.supportsTools)
+        assertEquals(false, withMetadata.supportsVision)
+        assertEquals(true, withMetadata.supportsReasoning)
+        assertEquals("active", withMetadata.status)
+        assertEquals(
+            withMetadata,
+            IncludedModels.fromCacheJson(IncludedModels.toCacheJson(listOf(withMetadata))).single(),
+        )
+        val entity = IncludedModels.toEntity(withMetadata)
+        assertEquals(1_000_000L, entity.contextWindow)
+        assertEquals(32_768L, entity.maxOutputTokens)
+        assertEquals(true, entity.supportsTools)
+        assertEquals(false, entity.supportsVision)
+        assertEquals(true, entity.supportsReasoning)
+        assertEquals("active", entity.status)
+        // Missing metadata stays null/0 (never fabricated).
+        val noMetadata = IncludedModels.parseAdminModelsJson(
+            """[{"id":"m2","displayName":"Bare","enabled":true,"dailyTokenQuotaPerUser":1000}]""",
+        ).single()
+        assertNull(noMetadata.contextWindow)
+        assertNull(noMetadata.maxOutputTokens)
+        assertNull(noMetadata.supportsTools)
+        assertNull(noMetadata.status)
     }
 
     @Test

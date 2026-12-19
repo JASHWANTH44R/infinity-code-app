@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProviderConfigEntity
@@ -631,18 +632,26 @@ fun ModelSettingsScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
                                         text = "$provName ($provId)",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("model_group_label_$provId"),
                                     )
                                     Text(
                                         text = "${provModels.size} model${if (provModels.size == 1) "" else "s"}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.testTag("model_group_count_$provId"),
                                     )
                                 }
                             }
@@ -740,6 +749,8 @@ private fun CatalogModelRow(
                     text = model.modelName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = model.modelId,
@@ -865,19 +876,26 @@ private fun CatalogModelRow(
                     Text("Set up provider")
                 }
             } else {
-                if (!isGlobalDefault) {
-                    TextButton(
-                        onClick = onSetDefault,
-                        enabled = !isRetired,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(if (isRetired) "Retired" else "Set Default")
-                    }
+                // Every usable model row exposes the same Set Default action. The current
+                // global default keeps the button in place but disabled (with the Default tag
+                // above), so admin-provided, OpenCode free, and BYOK rows are consistent.
+                TextButton(
+                    onClick = onSetDefault,
+                    enabled = !isRetired && !isGlobalDefault,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag(
+                        "set_default_btn_${model.providerId}_${model.modelId}",
+                    ),
+                ) {
+                    Text(if (isRetired) "Retired" else "Set Default")
                 }
                 if (hasActiveProject && !isProjectOverride && !isRetired) {
                     TextButton(
                         onClick = onSetForProject,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag(
+                            "use_for_project_btn_${model.providerId}_${model.modelId}",
+                        ),
                     ) {
                         Text("Use for Project")
                     }

@@ -135,6 +135,52 @@ test("listProviderModels fetches and normalises models from an OpenAI-compatible
   assert.equal(result.models?.[0].name, "DeepSeek V4.1 Flash");
 });
 
+test("listProviderModels captures only real provider metadata fields", async () => {
+  const fakeFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        data: [
+          {
+            id: "deepseek-v4-flash:free",
+            label: "DeepSeek V4 Flash (Free)",
+            context_length: 1000000,
+            tool_call: true,
+            function_call: true,
+            reasoning: {},
+            status: " active ",
+          },
+          {
+            id: "no-meta",
+            limit: { context: 128000, output: 8192 },
+            capabilities: { vision: true, tools: false },
+            supports_reasoning: false,
+          },
+          { id: "bogus", context_length: -5, max_output_tokens: "abc" },
+        ],
+      }),
+      { status: 200 },
+    )) as unknown as typeof fetch;
+  const result = await listProviderModels("custom", "sk-key", fakeFetch, "https://tokenharbor.ai/v1");
+  assert.equal(result.ok, true);
+  const byId = new Map((result.models || []).map((model) => [model.id, model]));
+  const free = byId.get("deepseek-v4-flash:free")!;
+  assert.equal(free.name, "DeepSeek V4 Flash (Free)");
+  assert.equal(free.contextWindow, 1000000);
+  assert.equal(free.supportsTools, true);
+  assert.equal(free.supportsReasoning, undefined);
+  assert.equal(free.status, "active");
+  assert.equal("maxOutputTokens" in free, false);
+  const limited = byId.get("no-meta")!;
+  assert.equal(limited.contextWindow, 128000);
+  assert.equal(limited.maxOutputTokens, 8192);
+  assert.equal(limited.supportsVision, true);
+  assert.equal(limited.supportsTools, false);
+  assert.equal(limited.supportsReasoning, false);
+  const bogus = byId.get("bogus")!;
+  assert.equal("contextWindow" in bogus, false);
+  assert.equal("maxOutputTokens" in bogus, false);
+});
+
 test("listProviderModels supports Anthropic headers and Gemini-style models arrays", async () => {
   let anthropicHeaders: Record<string, string> = {};
   const anthropicFetch = (async (_url: string, init?: RequestInit) => {

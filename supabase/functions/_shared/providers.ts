@@ -604,12 +604,40 @@ export function createAnthropicToOpenAiStream(
 // Provider model listing (admin panel "Fetch models")
 // ---------------------------------------------------------------------------
 
-export type ProviderModel = { id: string; name?: string };
+export type ProviderModel = {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  supportsTools?: boolean;
+  supportsVision?: boolean;
+  supportsReasoning?: boolean;
+  status?: string;
+};
 export type ProviderModelsResult = {
   ok: boolean;
   models?: ProviderModel[];
   message?: string;
 };
+
+function positiveIntFrom(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    const parsed = typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/.test(value.trim())
+      ? Number(value.trim())
+      : Number.NaN;
+    if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+function boolFrom(...values: unknown[]): boolean | undefined {
+  for (const value of values) {
+    if (typeof value === "boolean") return value;
+  }
+  return undefined;
+}
 
 export async function listProviderModels(
   providerId: string,
@@ -685,13 +713,65 @@ export async function listProviderModels(
       let id = String(item.id || item.model || item.name || "").trim();
       if (!id) continue;
       if (id.startsWith("models/")) id = id.slice("models/".length);
-      const rawName = item.display_name ?? item.displayName ?? item.name;
+      const rawName = item.display_name ?? item.displayName ?? item.name ?? item.label;
       const name = typeof rawName === "string" && rawName.trim() && rawName.trim() !== id
         ? rawName.trim()
         : undefined;
+      const limit = isRecord(item.limit) ? item.limit : isRecord(item.limits) ? item.limits : {};
+      const caps = isRecord(item.capabilities) ? item.capabilities : {};
+      const reasoning = isRecord(item.reasoning) ? item.reasoning : {};
+      const entry: ProviderModel = { id };
+      if (name) entry.name = name;
+      const contextWindow = positiveIntFrom(
+        item.context_length,
+        item.context_window,
+        item.contextWindow,
+        limit.context,
+        limit.context_window,
+      );
+      if (contextWindow !== undefined) entry.contextWindow = contextWindow;
+      const maxOutputTokens = positiveIntFrom(
+        item.max_output_tokens,
+        item.max_output,
+        item.maxOutputTokens,
+        limit.output,
+        limit.max_output,
+        limit.maxOutputTokens,
+      );
+      if (maxOutputTokens !== undefined) entry.maxOutputTokens = maxOutputTokens;
+      const supportsTools = boolFrom(
+        item.tool_call,
+        item.supports_tools,
+        item.supportsTools,
+        item.function_call,
+        caps.tool_call,
+        caps.toolcall,
+        caps.tools,
+        caps.function_call,
+      );
+      if (supportsTools !== undefined) entry.supportsTools = supportsTools;
+      const supportsVision = boolFrom(
+        item.supports_vision,
+        item.supportsVision,
+        item.vision,
+        item.attachment,
+        caps.vision,
+        caps.attachment,
+      );
+      if (supportsVision !== undefined) entry.supportsVision = supportsVision;
+      const supportsReasoning = boolFrom(
+        item.supports_reasoning,
+        item.supportsReasoning,
+        item.reasoning,
+        reasoning.supported,
+        caps.reasoning,
+      );
+      if (supportsReasoning !== undefined) entry.supportsReasoning = supportsReasoning;
+      if (typeof item.status === "string" && item.status.trim()) {
+        entry.status = item.status.trim().slice(0, 64);
+      }
       const existing = byId.get(id);
-      if (existing?.name && !name) continue;
-      byId.set(id, name ? { id, name } : { id });
+      byId.set(id, existing ? { ...existing, ...entry } : entry);
     }
     const models = Array.from(byId.values())
       .sort((a, b) => a.id.localeCompare(b.id))

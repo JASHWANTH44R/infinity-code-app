@@ -19,6 +19,13 @@ data class IncludedModel(
     val dailyTokenQuotaPerUser: Long,
     val createdAt: String = "",
     val isDefault: Boolean = false,
+    /** Optional real metadata stored on the admin model entry (never fabricated). */
+    val contextWindow: Long? = null,
+    val maxOutputTokens: Long? = null,
+    val supportsTools: Boolean? = null,
+    val supportsVision: Boolean? = null,
+    val supportsReasoning: Boolean? = null,
+    val status: String? = null,
 )
 
 enum class IncludedModelsAvailability { IDLE, LOADING, AVAILABLE, UNAVAILABLE }
@@ -85,8 +92,33 @@ object IncludedModels {
             dailyTokenQuotaPerUser = quota,
             createdAt = createdAt,
             isDefault = isDefault,
+            contextWindow = optionalPositiveLong(obj, "contextWindow"),
+            maxOutputTokens = optionalPositiveLong(obj, "maxOutputTokens"),
+            supportsTools = optionalBoolean(obj, "supportsTools"),
+            supportsVision = optionalBoolean(obj, "supportsVision"),
+            supportsReasoning = optionalBoolean(obj, "supportsReasoning"),
+            status = optionalNonBlankString(obj, "status"),
         )
     }
+
+    private fun optionalPositiveLong(obj: JSONObject, key: String): Long? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val value = obj.optLong(key, 0L)
+        return value.takeIf { it > 0L }
+    }
+
+    private fun optionalBoolean(obj: JSONObject, key: String): Boolean? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optBoolean(key)
+    }
+
+    private fun optionalNonBlankString(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optString(key, "").trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun JSONObject.putNullable(key: String, value: Any?): JSONObject =
+        put(key, value ?: JSONObject.NULL)
 
     fun parseAdminModelsJson(raw: String): List<IncludedModel> {
         val trimmed = raw.trim()
@@ -109,7 +141,13 @@ object IncludedModels {
                     .put("enabled", model.enabled)
                     .put("dailyTokenQuotaPerUser", model.dailyTokenQuotaPerUser)
                     .put("createdAt", model.createdAt)
-                    .put("isDefault", model.isDefault),
+                    .put("isDefault", model.isDefault)
+                    .putNullable("contextWindow", model.contextWindow)
+                    .putNullable("maxOutputTokens", model.maxOutputTokens)
+                    .putNullable("supportsTools", model.supportsTools)
+                    .putNullable("supportsVision", model.supportsVision)
+                    .putNullable("supportsReasoning", model.supportsReasoning)
+                    .putNullable("status", model.status),
             )
         }
         return array.toString()
@@ -131,14 +169,14 @@ object IncludedModels {
             isConnected = true,
             usableNow = true,
             requiresApiKey = false,
-            contextWindow = null,
-            maxOutputTokens = null,
+            contextWindow = model.contextWindow,
+            maxOutputTokens = model.maxOutputTokens,
             costInputPerMillion = null,
             costOutputPerMillion = null,
-            supportsReasoning = null,
-            supportsTools = null,
-            supportsVision = null,
-            status = null,
+            supportsReasoning = model.supportsReasoning,
+            supportsTools = model.supportsTools,
+            supportsVision = model.supportsVision,
+            status = model.status,
             variantsCsv = "",
             fetchedAtMs = nowMs,
         )
