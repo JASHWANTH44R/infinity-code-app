@@ -40,8 +40,9 @@ class AppUpdateNotifierTest {
         val shown = notifier.showUpdateAvailable(release, mandatory = false)
         assertTrue(shown)
         val shadow = Shadows.shadowOf(nm)
-        assertNotNull(shadow.getNotificationChannel(AppUpdateNotifier.CHANNEL_ID))
-        assertEquals(NotificationManager.IMPORTANCE_LOW, shadow.getNotificationChannel(AppUpdateNotifier.CHANNEL_ID).importance)
+        val channel = nm.getNotificationChannel(AppUpdateNotifier.CHANNEL_ID)
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
         assertEquals(1, shadow.allNotifications.size)
         assertEquals(AppUpdateNotifier.CHANNEL_ID, shadow.allNotifications.first().channelId)
     }
