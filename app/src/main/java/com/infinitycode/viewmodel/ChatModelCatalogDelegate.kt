@@ -53,6 +53,7 @@ internal class ChatModelCatalogDelegate(
             defaultCatalogModelId = catState.defaultCatalogModelId,
             savedProviders = providers,
             catalogModels = catState.models,
+            includedModels = catState.includedModels,
         )
         chatUiState.update { state ->
             val variants = resolved?.variants.orEmpty()
@@ -122,6 +123,7 @@ internal class ChatModelCatalogDelegate(
                     defaultCatalogModelId = prefs.defaultCatalogModelId,
                     savedProviders = providers,
                     catalogModels = cachedModels,
+                    includedModels = IncludedModelsManager.state.value.models,
                 )
                 if (
                     resolved != null &&

@@ -92,8 +92,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.infinitycode.BuildConfig
 import com.infinitycode.R
+import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.floatingchat.FloatingChatBubbleController
+import com.infinitycode.included.IncludedModel
+import com.infinitycode.included.IncludedModels
 import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.InstallSessionUiState
 import com.infinitycode.model.PersistedInstallState
@@ -116,6 +119,8 @@ fun SettingsAboutScreen(
     settingsState: SettingsUiState,
     settingsHubStatus: SettingsHubStatus = SettingsHubStatus(),
     providers: List<ProviderConfigEntity>,
+    catalogModels: List<CachedCatalogModelEntity> = emptyList(),
+    includedModels: List<IncludedModel> = emptyList(),
     onRefreshStorage: () -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetEditorFontSize: (Int) -> Unit,
@@ -371,9 +376,33 @@ fun SettingsAboutScreen(
         defaultProvider != null -> stringResource(R.string.settings_providers_default, providers.size, defaultProvider.name)
         else -> stringResource(R.string.settings_providers_configured, providers.size)
     }
-    val modelSubtitle = persistedState.defaultCatalogModelId
-        .takeIf { it.isNotBlank() }
-        ?.let { stringResource(R.string.settings_models_default, it) }
+    val defaultModelLabel = run {
+        val providerId = persistedState.defaultCatalogProviderId
+        val modelId = persistedState.defaultCatalogModelId
+        if (modelId.isBlank()) return@run null
+        catalogModels.firstOrNull {
+            it.modelId.equals(modelId, ignoreCase = true) &&
+                (providerId.isBlank() || it.providerId.equals(providerId, ignoreCase = true))
+        }?.modelName?.takeIf { it.isNotBlank() }
+            ?: if (IncludedModels.isIncludedProvider(providerId)) {
+                includedModels.firstOrNull { it.id.equals(modelId, ignoreCase = true) }
+                    ?.displayName
+                    ?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            ?: providers.firstOrNull {
+                it.openCodeProviderId.equals(providerId, ignoreCase = true)
+            }?.let { provider ->
+                catalogModels.firstOrNull {
+                    it.modelId.equals(modelId, ignoreCase = true) &&
+                        it.providerId.equals(provider.openCodeProviderId, ignoreCase = true)
+                }?.modelName?.takeIf { it.isNotBlank() }
+                    ?: "${provider.name} · ${provider.modelId}"
+            }
+            ?: modelId
+    }
+    val modelSubtitle = defaultModelLabel?.let { stringResource(R.string.settings_models_default, it) }
         ?: stringResource(R.string.settings_models_none)
     val pluginSubtitle = if (settingsHubStatus.installedPluginCount == 0) {
         stringResource(R.string.settings_plugins_none)

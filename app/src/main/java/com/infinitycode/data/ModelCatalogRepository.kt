@@ -7,6 +7,8 @@ import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.engine.OpenCodeCatalogModel
 import com.infinitycode.engine.OpenCodeCatalogResult
 import com.infinitycode.engine.OpenCodeClient
+import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
+import com.infinitycode.included.IncludedModel
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.model.OpenCodeLifecyclePhase
 import java.io.File
@@ -287,6 +289,7 @@ class ModelCatalogRepository(
             defaultCatalogModelId: String,
             savedProviders: List<ProviderConfigEntity>,
             catalogModels: List<CachedCatalogModelEntity>,
+            includedModels: List<IncludedModel> = emptyList(),
         ): ActiveModelTarget? {
             fun matchCatalog(providerId: String, modelId: String): CachedCatalogModelEntity? =
                 catalogModels.firstOrNull {
@@ -297,6 +300,16 @@ class ModelCatalogRepository(
             fun matchSavedByOpenCodeId(providerId: String): ProviderConfigEntity? =
                 savedProviders.firstOrNull { it.openCodeProviderId.equals(providerId, ignoreCase = true) }
 
+            fun includedDisplayLabel(providerId: String, modelId: String): String? =
+                if (IncludedModels.isIncludedProvider(providerId)) {
+                    includedModels.firstOrNull { it.id.equals(modelId, ignoreCase = true) }
+                        ?.displayName
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { "$INCLUDED_PROVIDER_DISPLAY_NAME · $it" }
+                } else {
+                    null
+                }
+
             // 1a. Explicit per-chat catalog model
             if (!chatCatalogProviderId.isNullOrBlank() && !chatCatalogModelId.isNullOrBlank()) {
                 val cat = matchCatalog(chatCatalogProviderId, chatCatalogModelId)
@@ -305,6 +318,7 @@ class ModelCatalogRepository(
                     openCodeProviderId = chatCatalogProviderId,
                     modelId = chatCatalogModelId,
                     displayLabel = cat?.let { "${it.providerName} · ${it.modelName}" }
+                        ?: includedDisplayLabel(chatCatalogProviderId, chatCatalogModelId)
                         ?: "$chatCatalogProviderId · $chatCatalogModelId",
                     isFree = cat?.isFree == true,
                     savedProvider = saved,
@@ -345,6 +359,7 @@ class ModelCatalogRepository(
                     openCodeProviderId = projectOverride.openCodeProviderId,
                     modelId = projectOverride.modelId,
                     displayLabel = cat?.let { "${it.providerName} · ${it.modelName}" }
+                        ?: includedDisplayLabel(projectOverride.openCodeProviderId, projectOverride.modelId)
                         ?: projectOverride.savedProviderConfigId?.takeIf { it.isNotBlank() }
                         ?: "${projectOverride.openCodeProviderId} · ${projectOverride.modelId}",
                     isFree = cat?.isFree == true,
@@ -364,6 +379,7 @@ class ModelCatalogRepository(
                     openCodeProviderId = defaultCatalogProviderId,
                     modelId = defaultCatalogModelId,
                     displayLabel = cat?.let { "${it.providerName} · ${it.modelName}" }
+                        ?: includedDisplayLabel(defaultCatalogProviderId, defaultCatalogModelId)
                         ?: "$defaultCatalogProviderId · $defaultCatalogModelId",
                     isFree = cat?.isFree == true,
                     savedProvider = saved,
@@ -392,7 +408,11 @@ class ModelCatalogRepository(
             }
 
             // 5. Automatic first-run usable model from OpenCode catalog (never selects unconnected providers)
-            val usableModel = pickFirstRunFreeDefault(catalogModels, savedProviders)
+            val usableModel = pickFirstRunFreeDefault(
+                catalogModels,
+                savedProviders,
+                includedModels.firstOrNull { it.enabled && it.isDefault }?.id,
+            )
             if (usableModel != null) {
                 return ActiveModelTarget(
                     openCodeProviderId = usableModel.providerId,

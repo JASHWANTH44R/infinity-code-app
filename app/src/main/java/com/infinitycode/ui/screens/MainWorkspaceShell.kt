@@ -924,6 +924,8 @@ fun MainWorkspaceShell(
                         settingsState = settingsState,
                         settingsHubStatus = settingsHubStatus,
                         providers = providers,
+                        catalogModels = modelCatalogState.models,
+                        includedModels = modelCatalogState.includedModels,
                         onRefreshStorage = onRefreshStorage,
                         onSetThemeMode = onSetThemeMode,
                         onSetEditorFontSize = onSetEditorFontSize,
