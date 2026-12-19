@@ -36,12 +36,6 @@ data class AppRelease(
 }
 
 sealed class UpdateCheckResult {
-    val lastCheckedAtMs: Long? get() = when (this) {
-        is UpdateCheckResult.UpToDate -> lastCheckedAtMs
-        is UpdateCheckResult.UpdateAvailable -> lastCheckedAtMs
-        else -> null
-    }
-
     data class DisabledDebug(val message: String = "Update checks are disabled in debug builds.") : UpdateCheckResult()
     data class UpToDate(
         val currentVersionName: String,
