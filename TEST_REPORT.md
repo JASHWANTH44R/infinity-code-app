@@ -4,7 +4,7 @@ Date: 2026-12-19
 Device: Realme RMX3081 (arm64-v8a), Android 13 (API 33)
 Supabase project: `infinity-code-models` — `https://ocqxiinuczgyjinjdmfk.supabase.co` (eu-central-1)
 Admin panel: https://infinitycode-30a61.web.app
-App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50476603026`, sha256 `5a302d0b0d9d738ba1de7d14c7d54e6a83e124d5f72a77312da981e0b7c07aa7`)
+App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50488024354`, sha256 `4bd9b93426090ef962c4417ab9e47469c09691aa4912fc2edb1d1f2705f8c020`)
 
 ## Summary
 
@@ -27,10 +27,23 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Health / keep-warm endpoint | PASS | HTTP 200 `{ok:true, db:"ok"}` |
 | OpenCode free-model allowlist schema + RLS | PASS | Table `openCodeModelAllowlist` live; unauth read 401, auth read 200 `[]`, auth insert 403 |
 | OpenCode free-model allowlist Realtime | PASS | Live INSERT/UPDATE/DELETE `postgres_changes` events received on `openCodeModelAllowlist`; test row cleaned up (allowlist empty by default) |
-| Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI, including `isDefault` and model metadata fields) |
-| Edge Function unit tests | PASS | 41/41 Node 26 tests (JWKS, providers incl. real metadata parsing, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`) |
-| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50476603026`: 574 tests, 0 failures, including `DefaultModelPriorityTest`, `OpenCodeFreeModelsTest`, `ComposerChipAndModelRowsTest` (Infinity Models labels for admin/OpenCode/BYOK) |
-| Debug APK build | PASS | GitHub Actions run `50476603026` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Admin panel unit/DOM tests | PASS | 43/43 Node tests (Admin Models, OpenCode Free Models, App Updates validation/UI and storage rules assertions) |
+| Edge Function unit tests | PASS | 42/42 Node 26 tests (JWKS, providers incl. real metadata parsing, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`, release signed-upload actions) |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50490134352`: 586 tests, 0 failures, including updater parse/selection/beta/mandatory/offline/SHA-256, updater UI, notifier, and Infinity Models/model-row tests |
+| Debug APK build | PASS | GitHub Actions run `50488024354` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Admin-controlled updates backend (Firestore) | PASS | `appReleases` rules deployed live: active-only public reads, admin-only writes; release fixture created with the same schema/paths and read back unauthenticated |
+| Admin-controlled updates storage | PASS (Supabase fallback) / BLOCKED (Firebase Storage) | Firebase Storage default bucket cannot be created on `infinitycode-30a61` because billing is disabled (`billingEnabled=false`); admin panel auto-falls back to the existing Supabase public `app-releases` bucket via an admin-authenticated signed upload URL (`admin-models` v7). Firebase Storage rules are delivered in `storage.rules` and will work once Blaze/bucket is enabled |
+| Admin App Updates UI | PASS (unit/DOM) | Tab, upload/sha256/size/progress, version validation, activate/deactivate/delete, CSP Storage origins, and test IDs all pass; no live admin browser session was available in automation, so the live fixture was written through the same Firestore/Storage schema by the project owner credentials |
+| App update detection (normal) | PASS (device) | Release 1.0.35 detected admin release code 36 on launch and manual check; real changelog + 5.1 MB size shown; dialog is dismissible via Later and reappears on the next check |
+| Mandatory update rules | PASS (device) | `isCritical=true` and `minSupportedVersionCode=36` both produced a “Required update” dialog; back press could not dismiss it and no Later button was present |
+| Update download + SHA-256 verification | PASS (device) | Correct APK downloaded and verified; deliberately wrong Firestore SHA-256 rejected with clear error and deleted the file (no installer opened) |
+| Installer handoff | PASS (device) | Verified APK passed to Package Installer through explicit `ACTION_INSTALL_PACKAGE` + FileProvider; system “Do you want to update this app?” screen appeared directly. Missing “Install unknown apps” permission showed guidance and opened the exact Android setting |
+| Beta toggle | PASS (device) | With beta off only stable code 36 offered; enabling beta surfaced beta code 37 dialog; disabling restored stable behavior |
+| Offline update check | PASS (device) | Wi‑Fi/data/airplane-off test showed `Couldn't check for updates (Unable to resolve host "firestore.googleapis.com"…). Check your internet connection and try again.` |
+| Debug build never checks | PASS (device) | With active release 36 present, debug build showed no update dialog and Settings → Updates reported update checks disabled in debug builds |
+| Deactivated release not offered | PASS (device) | After setting release `active=false`, no dialog appeared and manual check reported “You’re on the latest version (1.0.35).” |
+| Daily WorkManager job | PASS (scheduled) | JobScheduler entry present with network + battery-not-low constraints; notifier/channel and once-per-version logic covered by Robolectric/unit tests. Visual notification was not directly observed from forced `jobscheduler run` (periodic WorkManager semantics), so this last visual step is noted as not observed |
+| Firebase Storage free-tier/billing warning | FLAGGED | Project lacks billing/Storage bucket; Firebase Storage now requires Blaze to provision a bucket and download bandwidth is billed beyond free allowance. A tens-of-MB APK at scale can be expensive; Supabase fallback works today but is not a guarantee of free indefinite delivery |
 | “Infinity Models” group rename (picker + settings) | PASS (device) | Select Model filter chip `Infinity Models (1)`, section header `INFINITY MODELS`, subtitle `Infinity Models · 500K tokens/day · 1000K context · default`; Model Settings header `Infinity Models` (no `(infinity-included)` id) + `Infinity Models · 500K tokens/day`; no leftover “Included with your account” text. Verified light theme, dark theme, and 150% font scale |
 | Admin panel label consistency | PASS | Admin Models eyebrow updated to `Infinity Models`; hosting redeployed; admin tests assert new label and no old phrase |
 | Admin model metadata migration | PASS | `contextWindow`, `maxOutputTokens`, `supportsTools`, `supportsVision`, `supportsReasoning`, `status` columns applied live; existing admin model backfilled with real provider metadata (`contextWindow=1000000`, `supportsTools=true`) and verified via authenticated REST |
@@ -146,6 +159,44 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
   - Defaults/filtering/selection unchanged; `claude-opus-5-5` remains default and selectable.
   - Before/after screenshots: `docs/screenshots/infinity_models_picker_before.png`, `infinity_models_picker_after.png`, `infinity_models_picker_largefont_after.png`, `infinity_models_picker_dark_after.png`, `infinity_models_settings_before.png`, `infinity_models_settings_after.png`, `infinity_models_settings_largefont_after.png`, `infinity_models_settings_dark_after.png`.
 - **Pass/fail**: Admin panel 42/42 PASS, Edge Functions 41/41 PASS, Android unit tests 574/574 PASS, CI debug APK build PASS, device checks PASS.
+
+## Admin-controlled app updates (2026-12-19)
+
+### Backend
+- Firestore collection `appReleases/{versionCode}` schema and `firestore.rules` / `firestore.rules.with-usage` validation deployed live. Public queries must include `active == true`; public reads of inactive releases are denied; writes require Firebase `admin: true`.
+- `storage.rules` adds `releases/{versionCode}/{fileName}` signed-in read + admin-only write/delete.
+- **Firebase Storage blocker**: the project is on the free plan (`billingEnabled=false`), so Firebase Storage cannot create its default bucket (Cloud Storage for Firebase requires Blaze for projects in this state). The admin panel therefore automatically uses the existing Supabase `app-releases` public Storage bucket via an admin-authenticated signed upload URL (`admin-models` v7 actions `createReleaseUpload` / `deleteReleaseObject`), while still writing release metadata to Firestore `appReleases`. Firebase Storage code/rules are retained and will be used automatically when a bucket is available.
+- **Free-tier warning**: Firebase Storage/Cloud Storage bandwidth for a multi‑MB APK downloaded by many users can exceed the free allowance; plan for Blaze billing or a different distribution strategy at scale.
+
+### Admin panel
+- New **App Updates** tab: upload APK, auto-compute SHA-256 and file size, real upload progress, versionCode/name, multi-line changelog, critical/min-supported/beta flags, reject versionCode ≤ active release, list newest-first, activate/deactivate/delete (delete removes both Firestore record and stored APK).
+- Hosting deployed: https://infinitycode-30a61.web.app. Admin panel tests **43/43** and Edge Function tests **42/42** pass. CSP includes Firebase Storage endpoints. Live admin-panel browser sign-in was not available in the automation session; the release fixture was created through the same Firestore/Storage schema with project-owner credentials, and the app-side/device path was exercised end-to-end.
+
+### App
+- Release builds check on launch and via a daily WorkManager job (`NetworkType.CONNECTED`, `requiresBatteryNotLow`). Debug builds never check.
+- Settings → Updates screen shows current version, real check result, last-checked time, beta toggle (default off), available release/changelog/file size, download progress, SHA-256 verification, permission guidance, and install action.
+- Normal/critical/below-min dialogs implemented; mandatory dialogs cannot be dismissed by Later/back/outside tap; normal dialogs can be dismissed and reappear on the next check.
+- APK is downloaded with progress, SHA-256 verified via the same streaming pattern as Linux/OpenCode downloads, mismatches deleted before install, and the verified file is passed to `PackageInstaller` through FileProvider with explicit `ACTION_INSTALL_PACKAGE`. Missing unknown-sources permission opens `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` for Infinity Code.
+
+### Device test (Realme RMX3081, Android 13 / API 33)
+- Test release `versionCode 36` (5.1 MB QA release APK, debug-keystore signature for in-place testing) published to the admin backend path; app 1.0.35 detected it at launch and on manual check.
+- Normal dialog: `Update available`, real changelog, `5.1 MB`, Later + Download & install. Later dismissed; Check made it reappear.
+- Critical dialog and below-minimum (`minSupportedVersionCode=36`) both showed `Required update`; back press did not dismiss; no Later button.
+- Corrupt SHA-256: download rejected with clear mismatch message; cached file deleted; no installer opened.
+- Valid SHA-256: Package Installer opened directly with “Do you want to update this app?” and Update/Cancel; permission-denied path showed guidance and opened the correct Android setting.
+- Beta off offered stable 36; beta on offered beta 37; beta off again restored stable.
+- Wi‑Fi/data/airplane offline check showed a clear Firestore host resolution error.
+- Debug build showed no update dialog despite active release and displayed the debug-disabled notice.
+- Deactivating release 36 removed the dialog and Check reported latest version.
+- Daily WorkManager JobScheduler entry verified with network/battery constraints; quiet channel + notification/dedup logic covered by Robolectric tests.
+
+### Screenshots
+`docs/screenshots/app_updates_screen_available.png`, `app_updates_screen_after_check.png`, `app_updates_beta_dialog.png`, `app_updates_debug_disabled.png`, `app_updates_offline_error.png`, `app_updates_up_to_date.png`, `app_update_normal_dialog.png`, `app_update_critical_dialog.png`, `app_update_below_min_required.png`, `app_update_sha256_mismatch.png`, `app_update_install_permission_guidance.png`, `app_update_unknown_sources_setting.png`, `app_update_installer_handoff.png`.
+
+### Artifacts
+- Debug APK (deliverable): `/sdcard/Download/InfinityCode-admin-models-debug.apk` — SHA-256 `4bd9b93426090ef962c4417ab9e47469c09691aa4912fc2edb1d1f2705f8c020`
+- QA release APK used for device update tests (debug-keystore signed, version 1.0.35): `/sdcard/Download/InfinityCode-qa-release-debugsigned.apk` — SHA-256 `d965bcd0c9c8426e3c4033339d619b99eb2a9cec3cefbadd4ab4d5ed2e7cb635`
+- Production-style release workflow (`Build & Release Android APK`) remains available with normal release signing; optional `use_debug_signing=true` workflow_dispatch input is QA-only.
 
 ## Pending live verification (needs user action)
 
