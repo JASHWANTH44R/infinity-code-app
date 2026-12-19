@@ -4,7 +4,7 @@ Date: 2026-12-19
 Device: Realme RMX3081 (arm64-v8a), Android 13 (API 33)
 Supabase project: `infinity-code-models` — `https://ocqxiinuczgyjinjdmfk.supabase.co` (eu-central-1)
 Admin panel: https://infinitycode-30a61.web.app
-App debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50451286458`)
 
 ## Summary
 
