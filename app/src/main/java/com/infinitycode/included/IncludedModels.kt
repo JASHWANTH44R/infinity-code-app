@@ -18,6 +18,7 @@ data class IncludedModel(
     val enabled: Boolean,
     val dailyTokenQuotaPerUser: Long,
     val createdAt: String = "",
+    val isDefault: Boolean = false,
 )
 
 enum class IncludedModelsAvailability { IDLE, LOADING, AVAILABLE, UNAVAILABLE }
@@ -76,12 +77,14 @@ object IncludedModels {
         val quota = obj.optLong("dailyTokenQuotaPerUser", 0L)
         if (quota <= 0L) return null
         val createdAt = obj.optString("createdAt", "")
+        val isDefault = obj.optBoolean("isDefault", false)
         return IncludedModel(
             id = id,
             displayName = displayName,
             enabled = enabled,
             dailyTokenQuotaPerUser = quota,
             createdAt = createdAt,
+            isDefault = isDefault,
         )
     }
 
@@ -105,7 +108,8 @@ object IncludedModels {
                     .put("displayName", model.displayName)
                     .put("enabled", model.enabled)
                     .put("dailyTokenQuotaPerUser", model.dailyTokenQuotaPerUser)
-                    .put("createdAt", model.createdAt),
+                    .put("createdAt", model.createdAt)
+                    .put("isDefault", model.isDefault),
             )
         }
         return array.toString()

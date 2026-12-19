@@ -41,6 +41,7 @@ type ModelRow = {
   displayName: string;
   enabled: boolean;
   dailyTokenQuotaPerUser: number;
+  isDefault?: boolean;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -311,6 +312,7 @@ function toView(model: ModelRow, keyIds: Set<string>): AdminModelView {
     displayName: model.displayName,
     enabled: model.enabled === true,
     dailyTokenQuotaPerUser: Number(model.dailyTokenQuotaPerUser),
+    isDefault: model.isDefault === true,
     createdAt: model.createdAt,
     updatedAt: model.updatedAt,
     keySet: keyIds.has(model.id),
@@ -592,6 +594,29 @@ async function replaceKey(input: Record<string, unknown>): Promise<{ ok: true; k
   return { ok: true, keySet: true };
 }
 
+async function setDefaultAdminModel(
+  input: Record<string, unknown>,
+): Promise<{ model?: AdminModelView; ok: true }> {
+  const id = requireModelId(input.id);
+  const makeDefault = optionalBoolean(input.isDefault, "isDefault") ?? true;
+  if (!makeDefault) {
+    await patchRows(
+      `adminModels?isDefault=eq.true`,
+      { isDefault: false, updatedAt: new Date().toISOString() },
+    );
+    return { ok: true };
+  }
+  const existing = await restJson<ModelRow[]>(
+    `adminModels?id=eq.${encodeURIComponent(id)}&select=*&limit=1`,
+  );
+  if (!Array.isArray(existing) || existing.length === 0) {
+    throw new AdminError(404, "not_found", "Model not found.");
+  }
+  const updated = await rpc<ModelRow>("set_admin_model_default", { p_model_id: id });
+  const keyIds = await secretModelIds();
+  return { ok: true, model: toView(updated, keyIds) };
+}
+
 async function deleteModel(input: Record<string, unknown>): Promise<{ ok: true }> {
   const id = requireModelId(input.id);
   await deleteRows(`adminModels?id=eq.${encodeURIComponent(id)}`);
@@ -659,6 +684,9 @@ export async function handleAdminModels(req: Request): Promise<Response> {
         break;
       case "delete":
         result = await deleteModel(body);
+        break;
+      case "setDefaultAdminModel":
+        result = await setDefaultAdminModel(body);
         break;
       case "usageSummary":
         result = await usageSummary();

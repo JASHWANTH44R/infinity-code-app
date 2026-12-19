@@ -55,6 +55,15 @@ class IncludedModelsTest {
         assertEquals(500_000L, models[0].dailyTokenQuotaPerUser)
         assertFalse(models[1].enabled)
         assertEquals(models, IncludedModels.fromCacheJson(IncludedModels.toCacheJson(models)))
+
+        val withDefault = IncludedModels.parseJson(
+            """[{"id":"d1","displayName":"Default Model","enabled":true,"dailyTokenQuotaPerUser":1000,"isDefault":true}]""",
+        )
+        assertTrue(withDefault.single().isDefault)
+        assertEquals(
+            withDefault,
+            IncludedModels.fromCacheJson(IncludedModels.toCacheJson(withDefault)),
+        )
     }
 
     @Test

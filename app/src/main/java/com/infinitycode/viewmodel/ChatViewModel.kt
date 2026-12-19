@@ -35,6 +35,7 @@ import com.infinitycode.floatingchat.FloatingChatCommandHandler
 import com.infinitycode.floatingchat.FloatingChatSnapshot
 import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProjectModelOverrideEntity
+import com.infinitycode.included.INCLUDED_PROVIDER_ID
 import com.infinitycode.included.IncludedModelErrors
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
@@ -506,6 +507,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 recomputeActiveModelBadge()
             }
+        }
+
+        // Explicit admin "Set as default" choice: apply it as the global default when set,
+        // without ever changing default just because a model was enabled.
+        viewModelScope.launch {
+            IncludedModelsManager.state
+                .map { state -> state.models.firstOrNull { it.enabled && it.isDefault }?.id }
+                .distinctUntilChanged()
+                .collect { adminDefaultId ->
+                    if (adminDefaultId.isNullOrBlank()) return@collect
+                    val prefs = prefsRepo.getSnapshot()
+                    if (prefs.defaultCatalogModelId != adminDefaultId ||
+                        !prefs.defaultCatalogProviderId.equals(INCLUDED_PROVIDER_ID, ignoreCase = true)
+                    ) {
+                        prefsRepo.setDefaultCatalogModel(INCLUDED_PROVIDER_ID, adminDefaultId)
+                        _modelCatalogUiState.update {
+                            it.copy(
+                                defaultCatalogProviderId = INCLUDED_PROVIDER_ID,
+                                defaultCatalogModelId = adminDefaultId,
+                            )
+                        }
+                        _chatUiState.update {
+                            it.copy(
+                                selectedCatalogProviderId = INCLUDED_PROVIDER_ID,
+                                selectedCatalogModelId = adminDefaultId,
+                            )
+                        }
+                        recomputeActiveModelBadge()
+                    }
+                }
         }
 
         // Sync the hidden included-models provider into OpenCode whenever the enabled list changes.

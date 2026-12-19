@@ -615,6 +615,64 @@ test("OpenCode free-model allowlist CRUD actions work with service role", async 
   }
 });
 
+test("setDefaultAdminModel sets one explicit default via RPC and can clear it", async () => {
+  clearFirebaseJwksCache();
+  const { key, token } = await adminToken();
+  let rpcBody: Record<string, unknown> | null = null;
+  let cleared = false;
+  const mock = mockFetch((call) => {
+    if (call.url === FIREBASE_JWKS_URL) return jsonFetchResponse({ keys: [key.publicJwk] });
+    if (call.url.includes("/rest/v1/adminModels?id=eq.") && call.method === "GET") {
+      return jsonFetchResponse([
+        {
+          id: MODEL_ID,
+          displayName: "Included GPT",
+          enabled: true,
+          dailyTokenQuotaPerUser: 500000,
+          isDefault: false,
+        },
+      ]);
+    }
+    if (call.url.includes("/rest/v1/rpc/set_admin_model_default")) {
+      rpcBody = call.body as Record<string, unknown>;
+      return jsonFetchResponse({
+        id: MODEL_ID,
+        displayName: "Included GPT",
+        enabled: true,
+        dailyTokenQuotaPerUser: 500000,
+        isDefault: true,
+      });
+    }
+    if (call.url.includes("/rest/v1/adminModels?isDefault=eq.true") && call.method === "PATCH") {
+      cleared = true;
+      return jsonFetchResponse([]);
+    }
+    if (call.url.includes("/rest/v1/adminModelSecrets") && call.method === "GET") {
+      return jsonFetchResponse([{ modelId: MODEL_ID }]);
+    }
+    return null;
+  });
+  try {
+    const res = await handleAdminModels(
+      adminRequest({ action: "setDefaultAdminModel", id: MODEL_ID, isDefault: true }, token),
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.model.isDefault, true);
+    assert.ok(rpcBody);
+    assert.equal((rpcBody as Record<string, unknown>).p_model_id, MODEL_ID);
+
+    const clearRes = await handleAdminModels(
+      adminRequest({ action: "setDefaultAdminModel", id: MODEL_ID, isDefault: false }, token),
+    );
+    assert.equal(clearRes.status, 200);
+    assert.equal(cleared, true);
+  } finally {
+    clearFirebaseJwksCache();
+    mock.restore();
+  }
+});
+
 test("delete removes the model row and usage summary proxies the aggregate RPC", async () => {
   clearFirebaseJwksCache();
   const { key, token } = await adminToken();

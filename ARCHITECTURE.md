@@ -234,6 +234,20 @@ distinct from Admin Models / the paid proxy above:
 - **Offline**: the app uses the last cached allowlist with the cached OpenCode catalog;
   Realtime reconnects/reconciles automatically and REST failures keep cached entries.
 
+## Default model priority and explicit admin default
+
+- On first run / when no global default is saved, `ModelCatalogRepository.pickFirstRunFreeDefault`
+  chooses only among `usableNow = true` models in this order:
+  1. an explicit admin-chosen default (`adminModels.isDefault = true`, if enabled & present),
+  2. OpenCode's own built-in free model (`providerId = opencode`, `isFree = true`, and allowlisted),
+  3. admin-provided models (`infinity-included`),
+  4. BYOK / user-keyed providers.
+- Admin Models has an explicit **Set as default** / **Clear default** action (Edge Function
+  action `setDefaultAdminModel`, Postgres RPC `set_admin_model_default`, single-default unique
+  index). Enabling a model never changes the default by itself; only this action sets
+  `isDefault = true` and propagates via Realtime. The app applies an explicit admin default as
+  the global default and clears/replaces any previous admin default.
+
 ## Current deployed project (2026-12-19)
 
 - Supabase project: `infinity-code-models` (`ocqxiinuczgyjinjdmfk`, region `eu-central-1`)

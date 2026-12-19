@@ -3,6 +3,8 @@ package com.infinitycode.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,10 +15,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,10 +37,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +83,7 @@ import kotlinx.coroutines.withContext
  * "Select model" sheet: full-height modal with provider chips, search, provider-grouped model
  * cards, a refresh action and a footer that leads to the Custom providers page.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ModelPickerSheet(
     modelCatalogState: com.infinitycode.viewmodel.ModelCatalogUiState,
@@ -282,11 +287,12 @@ internal fun ModelPickerSheet(
             }
 
             if (view.chips.isNotEmpty()) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .testTag("model_picker_filter_chips"),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     view.chips.forEach { chip ->
                         val label = if (chip.providerId.isEmpty()) {
@@ -294,24 +300,40 @@ internal fun ModelPickerSheet(
                         } else {
                             "${chip.providerName} (${chip.count})"
                         }
-                        FilterChip(
-                            selected = view.activeProviderId == chip.providerId,
-                            onClick = {
-                                providerFilter = chip.providerId
-                                onRememberProvider(chip.providerId)
-                            },
-                            modifier = if (chip.providerId.isEmpty()) {
-                                Modifier.testTag("model_picker_all_chip")
-                            } else {
-                                Modifier.testTag("model_picker_provider_chip_${chip.providerId}")
-                            },
-                            label = { Text(label, maxLines = 1) },
-                            leadingIcon = if (chip.containsSelection) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                            } else {
-                                null
-                            },
-                        )
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = { PlainTooltip { Text(label) } },
+                            state = rememberTooltipState(),
+                        ) {
+                            FilterChip(
+                                selected = view.activeProviderId == chip.providerId,
+                                onClick = {
+                                    providerFilter = chip.providerId
+                                    onRememberProvider(chip.providerId)
+                                },
+                                modifier = if (chip.providerId.isEmpty()) {
+                                    Modifier
+                                        .widthIn(max = 220.dp)
+                                        .testTag("model_picker_all_chip")
+                                } else {
+                                    Modifier
+                                        .widthIn(max = 220.dp)
+                                        .testTag("model_picker_provider_chip_${chip.providerId}")
+                                },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = if (chip.containsSelection) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(6.dp))

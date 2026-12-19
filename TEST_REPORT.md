@@ -99,6 +99,14 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 - Fix: `ProotRunner.syncGuestDns` now reads the phone's active-network DNS via `ConnectivityManager` and writes it to the guest `/etc/resolv.conf` at OpenCode start and before turns (with public DNS fallback only when Android reports none).
 - After syncing the guest DNS, typing “Reply with OK” in the app streamed a real assistant reply (`OK`) from the included model `claude-opus-5-5` (`deepseek-v4-flash:free` through the Supabase proxy). Chat is working end-to-end on device.
 
+## UI + behavior fixes (Model Settings / Select Model sheet)
+
+- **Filter chips**: Select Model sheet chip row now uses `FlowRow` (wraps) with max width + ellipsis, and a `TooltipBox`/`PlainTooltip` long-press tooltip showing the full label. Prevents overlap with “Free only” / other rows at any font size.
+- **Clean display names**: Active Model Routing (global default + project override) resolves the admin/catalog display name instead of raw UUIDs; raw IDs remain only as small secondary text in the model list. Select Model sheet already uses displayName as primary label.
+- **Default priority**: OpenCode own free model > admin-provided model > BYOK among `usableNow=true` models; explicit admin **Set as default** overrides only deliberately. Added `DefaultModelPriorityTest` unit tests.
+- **Admin panel**: Admin Models list now shows a Default badge and **Set as default / Clear default** action; backend `setDefaultAdminModel` action + `isDefault` column/single-default RPC deployed live (admin-models v5). Admin panel hosting redeployed.
+- **Device verification**: captured before/after screenshots and ran UI + chat checks on Realme RMX3081 / Android 13 (see below).
+
 ## Pending live verification (needs user action)
 
 1. Sign in to the admin panel (Firebase admin account) → **Admin Models** → add a real provider key/model and enable it.

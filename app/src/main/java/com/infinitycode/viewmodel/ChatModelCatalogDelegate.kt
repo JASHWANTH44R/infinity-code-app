@@ -199,8 +199,12 @@ internal class ChatModelCatalogDelegate(
                 var noFreeNotice: String? = null
 
                 // First-run default selection: ONLY ever select a usableNow model
-                if (prefs.defaultCatalogModelId.isBlank() && savedProviders.isEmpty()) {
-                    val usablePick = ModelCatalogRepository.pickFirstRunFreeDefault(cachedNow, savedProviders)
+                if (prefs.defaultCatalogModelId.isBlank()) {
+                    val usablePick = ModelCatalogRepository.pickFirstRunFreeDefault(
+                        cachedNow,
+                        savedProviders,
+                        IncludedModelsManager.currentDefaultModelId(),
+                    )
                     if (usablePick != null) {
                         prefsRepo.setDefaultCatalogModel(usablePick.providerId, usablePick.modelId)
                         EnvironmentCoordinator.appendLog(

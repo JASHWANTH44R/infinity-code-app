@@ -73,6 +73,32 @@ import com.infinitycode.viewmodel.ModelCatalogUiState
 import java.text.NumberFormat
 import java.util.Locale
 
+/** User-facing model name: admin displayName for included models, catalog modelName otherwise. */
+private fun modelDisplayLabel(
+    providerId: String,
+    modelId: String,
+    uiState: ModelCatalogUiState,
+    savedProviders: List<ProviderConfigEntity>,
+): String {
+    val catalogModel = uiState.models.firstOrNull {
+        it.providerId.equals(providerId, ignoreCase = true) &&
+            it.modelId.equals(modelId, ignoreCase = true)
+    }
+    if (catalogModel != null && catalogModel.modelName.isNotBlank()) return catalogModel.modelName
+    if (IncludedModels.isIncludedProvider(providerId)) {
+        uiState.includedModels.firstOrNull { it.id.equals(modelId, ignoreCase = true) }
+            ?.displayName
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+    }
+    val saved = savedProviders.firstOrNull {
+        it.id.equals(providerId, ignoreCase = true) ||
+            it.openCodeProviderId.equals(providerId, ignoreCase = true)
+    }
+    if (saved != null) return "${saved.name} · ${saved.modelId}"
+    return modelId
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ModelSettingsScreen(
@@ -224,13 +250,28 @@ fun ModelSettingsScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                            val globalDefaultLabel = if (
+                                uiState.defaultCatalogProviderId.isNotBlank() &&
+                                uiState.defaultCatalogModelId.isNotBlank()
+                            ) {
+                                modelDisplayLabel(
+                                    providerId = uiState.defaultCatalogProviderId,
+                                    modelId = uiState.defaultCatalogModelId,
+                                    uiState = uiState,
+                                    savedProviders = savedProviders,
+                                )
+                            } else {
+                                savedProviders.firstOrNull { it.isDefault }?.let { saved ->
+                                    modelDisplayLabel(
+                                        providerId = saved.openCodeProviderId,
+                                        modelId = saved.modelId,
+                                        uiState = uiState,
+                                        savedProviders = savedProviders,
+                                    )
+                                } ?: "Automatic (OpenCode free model if available)"
+                            }
                             Text(
-                                text = "Global default: " + if (uiState.defaultCatalogProviderId.isNotBlank() && uiState.defaultCatalogModelId.isNotBlank()) {
-                                    "${uiState.defaultCatalogProviderId} / ${uiState.defaultCatalogModelId}"
-                                } else {
-                                    savedProviders.firstOrNull { it.isDefault }?.let { "${it.openCodeProviderId} / ${it.modelId}" }
-                                        ?: "Automatic (OpenCode free model if available)"
-                                },
+                                text = "Global default: $globalDefaultLabel",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             if (!uiState.activeProjectId.isNullOrBlank()) {
@@ -252,8 +293,14 @@ fun ModelSettingsScreen(
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = "Project (${uiState.activeProjectName ?: uiState.activeProjectId}): " +
-                                                (activeProjectOverride?.let { "${it.openCodeProviderId} / ${it.modelId}" }
-                                                    ?: "Inherits global default"),
+                                                (activeProjectOverride?.let {
+                                                    modelDisplayLabel(
+                                                        providerId = it.openCodeProviderId,
+                                                        modelId = it.modelId,
+                                                        uiState = uiState,
+                                                        savedProviders = savedProviders,
+                                                    )
+                                                } ?: "Inherits global default"),
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                     }

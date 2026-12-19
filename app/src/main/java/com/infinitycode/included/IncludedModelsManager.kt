@@ -101,6 +101,10 @@ object IncludedModelsManager {
     /** Snapshot used by OpenCode config generation (empty when not initialized/configured). */
     fun currentEnabledModels(): List<IncludedModel> = _state.value.enabledModels
 
+    /** Explicit admin-chosen default model id, only if that model is enabled. */
+    fun currentDefaultModelId(): String? =
+        _state.value.models.firstOrNull { it.enabled && it.isDefault }?.id
+
     fun requestRefresh() {
         if (!initialized || !authClient.isConfigured) return
         scope.launch { refreshInternal() }

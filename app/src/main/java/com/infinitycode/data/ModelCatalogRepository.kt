@@ -233,12 +233,20 @@ class ModelCatalogRepository(
             )
 
         /**
-         * Selects the best first-run default model strictly from models that are [isUsableNow].
+         * Selects the best default model strictly from models that are [isUsableNow].
+         *
+         * Priority:
+         * 0. An explicit admin-chosen default (adminModels.isDefault = true), if still enabled/present.
+         * 1. OpenCode's own built-in free model.
+         * 2. Admin-provided models (provider `infinity-included`).
+         * 3. BYOK / user-keyed provider models.
+         *
          * Never selects an unconnected third-party provider even if its listed price is zero.
          */
         fun pickFirstRunFreeDefault(
             models: List<CachedCatalogModelEntity>,
             savedProviders: List<ProviderConfigEntity> = emptyList(),
+            adminDefaultModelId: String? = null,
         ): CachedCatalogModelEntity? {
             val eligibleUsable = models.filter { m ->
                 isUsableNow(m, savedProviders) &&
@@ -247,9 +255,18 @@ class ModelCatalogRepository(
                     !m.status.equals("sunset", ignoreCase = true)
             }
             if (eligibleUsable.isEmpty()) return null
+            if (!adminDefaultModelId.isNullOrBlank()) {
+                eligibleUsable.firstOrNull {
+                    IncludedModels.isIncludedProvider(it.providerId) && it.modelId == adminDefaultModelId
+                }?.let { return it }
+            }
             return eligibleUsable.firstOrNull { isOpenCodeBuiltInProvider(it.providerId) && it.isFree }
+                ?: eligibleUsable.firstOrNull { IncludedModels.isIncludedProvider(it.providerId) }
+                ?: eligibleUsable.firstOrNull {
+                    !isOpenCodeBuiltInProvider(it.providerId) &&
+                        !IncludedModels.isIncludedProvider(it.providerId)
+                }
                 ?: eligibleUsable.firstOrNull { it.isFree }
-                ?: eligibleUsable.firstOrNull { isOpenCodeBuiltInProvider(it.providerId) }
                 ?: eligibleUsable.first()
         }
 
