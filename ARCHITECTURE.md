@@ -131,7 +131,8 @@ any upstream error text returned to a caller and are never logged.
   read (`GET /rest/v1/adminModels?select=id,displayName,enabled,dailyTokenQuotaPerUser,createdAt`)
   and resubscribes with exponential backoff (1 s → 30 s).
 - Enabled models are merged into the existing catalog as provider
-  `infinity-included` / display name **"Included with your account"**, always
+  `infinity-included` / shared public display name **`INCLUDED_PROVIDER_DISPLAY_NAME` = "Infinity Models"**
+  (the internal provider id is never shown in the user-facing group label), always
   `usableNow = true`, with their daily quota shown (e.g. `500K tokens/day`). Disabled or
   deleted models disappear immediately from the merged list.
 - If Supabase/Realtime/REST is unreachable, cached included models remain visible with a

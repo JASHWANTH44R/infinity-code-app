@@ -4,7 +4,7 @@ Date: 2026-12-19
 Device: Realme RMX3081 (arm64-v8a), Android 13 (API 33)
 Supabase project: `infinity-code-models` — `https://ocqxiinuczgyjinjdmfk.supabase.co` (eu-central-1)
 Admin panel: https://infinitycode-30a61.web.app
-App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50474887401`, sha256 `6210fb7245b8f5397c87cbf53d739c733dfef38073df0c247476d7efbb87a9d8`)
+App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50476603026`, sha256 `5a302d0b0d9d738ba1de7d14c7d54e6a83e124d5f72a77312da981e0b7c07aa7`)
 
 ## Summary
 
@@ -29,8 +29,10 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | OpenCode free-model allowlist Realtime | PASS | Live INSERT/UPDATE/DELETE `postgres_changes` events received on `openCodeModelAllowlist`; test row cleaned up (allowlist empty by default) |
 | Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI, including `isDefault` and model metadata fields) |
 | Edge Function unit tests | PASS | 41/41 Node 26 tests (JWKS, providers incl. real metadata parsing, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`) |
-| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50474887401`: 573 tests, 0 failures, including `DefaultModelPriorityTest`, `OpenCodeFreeModelsTest`, `ComposerChipAndModelRowsTest` |
-| Debug APK build | PASS | GitHub Actions run `50474887401` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50476603026`: 574 tests, 0 failures, including `DefaultModelPriorityTest`, `OpenCodeFreeModelsTest`, `ComposerChipAndModelRowsTest` (Infinity Models labels for admin/OpenCode/BYOK) |
+| Debug APK build | PASS | GitHub Actions run `50476603026` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| “Infinity Models” group rename (picker + settings) | PASS (device) | Select Model filter chip `Infinity Models (1)`, section header `INFINITY MODELS`, subtitle `Infinity Models · 500K tokens/day · 1000K context · default`; Model Settings header `Infinity Models` (no `(infinity-included)` id) + `Infinity Models · 500K tokens/day`; no leftover “Included with your account” text. Verified light theme, dark theme, and 150% font scale |
+| Admin panel label consistency | PASS | Admin Models eyebrow updated to `Infinity Models`; hosting redeployed; admin tests assert new label and no old phrase |
 | Admin model metadata migration | PASS | `contextWindow`, `maxOutputTokens`, `supportsTools`, `supportsVision`, `supportsReasoning`, `status` columns applied live; existing admin model backfilled with real provider metadata (`contextWindow=1000000`, `supportsTools=true`) and verified via authenticated REST |
 | Composer chip shows model name (admin + OpenCode free) | PASS (device) | Admin selected: chip shows `claude-opus-5-5` (not “Included with your account…”); OpenCode free selected: chip updates to `DeepSeek V4.1 Flash 1214 Free` + Free badge. BYOK not configured on device (no saved provider key); covered by unit/Compose tests |
 | Model Settings rows consistent + real metadata | PASS (device) | Admin row shows `Included · 500K tokens/day`, `Context: 1,000,000`, `Tools`, disabled `Set Default` (current default); OpenCode free row shows `Context: 200,000`, `Max out: 32,000`, `Tools`, `Status: active`, enabled `Set Default`. Missing admin fields (`Max out`, `Status`, etc.) are omitted cleanly, never fabricated |
@@ -130,12 +132,27 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
   - `docs/screenshots/model_settings_longname_after.png` (temporary long admin display name truncated, count still visible; display name restored to `claude-opus-5-5`).
 - **Pass/fail**: Admin panel 42/42 PASS, Edge Functions 41/41 PASS, Android unit tests 573/573 PASS, CI debug APK build PASS, device checks PASS (BYOK device switch N/A — no BYOK key configured; covered by tests). Existing screenshots from earlier picker fix remain in `docs/screenshots/`.
 
+## UI rename: “Included with your account” → “Infinity Models” (2026-12-19)
+
+- **Single shared label**: `INCLUDED_PROVIDER_DISPLAY_NAME = "Infinity Models"` in `IncludedModels.kt`; removed the duplicate `INCLUDED_PROVIDER_LABEL` literal in `ModelPickerSheet.kt`. The internal provider id `infinity-included` is unchanged in code/data.
+- **Select Model sheet**: filter chip, uppercase section header, and per-model subtitle all derive from the shared label (`Infinity Models (1)`, `INFINITY MODELS`, `Infinity Models · 500K tokens/day · 1000K context · default`); ellipsis handling remains.
+- **Model Settings**: included group header displays only `Infinity Models` (no parenthetical internal id; still `weight(1f)` + ellipsis with count visible); row note is `Infinity Models · 500K tokens/day` (quota retained).
+- **Admin panel**: Admin Models eyebrow changed from `Included with your account` to `Infinity Models`; hosting redeployed to `https://infinitycode-30a61.web.app`; admin tests 42/42 pass.
+- **Tests added**: picker/Model Settings label assertions in `ComposerChipAndModelRowsTest` (old phrase absent, `Infinity Models` present, no internal id in picker/header), plus admin HTML assertion.
+- **Device verification (Realme RMX3081, Android 13 / API 33)**:
+  - Light theme, default font: picker filter chip `Infinity Models (1)`, section header `INFINITY MODELS`, subtitle `Infinity Models · 500K tokens/day · 1000K context · default`; Model Settings header `Infinity Models` with `1 model` count and row note `Infinity Models · 500K tokens/day`; no leftover old phrase or internal id in these labels.
+  - Large font (`font_scale 1.5`): both screens still show `Infinity Models`; picker chip fits without truncation and counts remain visible; font restored to 1.0.
+  - Dark theme: both picker and Model Settings verified with `Infinity Models` labels; theme restored to Light.
+  - Defaults/filtering/selection unchanged; `claude-opus-5-5` remains default and selectable.
+  - Before/after screenshots: `docs/screenshots/infinity_models_picker_before.png`, `infinity_models_picker_after.png`, `infinity_models_picker_largefont_after.png`, `infinity_models_picker_dark_after.png`, `infinity_models_settings_before.png`, `infinity_models_settings_after.png`, `infinity_models_settings_largefont_after.png`, `infinity_models_settings_dark_after.png`.
+- **Pass/fail**: Admin panel 42/42 PASS, Edge Functions 41/41 PASS, Android unit tests 574/574 PASS, CI debug APK build PASS, device checks PASS.
+
 ## Pending live verification (needs user action)
 
 1. Sign in to the admin panel (Firebase admin account) → **Admin Models** → add a real provider key/model and enable it.
    - Also open the new **OpenCode Free Models** tab, add exact OpenCode model ID(s) you want visible, and enable them (the allowlist starts empty by design).
 2. With that enabled model, verify:
-   - model appears in the app picker under **Included with your account** within seconds (Realtime),
+   - model appears in the app picker under **Infinity Models** within seconds (Realtime),
    - chat streams through the proxy and usage increments in `usage`,
    - exceeding the quota shows the exact message,
    - disabling the model removes it from the picker and rejects in-flight/new requests,
