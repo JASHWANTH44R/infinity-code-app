@@ -136,8 +136,11 @@ object AppUpdateDownloader {
 
     fun buildInstallerIntent(context: Context, apkFile: File): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME_TYPE)
+        // Explicit installer action so Android resolves to the system Package Installer directly
+        // instead of showing a generic "Open with" chooser (other apps also register APK MIME).
+        return Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = uri
+            type = APK_MIME_TYPE
             clipData = ClipData.newRawUri("Infinity Code update", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
