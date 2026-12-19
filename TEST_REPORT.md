@@ -4,7 +4,7 @@ Date: 2026-12-19
 Device: Realme RMX3081 (arm64-v8a), Android 13 (API 33)
 Supabase project: `infinity-code-models` — `https://ocqxiinuczgyjinjdmfk.supabase.co` (eu-central-1)
 Admin panel: https://infinitycode-30a61.web.app
-App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50469211359`, sha256 `abe5d498866750ed71c24057956b9ed6980c8abe72eb4c219f1a55ced7653d7a`)
+App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Actions artifact `InfinityCode-debug-apk`, run `50474887401`, sha256 `6210fb7245b8f5397c87cbf53d739c733dfef38073df0c247476d7efbb87a9d8`)
 
 ## Summary
 
@@ -27,10 +27,14 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Health / keep-warm endpoint | PASS | HTTP 200 `{ok:true, db:"ok"}` |
 | OpenCode free-model allowlist schema + RLS | PASS | Table `openCodeModelAllowlist` live; unauth read 401, auth read 200 `[]`, auth insert 403 |
 | OpenCode free-model allowlist Realtime | PASS | Live INSERT/UPDATE/DELETE `postgres_changes` events received on `openCodeModelAllowlist`; test row cleaned up (allowlist empty by default) |
-| Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI, including `isDefault`) |
-| Edge Function unit tests | PASS | 40/40 Node 26 tests (JWKS, providers, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`) |
-| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50469211359`: 569 tests, 0 failures, including `DefaultModelPriorityTest` and `OpenCodeFreeModelsTest` |
-| Debug APK build | PASS | GitHub Actions run `50469211359` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Admin panel unit/DOM tests | PASS | 42/42 Node tests (Admin Models + OpenCode Free Models validation/UI, including `isDefault` and model metadata fields) |
+| Edge Function unit tests | PASS | 41/41 Node 26 tests (JWKS, providers incl. real metadata parsing, allowlist CRUD, proxy, batch admin CRUD, `setDefaultAdminModel`) |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run `50474887401`: 573 tests, 0 failures, including `DefaultModelPriorityTest`, `OpenCodeFreeModelsTest`, `ComposerChipAndModelRowsTest` |
+| Debug APK build | PASS | GitHub Actions run `50474887401` `Build debug APK` green; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
+| Admin model metadata migration | PASS | `contextWindow`, `maxOutputTokens`, `supportsTools`, `supportsVision`, `supportsReasoning`, `status` columns applied live; existing admin model backfilled with real provider metadata (`contextWindow=1000000`, `supportsTools=true`) and verified via authenticated REST |
+| Composer chip shows model name (admin + OpenCode free) | PASS (device) | Admin selected: chip shows `claude-opus-5-5` (not “Included with your account…”); OpenCode free selected: chip updates to `DeepSeek V4.1 Flash 1214 Free` + Free badge. BYOK not configured on device (no saved provider key); covered by unit/Compose tests |
+| Model Settings rows consistent + real metadata | PASS (device) | Admin row shows `Included · 500K tokens/day`, `Context: 1,000,000`, `Tools`, disabled `Set Default` (current default); OpenCode free row shows `Context: 200,000`, `Max out: 32,000`, `Tools`, `Status: active`, enabled `Set Default`. Missing admin fields (`Max out`, `Status`, etc.) are omitted cleanly, never fabricated |
+| Section header overflow (default + large font + long name) | PASS (device) | `Included with your account (infinity-included)` + `1 model` and `opencode (opencode)` + `1 model` fully visible at default and 150% font scale; temporary long admin display name truncated to 2 lines while header count stayed fully visible; name restored to `claude-opus-5-5` |
 | Live admin add-model with real provider key | PASS | Live model `claude-opus-5-5` (`custom` / `deepseek-v4-flash:free` @ `https://tokenharbor.ai/v1`) present & enabled |
 | Live proxy chat (non-stream) | PASS | `POST /functions/v1/chat-proxy/v1/chat/completions` -> 200, assistant content `OK`, usage 7 tokens |
 | Live proxy chat (stream) | PASS | `stream:true` -> 200 `text/event-stream`, 9 `data:` chunks, ends with `[DONE]` |
@@ -112,6 +116,19 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
   - **Settings summary**: Model Settings card subtitle shows `Default: claude-opus-5-5` (previously raw UUID).
   - Before/after screenshots: `docs/screenshots/model_picker_before.png`, `model_picker_after.png`, `model_settings_after.png`, `settings_summary_after.png`, `model_picker_largefont_after.png` (also in `/sdcard/Download/ic_*.png`).
 - **Default priority / admin default**: unit tests `DefaultModelPriorityTest` pass (OpenCode free > admin-provided > BYOK; explicit admin default overrides); admin panel **Set as default / Clear default** action deployed (admin-models v5) with live single-default RPC `set_admin_model_default` and unique single-default index. Fresh-install behavior covered by unit test; existing device already had a saved default from earlier, so its data was not cleared on-device.
+
+## Composer chip / Model Settings rows / section header fixes (2026-12-19)
+
+- **Composer chip**: chip now reads `ChatScreenUiState.activeModelName` (resolved `ActiveModelTarget.modelDisplayName` = actual selected model displayName, never provider/group label); old provider-prefixed labels fall back to the segment after ` · `. Composer chip always shows the model name (ellipsis when constrained); long-press still opens `FullModelNameDialog` with full name + raw `provider/model` id + context window. Applied to admin-provided, OpenCode free, and BYOK resolution paths.
+- **Model Settings rows**: admin-provided models now carry optional real metadata (`contextWindow`, `maxOutputTokens`, `supportsTools`, `supportsVision`, `supportsReasoning`, `status`) fetched from the provider `/models` response (never invented; absent fields stay null/omitted). Admin Models panel displays these metadata badges and preserves them on add; live `claude-opus-5-5` was backfilled from real TokenHarbor `/models` data (`context_length: 1000000`, `tool_call: true`) and app REST select includes the new columns. Every usable model row now exposes the same `Set Default` button slot (disabled when it is already the current default, enabled otherwise).
+- **Section header overflow**: group header `Row` now gives the label `Modifier.weight(1f)`, `maxLines = 1`, `TextOverflow.Ellipsis`, and the count text no weight with `maxLines = 1`, `softWrap = false`, so the count always stays fully visible. Applied to both included and OpenCode groups.
+- **Tests added**: `ComposerChipAndModelRowsTest` (composer chip model name for admin/OpenCode/BYOK + long-press dialog; group header count bounds at 150% font with long label; row metadata and Set Default action slots), `IncludedModelsTest` (metadata parse/cache/entity + REST select fields), Edge provider metadata parsing tests and admin-model form metadata tests.
+- **Device (Realme RMX3081, Android 13 / API 33)**: installed final APK `6210fb72…`, verified before/after screenshots:
+  - `docs/screenshots/composer_chip_before.png` → `composer_chip_after_admin.png` (`claude-opus-5-5`) → `composer_chip_after_free.png` (`DeepSeek V4.1 Flash 1214 Free`).
+  - `docs/screenshots/model_settings_rows_before.png` → `model_settings_rows_after.png` (admin row metadata + `Set Default`; count visible).
+  - `docs/screenshots/model_settings_header_largefont_after.png` (font_scale 1.5: header label + `1 model` count fully visible; font restored to 1.0).
+  - `docs/screenshots/model_settings_longname_after.png` (temporary long admin display name truncated, count still visible; display name restored to `claude-opus-5-5`).
+- **Pass/fail**: Admin panel 42/42 PASS, Edge Functions 41/41 PASS, Android unit tests 573/573 PASS, CI debug APK build PASS, device checks PASS (BYOK device switch N/A — no BYOK key configured; covered by tests). Existing screenshots from earlier picker fix remain in `docs/screenshots/`.
 
 ## Pending live verification (needs user action)
 

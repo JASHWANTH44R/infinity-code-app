@@ -234,6 +234,18 @@ distinct from Admin Models / the paid proxy above:
 - **Offline**: the app uses the last cached allowlist with the cached OpenCode catalog;
   Realtime reconnects/reconciles automatically and REST failures keep cached entries.
 
+## Model labels, admin metadata, and Settings layout
+
+- Composer model chip displays `ActiveModelTarget.modelDisplayName` (the selected model's
+  real `displayName`, never the provider/group label); long-press opens the full-name dialog.
+- Admin-provided models may store optional real metadata from provider `/models` responses:
+  `contextWindow`, `maxOutputTokens`, `supportsTools`, `supportsVision`, `supportsReasoning`,
+  `status`. These propagate to the app cache, OpenCode config (`limit`, `tool_call`,
+  `reasoning`, `attachment`), and Model Settings notes; missing values stay null and are omitted.
+- Model Settings rows share one `CatalogModelRow` layout and always expose the `Set Default`
+  action slot; group headers give the label weight + ellipsis and keep the `N model(s)` count
+  unweighted so it never overflows at large font sizes.
+
 ## Default model priority and explicit admin default
 
 - On first run / when no global default is saved, `ModelCatalogRepository.pickFirstRunFreeDefault`
