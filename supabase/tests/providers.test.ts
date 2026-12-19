@@ -6,6 +6,7 @@ import {
   createAnthropicToOpenAiStream,
   emptyUsage,
   extractOpenAiUsage,
+  listProviderModels,
   normaliseCustomBaseUrl,
   validateProviderKey,
 } from "../functions/_shared/providers.ts";
@@ -100,6 +101,72 @@ test("validateProviderKey validates a custom provider through its base URL", asy
   );
   assert.equal(bad.ok, false);
   assert.match(bad.message || "", /https/i);
+});
+
+test("listProviderModels fetches and normalises models from an OpenAI-compatible endpoint", async () => {
+  let calledUrl = "";
+  let authHeader = "";
+  const fakeFetch = (async (url: string, init?: RequestInit) => {
+    calledUrl = String(url);
+    authHeader = String((init?.headers as Record<string, string>)?.Authorization || "");
+    return new Response(
+      JSON.stringify({
+        object: "list",
+        data: [
+          { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" },
+          { id: "gpt-5-mini", display_name: "GPT-5 mini" },
+          { id: "deepseek-v4.1-flash" },
+        ],
+      }),
+      { status: 200 },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await listProviderModels(
+    "custom",
+    "sk-custom-key",
+    fakeFetch,
+    "https://tokenharbor.ai/v1/",
+  );
+  assert.equal(result.ok, true);
+  assert.equal(calledUrl, "https://tokenharbor.ai/v1/models");
+  assert.equal(authHeader, "Bearer sk-custom-key");
+  assert.deepEqual(result.models?.map((model) => model.id), ["deepseek-v4.1-flash", "gpt-5-mini"]);
+  assert.equal(result.models?.[0].name, "DeepSeek V4.1 Flash");
+});
+
+test("listProviderModels supports Anthropic headers and Gemini-style models arrays", async () => {
+  let anthropicHeaders: Record<string, string> = {};
+  const anthropicFetch = (async (_url: string, init?: RequestInit) => {
+    anthropicHeaders = init?.headers as Record<string, string>;
+    return new Response(JSON.stringify({ data: [{ id: "claude-sonnet-4-5", display_name: "Claude Sonnet 4.5" }] }), {
+      status: 200,
+    });
+  }) as unknown as typeof fetch;
+  const anthropic = await listProviderModels("anthropic", "sk-ant", anthropicFetch);
+  assert.equal(anthropic.ok, true);
+  assert.equal(anthropicHeaders["x-api-key"], "sk-ant");
+  assert.equal(anthropicHeaders["anthropic-version"], "2023-06-01");
+  assert.equal(anthropic.models?.[0].id, "claude-sonnet-4-5");
+
+  const geminiFetch = (async () =>
+    new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash" }] }), { status: 200 })) as unknown as typeof fetch;
+  const gemini = await listProviderModels("gemini", "gm-key", geminiFetch);
+  assert.equal(gemini.ok, true);
+  assert.deepEqual(gemini.models?.map((model) => model.id), ["gemini-2.5-flash"]);
+});
+
+test("listProviderModels rejects invalid custom URLs and redacts provider errors", async () => {
+  const bad = await listProviderModels("custom", "sk-secret", fetch, "http://localhost:1234/v1");
+  assert.equal(bad.ok, false);
+  assert.match(bad.message || "", /https/i);
+
+  const failingFetch = (async () =>
+    new Response(JSON.stringify({ error: { message: "Invalid key sk-secret-123" } }), { status: 401 })) as unknown as typeof fetch;
+  const failed = await listProviderModels("openai", "sk-secret-123", failingFetch);
+  assert.equal(failed.ok, false);
+  assert.match(failed.message || "", /HTTP 401/);
+  assert.doesNotMatch(failed.message || "", /sk-secret-123/);
 });
 
 test("Anthropic request converts system, messages, tools and stop", () => {

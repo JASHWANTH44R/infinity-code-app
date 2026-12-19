@@ -114,6 +114,20 @@ class OpenCodeClientMilestone2Test {
         )
         assertTrue(statusRetry is OpenCodeStreamEvent.Status)
 
+        val statusFailure = client.parseSseEventJson(
+            """{"id":"evt_12b","type":"session.status","data":{"sessionID":"ses_abc","status":{"type":"failed","error":{"type":"provider","message":"Daily limit reached for this model","status":429}}}}""",
+            target,
+        ) as OpenCodeStreamEvent.Failed
+        assertTrue(statusFailure.message.contains("Daily limit reached"))
+        assertEquals(429, statusFailure.httpStatus)
+
+        val directSessionError = client.parseSseEventJson(
+            """{"id":"evt_12c","type":"session.error","data":{"sessionID":"ses_abc","error":{"type":"provider","message":"Provider returned no response","status":502}}}""",
+            target,
+        ) as OpenCodeStreamEvent.Failed
+        assertEquals("Provider returned no response", directSessionError.message)
+        assertEquals(502, directSessionError.httpStatus)
+
         val otherSessionIdle = client.parseSseEventJson(
             """{"id":"evt_13","type":"session.idle","data":{"sessionID":"ses_other"}}""",
             target,

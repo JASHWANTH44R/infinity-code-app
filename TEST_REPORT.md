@@ -26,7 +26,7 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Realtime adminModels update | PASS | Anonymous session joined `realtime:public:adminModels` and received `postgres_changes` UPDATE |
 | Health / keep-warm endpoint | PASS | HTTP 200 `{ok:true, db:"ok"}` |
 | Admin panel unit/DOM tests | PASS | 41/41 Node tests (including custom provider validation) |
-| Edge Function unit tests | PASS | 33/33 Node 26 tests (JWKS, provider adapters, custom base URL, proxy, admin CRUD) |
+| Edge Function unit tests | PASS | 38/38 Node 26 tests (JWKS, provider adapters/model listing, custom base URL, proxy, admin CRUD) |
 | Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50451286458: `:app:testDebugUnitTest` BUILD SUCCESSFUL (560 tests, including new `IncludedModelsTest`) |
 | Debug APK build | PASS | GitHub Actions run 50451286458 `Build debug APK` job BUILD SUCCESSFUL; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
 | Live admin add-model with real provider key | PENDING | Needs a real provider API key entered in the admin panel |
@@ -71,6 +71,12 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 - Android + APK: GitHub Actions `CI — Build & Test` (run `50451286458`) → unit tests and debug APK both green.
 - Live backend checks: Node script against `https://ocqxiinuczgyjinjdmfk.supabase.co` (results above).
 - Admin panel Hosting: deployed to `https://infinitycode-30a61.web.app`; live JS contains the Supabase URL/publishable key and CSP allows `https://*.supabase.co`.
+
+## Follow-up fixes (chat stuck on “Running”)
+
+- OpenCode SSE parser now handles `session.status` `failed`/`error`, `session.error`, and `message.failed` as typed failures (so provider 402/429/502 errors surface instead of leaving the UI on “Running”).
+- Included-model credential/config sync now runs only when the selected target is the hidden included provider, so BYOK/OpenCode free-model turns are never delayed by Supabase auth/network.
+- Added regression tests in `OpenCodeClientMilestone2Test`.
 
 ## Pending live verification (needs user action)
 

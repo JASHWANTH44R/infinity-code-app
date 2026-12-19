@@ -299,6 +299,110 @@ test("create supports the custom OpenAI-compatible provider and stores realBaseU
   }
 });
 
+test("fetchProviderModels lists custom provider models without saving anything", async () => {
+  clearFirebaseJwksCache();
+  const { key, token } = await adminToken();
+  const mock = mockFetch((call) => {
+    if (call.url === FIREBASE_JWKS_URL) return jsonFetchResponse({ keys: [key.publicJwk] });
+    if (call.url === "https://tokenharbor.ai/v1/models") {
+      return jsonFetchResponse({
+        data: [
+          { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" },
+          { id: "gpt-4.1-mini" },
+        ],
+      });
+    }
+    return null;
+  });
+  try {
+    const res = await handleAdminModels(
+      adminRequest(
+        {
+          action: "fetchProviderModels",
+          realProvider: "custom",
+          realBaseUrl: "https://tokenharbor.ai/v1",
+          realApiKey: "sk-live-secret",
+        },
+        token,
+      ),
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.models.map((model: any) => model.id), ["deepseek-v4.1-flash", "gpt-4.1-mini"]);
+    assert.doesNotMatch(JSON.stringify(body), /sk-live-secret/);
+    assert.equal(mock.calls.some((call) => call.url.includes("/rest/v1/")), false);
+    const providerCall = mock.calls.find((call) => call.url === "https://tokenharbor.ai/v1/models");
+    assert.equal(providerCall?.headers.authorization, "Bearer sk-live-secret");
+  } finally {
+    clearFirebaseJwksCache();
+    mock.restore();
+  }
+});
+
+test("createMany validates once and adds all selected models with the same key/base URL", async () => {
+  clearFirebaseJwksCache();
+  const { key, token } = await adminToken();
+  let providerCalls = 0;
+  let nextId = 0;
+  const secretRows: Record<string, unknown>[] = [];
+  const modelRows: Record<string, unknown>[] = [];
+  const mock = mockFetch((call) => {
+    if (call.url === FIREBASE_JWKS_URL) return jsonFetchResponse({ keys: [key.publicJwk] });
+    if (call.url.startsWith("https://tokenharbor.ai/v1/chat/completions")) {
+      providerCalls += 1;
+      return jsonFetchResponse({ id: "ok", choices: [] });
+    }
+    if (call.url.endsWith("/rest/v1/adminModels") && call.method === "POST") {
+      nextId += 1;
+      const row = {
+        id: `00000000-0000-4000-8000-00000000000${nextId}`,
+        displayName: (call.body as Record<string, unknown>).displayName,
+        enabled: false,
+        dailyTokenQuotaPerUser: 500000,
+        createdAt: "2026-12-19T00:00:00.000Z",
+      };
+      modelRows.push(call.body as Record<string, unknown>);
+      return jsonFetchResponse([row]);
+    }
+    if (call.url.endsWith("/rest/v1/adminModelSecrets") && call.method === "POST") {
+      secretRows.push(call.body as Record<string, unknown>);
+      return jsonFetchResponse([{ modelId: (call.body as Record<string, unknown>).modelId }]);
+    }
+    return null;
+  });
+  try {
+    const res = await handleAdminModels(
+      adminRequest(
+        {
+          action: "createMany",
+          displayName: "TokenHarbor",
+          enabled: false,
+          dailyTokenQuotaPerUser: 500000,
+          realProvider: "custom",
+          realBaseUrl: "https://tokenharbor.ai/v1",
+          realModelIds: ["deepseek-v4.1-flash", "gpt-4.1-mini"],
+          realApiKey: "sk-tokenharbor-secret",
+        },
+        token,
+      ),
+    );
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.models.length, 2);
+    assert.equal(body.models[0].displayName, "TokenHarbor · deepseek-v4.1-flash");
+    assert.equal(body.models[1].displayName, "TokenHarbor · gpt-4.1-mini");
+    assert.doesNotMatch(JSON.stringify(body), /sk-tokenharbor-secret/);
+    assert.equal(providerCalls, 1, "key should be validated once for the batch");
+    assert.equal(modelRows.length, 2);
+    assert.equal(secretRows.length, 2);
+    assert.ok(secretRows.every((row) => row.realBaseUrl === "https://tokenharbor.ai/v1"));
+    assert.ok(secretRows.every((row) => row.realApiKey === "sk-tokenharbor-secret"));
+  } finally {
+    clearFirebaseJwksCache();
+    mock.restore();
+  }
+});
+
 test("create fails without saving when the provider rejects the key", async () => {
   clearFirebaseJwksCache();
   const { key, token } = await adminToken();

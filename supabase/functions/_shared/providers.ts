@@ -601,6 +601,119 @@ export function createAnthropicToOpenAiStream(
 }
 
 // ---------------------------------------------------------------------------
+// Provider model listing (admin panel "Fetch models")
+// ---------------------------------------------------------------------------
+
+export type ProviderModel = { id: string; name?: string };
+export type ProviderModelsResult = {
+  ok: boolean;
+  models?: ProviderModel[];
+  message?: string;
+};
+
+export async function listProviderModels(
+  providerId: string,
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch,
+  customBaseUrl?: string,
+): Promise<ProviderModelsResult> {
+  const provider = getProvider(providerId);
+  if (!provider) return { ok: false, message: `Unsupported provider: ${providerId}` };
+  const key = apiKey.trim();
+  if (!key) return { ok: false, message: "API key is required." };
+
+  let baseUrl: string;
+  try {
+    baseUrl = provider.id === "custom"
+      ? normaliseCustomBaseUrl(customBaseUrl || "")
+      : provider.baseUrl;
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Invalid base URL." };
+  }
+
+  const url = provider.kind === "anthropic"
+    ? `${baseUrl}/models?limit=100`
+    : `${baseUrl}/models`;
+  const headers: Record<string, string> = provider.kind === "anthropic"
+    ? {
+      "x-api-key": key,
+      "anthropic-version": ANTHROPIC_VERSION,
+      Accept: "application/json",
+    }
+    : {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+    };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const res = await fetchImpl(url, { method: "GET", headers, signal: controller.signal });
+    const bodyText = await res.text().catch(() => "");
+    if (!res.ok) {
+      const providerMessage = sanitizeProviderError(bodyText, key);
+      const lower = providerMessage.toLowerCase();
+      const accountHint = lower.includes("no active plan") || lower.includes("wallet balance") || lower.includes("pass") || lower.includes("request id")
+        ? " It is not a proxy/configuration error: this provider account or API key may need an active plan, wallet credits, or valid account permissions."
+        : "";
+      return {
+        ok: false,
+        message: `Provider rejected the model list request (HTTP ${res.status}): ${providerMessage}${accountHint}`,
+      };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch {
+      return { ok: false, message: "Provider returned an invalid model list." };
+    }
+    const candidates: unknown[] = Array.isArray(parsed)
+      ? parsed
+      : isRecord(parsed) && Array.isArray(parsed.data)
+      ? parsed.data
+      : isRecord(parsed) && Array.isArray(parsed.models)
+      ? parsed.models
+      : [];
+    const byId = new Map<string, ProviderModel>();
+    for (const item of candidates) {
+      if (typeof item === "string") {
+        const id = item.trim();
+        if (id) byId.set(id, { id });
+        continue;
+      }
+      if (!isRecord(item)) continue;
+      let id = String(item.id || item.model || item.name || "").trim();
+      if (!id) continue;
+      if (id.startsWith("models/")) id = id.slice("models/".length);
+      const rawName = item.display_name ?? item.displayName ?? item.name;
+      const name = typeof rawName === "string" && rawName.trim() && rawName.trim() !== id
+        ? rawName.trim()
+        : undefined;
+      const existing = byId.get(id);
+      if (existing?.name && !name) continue;
+      byId.set(id, name ? { id, name } : { id });
+    }
+    const models = Array.from(byId.values())
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .slice(0, 500);
+    if (models.length === 0) {
+      return { ok: false, message: "The provider returned no models." };
+    }
+    return { ok: true, models };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Network error";
+    return {
+      ok: false,
+      message: `Could not fetch models from ${provider.label}: ${
+        redactSecret(message, key).slice(0, 200)
+      }`,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Key validation (real test call before saving)
 // ---------------------------------------------------------------------------
 
@@ -685,9 +798,14 @@ export async function validateProviderKey(
       bodyText = await res.text().catch(() => "");
     }
     if (!res.ok) {
+      const providerMessage = sanitizeProviderError(bodyText, apiKey);
+      const lower = providerMessage.toLowerCase();
+      const accountHint = lower.includes("no active plan") || lower.includes("wallet balance") || lower.includes("pass")
+        ? " This provider is rejecting the account/key before the model call; check the provider dashboard, active plan, wallet balance and key permissions."
+        : "";
       return {
         ok: false,
-        message: `Provider rejected the key/model (HTTP ${res.status}): ${sanitizeProviderError(bodyText, apiKey)}`,
+        message: `Provider rejected the key/model (HTTP ${res.status}): ${providerMessage}${accountHint}`,
       };
     }
     // A 200 response proves the key and model work; we do not need the content.

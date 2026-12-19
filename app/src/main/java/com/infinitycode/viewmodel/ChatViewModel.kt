@@ -200,7 +200,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val thisJob = currentCoroutineContext()[Job]
             try {
-                runCatching { providerSyncDelegate.ensureIncludedCredentialFresh() }
                 block()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancelled before executeRealOpenCodeTurn handed the key to its stream job.
@@ -2080,6 +2079,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val draftToken = chatSnapshot.pendingDraftToken
         val turnDirectory = projectDirectory
         val currentTurnJob = currentCoroutineContext()[Job]
+
+        // 0. Included models need the hidden provider + fresh Supabase session credential in
+        // OpenCode before the session/model call. Only this provider path touches Supabase; BYOK
+        // and OpenCode free models are never blocked by an unreachable included-models backend.
+        if (IncludedModels.isIncludedProvider(target.openCodeProviderId)) {
+            runCatching {
+                providerConfigMutex.withLock {
+                    providerSyncDelegate.syncIncludedProviderToOpenCode()
+                }
+            }.onFailure { t ->
+                EnvironmentCoordinator.appendLog(
+                    "CHAT",
+                    "Included provider sync warning: ${t.javaClass.simpleName}",
+                    isError = true,
+                )
+            }
+        }
 
         // 1. If backed by a user-saved Room provider, sync config & encrypted credential to OpenCode.
         if (target.savedProvider != null) {

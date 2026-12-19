@@ -29,6 +29,7 @@ import {
   rpc,
 } from "../_shared/supabaseRest.ts";
 import {
+  listProviderModels,
   normaliseCustomBaseUrl,
   PROVIDER_LIST,
   validateProviderKey,
@@ -308,6 +309,135 @@ async function createModel(input: Record<string, unknown>): Promise<AdminModelVi
   return toView(model, new Set([model.id]));
 }
 
+async function fetchProviderModelsAction(
+  input: Record<string, unknown>,
+): Promise<{ models: { id: string; name?: string }[] }> {
+  const realProvider = requireProvider(input.realProvider);
+  const realApiKey = requireApiKey(input.realApiKey);
+  let realBaseUrl: string | undefined;
+  if (realProvider === "custom") {
+    const rawBaseUrl = typeof input.realBaseUrl === "string" ? input.realBaseUrl.trim() : "";
+    if (!rawBaseUrl) {
+      throw new AdminError(400, "invalid_input", "Base URL is required for a custom provider.");
+    }
+    try {
+      realBaseUrl = normaliseCustomBaseUrl(rawBaseUrl);
+    } catch (error) {
+      throw new AdminError(
+        400,
+        "invalid_input",
+        error instanceof Error ? error.message : "Invalid custom provider base URL.",
+      );
+    }
+  }
+  const result = await listProviderModels(realProvider, realApiKey, fetch, realBaseUrl);
+  if (!result.ok) {
+    throw new AdminError(400, "models_fetch_failed", result.message || "Could not fetch models.");
+  }
+  return { models: result.models || [] };
+}
+
+async function createManyModels(input: Record<string, unknown>): Promise<{ models: AdminModelView[] }> {
+  const displayName = requireString(input.displayName, "displayName", 1, 120);
+  const dailyTokenQuotaPerUser = requireQuota(input.dailyTokenQuotaPerUser);
+  const enabled = optionalBoolean(input.enabled, "enabled") ?? false;
+  const realProvider = requireProvider(input.realProvider);
+  const realApiKey = requireApiKey(input.realApiKey);
+
+  const rawIds = Array.isArray(input.realModelIds)
+    ? input.realModelIds
+    : typeof input.realModelId === "string"
+    ? [input.realModelId]
+    : [];
+  const seen = new Set<string>();
+  const realModelIds: string[] = [];
+  for (const rawId of rawIds) {
+    if (typeof rawId !== "string") continue;
+    const id = rawId.trim();
+    if (!id || id.length > 200 || seen.has(id)) continue;
+    seen.add(id);
+    realModelIds.push(id);
+    if (realModelIds.length >= 100) break;
+  }
+  if (realModelIds.length === 0) {
+    throw new AdminError(400, "invalid_input", "Select or enter at least one real model id.");
+  }
+
+  let realBaseUrl: string | null = null;
+  if (realProvider === "custom") {
+    const rawBaseUrl = typeof input.realBaseUrl === "string" ? input.realBaseUrl.trim() : "";
+    if (!rawBaseUrl) {
+      throw new AdminError(400, "invalid_input", "Base URL is required for a custom provider.");
+    }
+    try {
+      realBaseUrl = normaliseCustomBaseUrl(rawBaseUrl);
+    } catch (error) {
+      throw new AdminError(
+        400,
+        "invalid_input",
+        error instanceof Error ? error.message : "Invalid custom provider base URL.",
+      );
+    }
+  }
+
+  // Real test call with the first selected model validates the key before anything is saved.
+  const validation = await validateProviderKey(
+    realProvider,
+    realModelIds[0],
+    realApiKey,
+    fetch,
+    realBaseUrl || undefined,
+  );
+  if (!validation.ok) {
+    throw new AdminError(
+      400,
+      "key_validation_failed",
+      validation.message || "The provider key/model test call failed.",
+    );
+  }
+
+  const created: ModelRow[] = [];
+  try {
+    for (const modelId of realModelIds) {
+      const modelDisplayName = (
+        realModelIds.length === 1 ? displayName : `${displayName} · ${modelId}`
+      ).slice(0, 120);
+      const inserted = await insertRow<ModelRow[]>("adminModels", {
+        displayName: modelDisplayName,
+        enabled,
+        dailyTokenQuotaPerUser,
+      });
+      const model = Array.isArray(inserted) ? inserted[0] : (inserted as unknown as ModelRow);
+      if (!model || !model.id) throw new Error("Could not create the model row.");
+      await insertRow("adminModelSecrets", {
+        modelId: model.id,
+        realProvider,
+        realModelId: modelId,
+        realApiKey,
+        realBaseUrl,
+      });
+      created.push(model);
+    }
+  } catch (error) {
+    // Best-effort rollback of rows already inserted so a partial batch never remains.
+    for (const model of created) {
+      try {
+        await deleteRows(`adminModels?id=eq.${encodeURIComponent(model.id)}`);
+      } catch {
+        // ignore rollback failure
+      }
+    }
+    console.error("admin-models: batch create failed", {
+      count: created.length,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw new AdminError(500, "server_error", "Could not store the selected models securely.");
+  }
+
+  const keyIds = new Set(created.map((model) => model.id));
+  return { models: created.map((model) => toView(model, keyIds)) };
+}
+
 async function updateModel(input: Record<string, unknown>): Promise<AdminModelView> {
   const id = requireModelId(input.id);
   const patch: Record<string, unknown> = {};
@@ -426,6 +556,12 @@ export async function handleAdminModels(req: Request): Promise<Response> {
       case "create":
         result = { model: await createModel(body) };
         break;
+      case "createMany":
+        result = await createManyModels(body);
+        break;
+      case "fetchProviderModels":
+        result = await fetchProviderModelsAction(body);
+        break;
       case "update":
         result = { model: await updateModel(body) };
         break;
@@ -445,7 +581,7 @@ export async function handleAdminModels(req: Request): Promise<Response> {
       action,
       admin: String(claims.sub || "").slice(0, 64),
     });
-    return respond(req, result, action === "create" ? 201 : 200);
+    return respond(req, result, action === "create" || action === "createMany" ? 201 : 200);
   } catch (error) {
     if (error instanceof AdminError) {
       return errorResponse(req, error.status, error.code, error.message);

@@ -3255,29 +3255,46 @@ class OpenCodeClient(
                 // OpenCode backend also treats as turn end). NB `session.status` idle is NOT a
                 // terminal: it is also reported between busy periods, so ending on it could
                 // cut a turn short.
-                "session.idle" -> OpenCodeStreamEvent.Completed
                 "session.status" -> {
-                    val statusType = data.optJSONObject("status")?.optString("type", "").orEmpty()
-                    if (statusType == "retry") {
-                        OpenCodeStreamEvent.Status("Retrying…")
-                    } else {
-                        null
+                    val statusObj = data.optJSONObject("status")
+                    val statusType = statusObj?.optString("type", "").orEmpty()
+                    val statusError = statusObj?.optJSONObject("error")
+                        ?.optString("message", "")
+                        ?.ifBlank { statusObj.optJSONObject("error")?.optString("type", "") }
+                        .orEmpty()
+                    val topError = data.optJSONObject("error")?.optString("message", "")
+                        .orEmpty()
+                        .ifBlank { data.optString("error", "") }
+                    val detail = statusError.ifBlank { topError }
+                    when (statusType) {
+                        "retry" -> OpenCodeStreamEvent.Status(
+                            if (detail.isNotBlank()) "Retrying: ${detail.take(120)}" else "Retrying…",
+                        )
+                        "failed", "error" -> OpenCodeStreamEvent.Failed(
+                            message = detail.ifBlank { "OpenCode reported a provider failure." },
+                        )
+                        else -> null
                     }
                 }
                 "session.execution.succeeded" -> OpenCodeStreamEvent.Completed
                 "session.execution.interrupted" -> OpenCodeStreamEvent.Interrupted
-                "session.execution.failed", "session.step.failed" -> {
+                "session.error", "session.execution.failed", "session.step.failed", "message.failed" -> {
                     val errObj = data.optJSONObject("error")
+                        ?: root.optJSONObject("error")
                     val msg = errObj?.optString("message", "").orEmpty()
                         .ifBlank { errObj?.optString("type", "").orEmpty() }
+                        .ifBlank { data.optString("message", "").trim() }
+                        .ifBlank { root.optString("message", "").trim() }
                         .ifBlank { "OpenCode execution failed." }
                     val status = if (errObj != null && errObj.has("status") && !errObj.isNull("status")) {
                         errObj.optInt("status")
                     } else {
-                        null
+                        data.optInt("status", 0).takeIf { it > 0 }
+                            ?: root.optInt("status", 0).takeIf { it > 0 }
                     }
                     OpenCodeStreamEvent.Failed(message = msg, httpStatus = status)
                 }
+                "session.idle" -> OpenCodeStreamEvent.Completed
                 else -> null
             }
         } catch (_: Throwable) {
