@@ -13,6 +13,10 @@ import com.infinitycode.data.db.ProviderType
 import com.infinitycode.engine.OpenCodeAttachment
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.ProotRunner
+import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
+import com.infinitycode.included.INCLUDED_PROVIDER_ID
+import com.infinitycode.included.IncludedModels
+import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.model.LinuxDistro
 import com.infinitycode.security.LogRedactor
 import com.infinitycode.security.ProviderUrlValidator
@@ -44,6 +48,8 @@ internal class ChatProviderSyncDelegate(
     private val recomputeActiveModelBadge: () -> Unit,
     private val refreshModelCatalog: () -> Unit,
 ) {
+    @Volatile private var lastSyncedIncludedConfigSignature: String? = null
+    @Volatile private var lastSyncedIncludedToken: String? = null
 
     suspend fun fetchProviderModels(input: ProviderInput) {
         providerUiState.update {
@@ -416,6 +422,121 @@ internal class ChatProviderSyncDelegate(
                     password = serverPassword,
                 ).getOrThrow()
             }
+        }
+    }
+
+    /**
+     * Writes the hidden included-models provider into opencode.json, syncs the current
+     * Supabase session token into OpenCode's credential store, and reloads/restarts OpenCode
+     * only when the enabled model list actually changed. Real provider keys never enter this path.
+     */
+    suspend fun syncIncludedProviderToOpenCode() = withContext(Dispatchers.IO) {
+        if (!IncludedModels.isConfigured()) return@withContext
+        val models = IncludedModelsManager.currentEnabledModels()
+        val baseUrl = IncludedModels.chatProxyBaseUrl()
+        val signature = "$baseUrl|" + models.joinToString(",") { "${it.id}:${it.displayName}" }
+        val prefs = prefsRepo.getSnapshot()
+        val rootfs = prootRunner.rootfsDir(prefs.selectedDistro)
+        var wroteConfig = false
+        if (rootfs.exists()) {
+            val write = openCodeClient.writeOpenCodeConfig(
+                rootfsDir = rootfs,
+                providers = providerRepo.getAll(),
+                includedModels = models,
+            )
+            if (write.isFailure) {
+                val err = LogRedactor.redact(
+                    write.exceptionOrNull()?.message ?: "write failed",
+                    listOf(prefs.serverPassword),
+                )
+                EnvironmentCoordinator.appendLog(
+                    "MODELS",
+                    "Included provider config write failed: $err",
+                    isError = true,
+                )
+                return@withContext
+            }
+            wroteConfig = true
+        }
+        val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+        if (!health.isServerAlive) {
+            if (wroteConfig) lastSyncedIncludedConfigSignature = signature
+            return@withContext
+        }
+        val password = runCatching { prefsRepo.ensureServerPassword() }.getOrDefault("")
+        val token = IncludedModelsManager.session.value?.accessToken
+            ?: runCatching { IncludedModelsManager.ensureFreshAccessToken() }.getOrNull()
+        if (!token.isNullOrBlank() && token != lastSyncedIncludedToken) {
+            val credRes = openCodeClient.syncProviderCredential(
+                openCodeProviderId = INCLUDED_PROVIDER_ID,
+                label = INCLUDED_PROVIDER_DISPLAY_NAME,
+                apiKey = token,
+                port = health.port,
+                password = password,
+            )
+            if (credRes.isSuccess) {
+                lastSyncedIncludedToken = token
+            } else {
+                val err = LogRedactor.redact(
+                    credRes.exceptionOrNull()?.message ?: "credential sync failed",
+                    listOf(token, password),
+                )
+                EnvironmentCoordinator.appendLog(
+                    "MODELS",
+                    "Included provider credential sync failed: $err",
+                    isError = true,
+                )
+            }
+        }
+        val changed = lastSyncedIncludedConfigSignature != signature
+        if (changed) {
+            val reload = openCodeClient.reloadConfig(port = health.port, password = password)
+            if (reload.reloaded) {
+                EnvironmentCoordinator.appendLog(
+                    "MODELS",
+                    "Included models updated live (${models.size} enabled).",
+                )
+            } else {
+                val restarted = restartOpenCodeSafelyAndWait(prefs.selectedDistro)
+                EnvironmentCoordinator.appendLog(
+                    "MODELS",
+                    if (restarted) "OpenCode restarted to apply included model changes."
+                    else "OpenCode restart requested for included model changes.",
+                    isError = !restarted,
+                )
+            }
+            lastSyncedIncludedConfigSignature = signature
+        }
+    }
+
+    /** Ensures the hidden provider's bearer token matches the latest session before a chat turn. */
+    suspend fun ensureIncludedCredentialFresh() {
+        if (!IncludedModels.isConfigured()) return
+        val token = IncludedModelsManager.ensureFreshAccessToken() ?: return
+        if (token == lastSyncedIncludedToken) return
+        val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+        if (!health.isServerAlive) return
+        val prefs = prefsRepo.getSnapshot()
+        val password = runCatching { prefsRepo.ensureServerPassword() }.getOrDefault("")
+        val credRes = openCodeClient.syncProviderCredential(
+            openCodeProviderId = INCLUDED_PROVIDER_ID,
+            label = INCLUDED_PROVIDER_DISPLAY_NAME,
+            apiKey = token,
+            port = health.port,
+            password = password,
+        )
+        if (credRes.isSuccess) {
+            lastSyncedIncludedToken = token
+        } else {
+            val err = LogRedactor.redact(
+                credRes.exceptionOrNull()?.message ?: "credential sync failed",
+                listOf(token, password),
+            )
+            EnvironmentCoordinator.appendLog(
+                "MODELS",
+                "Included provider credential refresh failed: $err",
+                isError = true,
+            )
         }
     }
 

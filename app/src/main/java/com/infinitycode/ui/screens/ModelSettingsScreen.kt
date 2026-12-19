@@ -63,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.engine.ModelValidationResult
+import com.infinitycode.included.IncludedModelErrors
+import com.infinitycode.included.IncludedModels
+import com.infinitycode.included.IncludedModelsAvailability
 import com.infinitycode.ui.theme.ErrorRed
 import com.infinitycode.ui.theme.SuccessGreen
 import com.infinitycode.ui.theme.WarningAmber
@@ -137,6 +140,8 @@ fun ModelSettingsScreen(
             }
             .sortedWith(
                 compareByDescending<Pair<Pair<String, String>, List<CachedCatalogModelEntity>>> {
+                    IncludedModels.isIncludedProvider(it.first.first)
+                }.thenByDescending {
                     com.infinitycode.data.ModelCatalogRepository.isOpenCodeBuiltInProvider(it.first.first)
                 }.thenByDescending {
                     it.second.any { m -> m.isFree }
@@ -282,6 +287,35 @@ fun ModelSettingsScreen(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         ) { Text("Add Key", style = MaterialTheme.typography.labelSmall) }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.includedAvailability == IncludedModelsAvailability.UNAVAILABLE &&
+                    uiState.includedModels.any { it.enabled }
+                ) {
+                    item(key = "included_models_unavailable_banner") {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("model_settings_included_unavailable"),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = IncludedModelErrors.TEMPORARILY_UNAVAILABLE_MESSAGE,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                uiState.includedError?.takeIf { it.isNotBlank() }?.let { detail ->
+                                    Text(
+                                        text = detail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
                                 }
                             }
                         }
@@ -558,9 +592,18 @@ fun ModelSettingsScreen(
                             ) {
                                 Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     val usableNow = com.infinitycode.data.ModelCatalogRepository.isUsableNow(model, savedProviders)
+                                    val isIncluded = IncludedModels.isIncludedProvider(model.providerId)
+                                    val includedModel = if (isIncluded) {
+                                        uiState.includedModels.firstOrNull { it.id == model.modelId && it.enabled }
+                                    } else null
                                     CatalogModelRow(
                                         model = model,
                                         usableNow = usableNow,
+                                        includedQuotaLabel = includedModel?.let {
+                                            IncludedModels.formatDailyQuota(it.dailyTokenQuotaPerUser)
+                                        },
+                                        includedUnavailable = isIncluded &&
+                                            uiState.includedAvailability == IncludedModelsAvailability.UNAVAILABLE,
                                         isGlobalDefault = uiState.defaultCatalogProviderId.equals(model.providerId, true) &&
                                             uiState.defaultCatalogModelId.equals(model.modelId, true),
                                         isProjectOverride = activeProjectOverride != null &&
@@ -601,6 +644,8 @@ private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 private fun CatalogModelRow(
     model: CachedCatalogModelEntity,
     usableNow: Boolean,
+    includedQuotaLabel: String? = null,
+    includedUnavailable: Boolean = false,
     isGlobalDefault: Boolean,
     isProjectOverride: Boolean,
     hasActiveProject: Boolean,
@@ -652,6 +697,21 @@ private fun CatalogModelRow(
                     )
                 }
             }
+            if (includedQuotaLabel != null) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.testTag("included_badge_${model.modelId}"),
+                ) {
+                    Text(
+                        text = "Included",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
             if (!usableNow) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -696,6 +756,8 @@ private fun CatalogModelRow(
 
         // Capability & cost notes rendered STRICTLY from real OpenCode metadata (never hardcoded)
         val notes = buildList {
+            includedQuotaLabel?.let { add("Included · $it") }
+            if (includedUnavailable) add("Temporarily unavailable")
             model.contextWindow?.let { add("Context: ${nf.format(it)}") }
             model.maxOutputTokens?.let { add("Max out: ${nf.format(it)}") }
             if (model.costInputPerMillion != null && model.costOutputPerMillion != null && !model.isFree) {

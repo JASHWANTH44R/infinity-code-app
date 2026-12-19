@@ -6,6 +6,22 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// Public Supabase backend config (project URL + publishable/anon key). These are safe to ship
+// in the APK by design; the service-role key and all real provider keys live ONLY in the
+// Supabase Edge Functions environment / secret table. Override with -PsupabaseUrl=... and
+// -PsupabasePublishableKey=... (or SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY env vars).
+fun buildConfigString(value: String): String =
+  "\"" + value.trim().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val supabaseUrlValue: String = providers.gradleProperty("supabaseUrl")
+  .orElse(providers.environmentVariable("SUPABASE_URL"))
+  .orElse("")
+  .get()
+val supabasePublishableKeyValue: String = providers.gradleProperty("supabasePublishableKey")
+  .orElse(providers.environmentVariable("SUPABASE_PUBLISHABLE_KEY"))
+  .orElse("")
+  .get()
+
 android {
   namespace = "com.infinitycode"
   // Sora Editor 0.24.7 (the attached source drop) is published against API 37.
@@ -19,6 +35,8 @@ android {
     versionName = "1.0.34"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
+    buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrlValue))
+    buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", buildConfigString(supabasePublishableKeyValue))
     buildConfigField("boolean", "PUSH_FCM_SUPPORTED", "true")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

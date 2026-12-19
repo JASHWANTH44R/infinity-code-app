@@ -49,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,6 +62,9 @@ import androidx.compose.ui.unit.dp
 import com.infinitycode.data.ModelCatalogRepository
 import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProviderConfigEntity
+import com.infinitycode.included.IncludedModelErrors
+import com.infinitycode.included.IncludedModels
+import com.infinitycode.included.IncludedModelsAvailability
 import com.infinitycode.model.OpenCodeLifecyclePhase
 import com.infinitycode.model.RuntimeHealthState
 import com.infinitycode.ui.models.ModelPickerEntry
@@ -124,11 +128,23 @@ internal fun ModelPickerSheet(
             modelCatalogState.connectedProviderIds,
         )
     }
-    val entries: List<ModelPickerEntry> = remember(visibleForUser, defaultProviderId, defaultModelId) {
+    val includedById = remember(modelCatalogState.includedModels) {
+        modelCatalogState.includedModels.filter { it.enabled }.associateBy { it.id }
+    }
+    val includedUnavailable = modelCatalogState.includedAvailability == IncludedModelsAvailability.UNAVAILABLE
+    val entries: List<ModelPickerEntry> = remember(
+        visibleForUser,
+        defaultProviderId,
+        defaultModelId,
+        includedById,
+        includedUnavailable,
+    ) {
         visibleForUser.map { model ->
+            val isIncluded = IncludedModels.isIncludedProvider(model.providerId)
+            val included = if (isIncluded) includedById[model.modelId] else null
             ModelPickerEntry(
                 providerId = model.providerId,
-                providerName = model.providerName,
+                providerName = if (isIncluded) INCLUDED_PROVIDER_LABEL else model.providerName,
                 modelId = model.modelId,
                 modelName = model.modelName,
                 contextWindow = model.contextWindow,
@@ -136,6 +152,8 @@ internal fun ModelPickerSheet(
                 isDefault = model.providerId == defaultProviderId && model.modelId == defaultModelId,
                 description = model.modelName,
                 status = model.status,
+                quotaLabel = included?.let { IncludedModels.formatDailyQuota(it.dailyTokenQuotaPerUser) },
+                unavailable = isIncluded && includedUnavailable,
             )
         }
     }
@@ -299,6 +317,24 @@ internal fun ModelPickerSheet(
                 Spacer(Modifier.height(6.dp))
             }
 
+            if (includedUnavailable && modelCatalogState.includedModels.any { it.enabled }) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("model_picker_included_unavailable"),
+                ) {
+                    Text(
+                        text = IncludedModelErrors.TEMPORARILY_UNAVAILABLE_MESSAGE,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
             modelCatalogState.catalogError?.takeIf { it.isNotBlank() }?.let { error ->
                 Text(
                     text = error,
@@ -379,8 +415,10 @@ internal fun ModelPickerSheet(
                                 selected = isSelected,
                                 subtitle = subtitleText(context, entry),
                                 onClick = {
-                                    onSelectCatalogModel(entry.providerId, entry.modelId)
-                                    onDismiss()
+                                    if (!entry.unavailable) {
+                                        onSelectCatalogModel(entry.providerId, entry.modelId)
+                                        onDismiss()
+                                    }
                                 },
                             )
                         }
@@ -466,12 +504,16 @@ internal fun ModelPickerSheet(
     }
 }
 
+private const val INCLUDED_PROVIDER_LABEL = "Included with your account"
+
 private fun subtitleText(context: android.content.Context, entry: ModelPickerEntry): String {
     val parts = ModelPickerLogic.subtitleParts(entry)
     val items = mutableListOf(parts.providerName)
+    parts.quotaLabel?.let { items += it }
     parts.contextK?.let { items += context.getString(R.string.model_picker_context, it) }
     if (parts.isFree) items += context.getString(R.string.model_picker_free)
     if (parts.isDefault) items += context.getString(R.string.model_picker_default)
+    if (parts.unavailable) items += "Temporarily unavailable"
     return items.joinToString(" · ")
 }
 
@@ -493,6 +535,7 @@ private fun ModelCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
+            .alpha(if (entry.unavailable) 0.6f else 1f)
             .clip(RoundedCornerShape(14.dp))
             .testTag("picker_model_${entry.providerId}_${entry.modelId}")
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),

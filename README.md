@@ -4,6 +4,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
 
 ## Documentation Index
 - **[Quick Start](#quick-start)** & **[Known Limitations by Android Version & OEM](#known-limitations-by-android-version--oem)** (below)
+- **[Admin-Provided Models Architecture (`ARCHITECTURE.md`)](ARCHITECTURE.md)**
 - **[Troubleshooting Guide (`TROUBLESHOOTING.md`)](TROUBLESHOOTING.md)**
 - **[QA Report & Release Readiness (`QA_REPORT.md`)](QA_REPORT.md)**
 - **[Changelog (`CHANGELOG.md`)](CHANGELOG.md)** & **[Release Notes (`RELEASE_NOTES.md`)](RELEASE_NOTES.md)**
@@ -23,6 +24,7 @@ An Android AI coding IDE running an unprivileged Linux userspace (**PRoot**) wit
    - Let **OpenCode (`v2.4.5`)** install and auto-start on `127.0.0.1:4096`.
 4. **Start Coding Immediately**:
    - On the Home screen, wait for the status pill to turn green (`Ubuntu running · OpenCode healthy`) and send a message immediately using a metadata-verified **Free** model — no API key required.
+   - If the administrator has enabled **Included with your account** models, they appear in the model picker automatically (with their daily token quota, e.g. `500K tokens/day`) — no key setup or sign-in screen is needed.
    - To use your own models, tap the model pill -> **Manage Providers** (or **Settings -> Providers**) and add **OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Ollama/Local**, or a **Custom OpenAI-Compatible** endpoint.
    - Create or import a project under **Projects**, edit files with AI diffs in **Editor**, run real PTY commands in **Terminal**, and manage branches/remotes in **Git**.
 
@@ -119,10 +121,20 @@ Every conversation in Infinity Code is backed by a local **Room** record (`chat_
 - **Third-Party Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and `app/src/main/assets/THIRD_PARTY_NOTICES.txt`.
 - **Settings -> About**: Per operator specification, the in-app **Settings -> About Infinity Code** card displays the app version (`Version: 1.0 (build 1)`), developer (`Developer: Infinity codes free`), and Telegram link (`https://t.me/Infinitycodesfree`).
 - **Distribution Plan (F-Droid & GitHub Releases)**: See [`DISTRIBUTION.md`](DISTRIBUTION.md).
-- **Privacy & Public Announcements (`PRIVACY.md`)**: The app fetches public announcements; with push enabled it receives messages from Firebase; no account, no analytics, no personal data is sent.
+- **Privacy & Public Announcements (`PRIVACY.md`)**: The app fetches public announcements; with push enabled it receives messages from Firebase; no personal account, no analytics, no personal data is sent. Admin-provided models use an anonymous Supabase session and are proxied through Infinity Code's backend under a daily quota (no personal provider key involved).
   - **Firestore REST Query (All Builds)**: Queries `POST https://firestore.googleapis.com/v1/projects/infinitycode-30a61/databases/(default)/documents:runQuery` (`active == true`, ordered by `createdAt` descending, `limit = 5`) with zero authentication headers, API keys, or device identifiers.
   - **Required Firestore Security Rules & Composite Index (`infinitycode-30a61`)**: To serve unauthenticated REST queries without HTTP 403 `PERMISSION_DENIED`, configure public read access on active announcements (`allow read: if resource.data.active == true; allow write: if false;`) and create a composite index on collection `announcements` (`active ASC`, `createdAt DESC`).
   - **Optional FCM Push (`play` flavor only)**: Building with `-PenableFlavors=true` enables two flavors: `fdroid` (zero Google/Firebase libraries, Google Services tasks disabled) and `play` (applies `com.google.gms.google-services` + `firebase-messaging` for public `"announcements"` topic push, transmitting only FCM's required token). Keep `app/google-services.json` out of public git commits (ignored via `.gitignore`).
+
+## Admin-Provided Models (Supabase Backend)
+
+The admin panel's **Admin Models** tab lets an administrator save a real provider API key once (validated with a real test call, write-only, stored only in Supabase's `adminModelSecrets` table) and enable models for every app user. Changes propagate to open app instances within seconds via Supabase Realtime; the app auto-configures a hidden `CUSTOM_OPENAI_COMPATIBLE` provider (`infinity-included`) pointed at the Supabase `chat-proxy` Edge Function. The proxy re-checks the model's enabled state and daily per-user token quota from Postgres on every request, streams an OpenAI-compatible SSE response, and returns typed errors such as `Daily limit reached for this model — try again tomorrow, or use your own key`.
+
+- **Identity**: the app is auth-free — it creates an **anonymous Supabase session** in the background (no sign-in screen, no Firebase in the app). Daily quota is keyed to the anonymous user id; RLS limits `adminModels` reads to authenticated sessions and `usage` reads to the owner.
+- **No keys on device**: real provider API keys and the service-role key never reach the app, admin panel DOM, client-readable tables/API responses, or logs. Only the public Supabase URL + publishable (anon) key are compiled into the app (build flags `-PsupabaseUrl=... -PsupabasePublishableKey=...` or env `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`).
+- **Resilience**: the last-known model list is cached on-device; if Supabase/the proxy is unreachable the models show “Temporarily unavailable” while BYOK providers and OpenCode's own free models keep working. The app resubscribes and reconciles automatically when back online.
+- **Backend source & deployment**: see [`ARCHITECTURE.md`](ARCHITECTURE.md) and the admin project's `supabase/` folder (schema/RLS migration, `chat-proxy`, `admin-models`, `health`, tests). Keep-warm: ping the public `/functions/v1/health` URL every 2–3 days from a free external scheduler to avoid Supabase free-tier 7-day pause.
+- **Privacy**: for these models the prompt is proxied through Infinity Code's backend, authenticated with the anonymous session, subject to a daily quota, and no personal provider key is involved (see [`PRIVACY.md`](PRIVACY.md)).
 
 ## Running Automated Tests & Flavor Builds
 ```bash

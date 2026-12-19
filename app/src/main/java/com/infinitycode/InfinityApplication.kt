@@ -9,6 +9,7 @@ import com.infinitycode.announcements.AnnouncementPushManager
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
+import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.service.StartupDiagnosticsStore
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,7 @@ class InfinityApplication : Application() {
             StrictMode.setVmPolicy(vmPolicyBuilder.build())
         }
         super.onCreate()
+        IncludedModelsManager.init(this)
         if (BuildConfig.PUSH_FCM_SUPPORTED) {
             AnnouncementPushManager(this).ensureNotificationChannel()
         }

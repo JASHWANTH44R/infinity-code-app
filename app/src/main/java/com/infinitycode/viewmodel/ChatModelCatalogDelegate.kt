@@ -9,6 +9,8 @@ import com.infinitycode.data.ProviderRepository
 import com.infinitycode.engine.ModelValidationResult
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.ProotRunner
+import com.infinitycode.included.IncludedModels
+import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,7 +103,10 @@ internal class ChatModelCatalogDelegate(
             runCatching {
                 val prefs = prefsRepo.getSnapshot()
                 val providers = providerRepo.getAll()
-                val cachedModels = modelCatalogRepo.getCachedModels()
+                val cachedModels = IncludedModels.mergeCatalog(
+                    modelCatalogRepo.getCachedModels(),
+                    IncludedModelsManager.state.value.models,
+                )
                 val projOverride = activeProjectId?.let { modelCatalogRepo.getProjectOverride(it) }
                 ModelCatalogRepository.resolveEffectiveModelTarget(
                     chatCatalogProviderId = chat.selectedCatalogProviderId,
@@ -166,7 +171,10 @@ internal class ChatModelCatalogDelegate(
                 savedProviders = savedProviders,
             )
             if (result.success) {
-                val cachedNow = modelCatalogRepo.getCachedModels()
+                val cachedNow = IncludedModels.mergeCatalog(
+                    modelCatalogRepo.getCachedModels(),
+                    IncludedModelsManager.state.value.models,
+                )
                 val prefs = prefsRepo.getSnapshot()
                 var noFreeNotice: String? = null
 
@@ -299,6 +307,7 @@ internal class ChatModelCatalogDelegate(
                         rootfsDir = rootfs,
                         providers = providerRepo.getAll(),
                         defaultModelOverride = "$providerId/$modelId",
+                        includedModels = IncludedModelsManager.currentEnabledModels(),
                     )
                 }
             }.onFailure { t ->

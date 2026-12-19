@@ -2,9 +2,15 @@ package com.infinitycode.engine
 
 import android.system.Os
 import android.util.Base64
+import com.infinitycode.BuildConfig
 import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.data.db.ProviderType
 import com.infinitycode.diagnostics.OpenCodeHttpTracker
+import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
+import com.infinitycode.included.INCLUDED_PROVIDER_ID
+import com.infinitycode.included.IncludedModel
+import com.infinitycode.included.IncludedModels
+import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.model.CustomAgentConfig
 import com.infinitycode.mcp.McpStatusParser
 import java.io.BufferedReader
@@ -450,6 +456,7 @@ class OpenCodeClient(
         enabledPluginSpecs: List<String>? = null,
         enabledPluginOptions: Map<String, String> = emptyMap(),
         customAgents: List<CustomAgentConfig>? = null,
+        includedModels: List<IncludedModel>? = null,
     ): Result<File> = runCatching {
         val configDir = File(rootfsDir, "root/.config/opencode")
         if (!configDir.exists()) {
@@ -507,6 +514,33 @@ class OpenCodeClient(
                             putJsonObject("models") {
                                 putJsonObject(provider.modelId) {
                                     put("name", provider.modelId)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Admin-provided models: one hidden OpenAI-compatible provider pointed at the
+            // Supabase chat-completions proxy. The bearer credential comes from OpenCode's
+            // credential store (Supabase session token); no real provider key is here.
+            val activeIncluded = (includedModels ?: IncludedModelsManager.currentEnabledModels())
+                .filter { it.enabled }
+            val includedBaseUrl = IncludedModels.chatProxyBaseUrl()
+            if (activeIncluded.isNotEmpty() && includedBaseUrl.isNotBlank()) {
+                putJsonObject(INCLUDED_PROVIDER_ID) {
+                    put("name", INCLUDED_PROVIDER_DISPLAY_NAME)
+                    put("npm", "@ai-sdk/openai-compatible")
+                    putJsonObject("options") {
+                        put("baseURL", includedBaseUrl)
+                    }
+                    putJsonObject("models") {
+                        for (model in activeIncluded) {
+                            putJsonObject(model.id) {
+                                put("name", model.displayName)
+                                if (BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) {
+                                    putJsonObject("headers") {
+                                        put("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                                    }
                                 }
                             }
                         }

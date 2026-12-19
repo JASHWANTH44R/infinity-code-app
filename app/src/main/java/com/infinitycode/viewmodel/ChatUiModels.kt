@@ -10,6 +10,8 @@ import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.engine.ModelValidationResult
 import com.infinitycode.engine.OpenCodeFormField
 import com.infinitycode.engine.ProviderTestResult
+import com.infinitycode.included.IncludedModel
+import com.infinitycode.included.IncludedModelsAvailability
 import com.infinitycode.model.CustomAgentConfig
 
 enum class ChatAgentMode(
@@ -240,7 +242,13 @@ data class ModelCatalogUiState(
     val validationResult: ModelValidationResult? = null,
     /** Provider ids connected through OpenCode's authenticated registry (no Room entry needed). */
     val connectedProviderIds: Set<String> = emptySet(),
-)
+    /** Admin-provided models (last-known list, including disabled entries for admin edits). */
+    val includedModels: List<IncludedModel> = emptyList(),
+    val includedAvailability: IncludedModelsAvailability = IncludedModelsAvailability.IDLE,
+    val includedError: String? = null,
+) {
+    val includedUnavailable: Boolean get() = includedAvailability == IncludedModelsAvailability.UNAVAILABLE
+}
 
 data class HistoryScreenUiState(
     val filter: ChatHistoryFilter = ChatHistoryFilter.ALL,

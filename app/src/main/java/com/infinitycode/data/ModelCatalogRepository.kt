@@ -7,6 +7,7 @@ import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.engine.OpenCodeCatalogModel
 import com.infinitycode.engine.OpenCodeCatalogResult
 import com.infinitycode.engine.OpenCodeClient
+import com.infinitycode.included.IncludedModels
 import com.infinitycode.model.OpenCodeLifecyclePhase
 import java.io.File
 import kotlinx.coroutines.flow.Flow
@@ -169,6 +170,7 @@ class ModelCatalogRepository(
             connectedOpenCodeProviderIds: Set<String> = emptySet(),
         ): Boolean =
             isOpenCodeFreeModel(model) ||
+                IncludedModels.isIncludedProvider(model.providerId) ||
                 hasSavedProviderKey(model.providerId, savedProviders, model.providerName) ||
                 connectedOpenCodeProviderIds.any { it.equals(model.providerId, ignoreCase = true) }
 

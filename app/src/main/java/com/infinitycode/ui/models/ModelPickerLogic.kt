@@ -15,6 +15,10 @@ data class ModelPickerEntry(
     val isDefault: Boolean = false,
     val description: String = "",
     val status: String? = null,
+    /** e.g. "500K tokens/day" for admin-provided models. */
+    val quotaLabel: String? = null,
+    /** True when the included-models backend is unreachable (cached list still shown). */
+    val unavailable: Boolean = false,
 )
 
 data class ModelPickerChip(
@@ -71,6 +75,8 @@ object ModelPickerLogic {
         val contextK: String?,
         val isFree: Boolean,
         val isDefault: Boolean,
+        val quotaLabel: String? = null,
+        val unavailable: Boolean = false,
     )
 
     fun subtitleParts(entry: ModelPickerEntry): SubtitleParts = SubtitleParts(
@@ -78,6 +84,8 @@ object ModelPickerLogic {
         contextK = formatContext(entry.contextWindow),
         isFree = entry.isFree,
         isDefault = entry.isDefault,
+        quotaLabel = entry.quotaLabel,
+        unavailable = entry.unavailable,
     )
 
     fun isHidden(entry: ModelPickerEntry, hiddenProviderIds: Set<String>, hiddenModelIds: Set<String>): Boolean =

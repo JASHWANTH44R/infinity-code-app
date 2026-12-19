@@ -33,6 +33,9 @@ import com.infinitycode.engine.ProotRunner
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatCommandHandler
 import com.infinitycode.floatingchat.FloatingChatSnapshot
+import com.infinitycode.included.IncludedModelErrors
+import com.infinitycode.included.IncludedModels
+import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.model.CustomAgentConfig
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.CoroutineStart
@@ -197,6 +200,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val thisJob = currentCoroutineContext()[Job]
             try {
+                runCatching { providerSyncDelegate.ensureIncludedCredentialFresh() }
                 block()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancelled before executeRealOpenCodeTurn handed the key to its stream job.
@@ -413,18 +417,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Automatically re-fetch announcements when connectivity transitions back online (e.g. disabling Airplane mode).
         registerAnnouncementConnectivityCallback()
 
-        // Observe cached/live OpenCode catalog models and per-project overrides from Room.
+        // Observe cached/live OpenCode catalog models, per-project overrides and admin-provided models.
         viewModelScope.launch {
             combine(
                 modelCatalogRepo.catalogModelsFlow,
                 modelCatalogRepo.projectOverridesFlow,
-            ) { models, overrides -> models to overrides }.collect { (models, overrides) ->
+                IncludedModelsManager.state,
+            ) { models, overrides, included -> Triple(models, overrides, included) }.collect { (models, overrides, included) ->
+                val mergedModels = IncludedModels.mergeCatalog(models, included.models)
                 _modelCatalogUiState.update { state ->
                     state.copy(
-                        models = models,
+                        models = mergedModels,
                         projectOverrides = overrides,
-                        isShowingCached = models.isNotEmpty() && state.lastRefreshedAtMs == 0L,
-                        emptyReason = if (models.isEmpty()) {
+                        includedModels = included.models,
+                        includedAvailability = included.availability,
+                        includedError = included.errorMessage,
+                        isShowingCached = mergedModels.isNotEmpty() && state.lastRefreshedAtMs == 0L,
+                        emptyReason = if (mergedModels.isEmpty()) {
                             val h = EnvironmentCoordinator.runtimeHealthFlow.value
                             ModelCatalogRepository.emptyCatalogReason(
                                 isOnline = _chatUiState.value.isOnline,
@@ -440,6 +449,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Sync the hidden included-models provider into OpenCode whenever the enabled list changes.
+        viewModelScope.launch {
+            IncludedModelsManager.state
+                .map { state ->
+                    state.enabledModels.joinToString("|") { "${it.id}:${it.displayName}:${it.enabled}" }
+                }
+                .distinctUntilChanged()
+                .collect {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        providerSyncDelegate.syncIncludedProviderToOpenCode()
+                    }
+                }
+        }
+
+        // Refresh the hidden provider's OpenCode credential whenever the Supabase token rotates.
+        viewModelScope.launch {
+            IncludedModelsManager.session
+                .map { it?.accessToken }
+                .distinctUntilChanged()
+                .collect { token ->
+                    if (!token.isNullOrBlank()) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            providerSyncDelegate.syncIncludedProviderToOpenCode()
+                        }
+                    }
+                }
+        }
+        IncludedModelsManager.requestRefresh()
+
         // Auto-sync any pending providers (with backoff) and refresh OpenCode models whenever OpenCode becomes healthy!
         viewModelScope.launch {
             EnvironmentCoordinator.runtimeHealthFlow.collect { health ->
@@ -448,6 +486,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (becameAlive) {
                     launch {
                         providerSyncDelegate.syncPendingProvidersWithBackoff()
+                        providerSyncDelegate.syncIncludedProviderToOpenCode()
                         refreshModelCatalog()
                         refreshSlashCommands()
                         probeWebSearchAvailability()
@@ -776,6 +815,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     announcementRepo.setOnlineState(true)
                     if (wasOffline) {
                         refreshAnnouncements(force = true)
+                        IncludedModelsManager.requestRefresh()
                     }
                 }
 
@@ -1184,7 +1224,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun reportUiError(message: String) {
-        _chatUiState.update { it.copy(errorMessage = message, canRetryLastPrompt = false) }
+        _chatUiState.update {
+            it.copy(errorMessage = IncludedModelErrors.humanize(message), canRetryLastPrompt = false)
+        }
     }
 
     /**
@@ -2760,7 +2802,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 reasoningStartedAtMs = null,
                                 streamingStatus = "",
                                 pendingPermission = null,
-                                errorMessage = event.message,
+                                errorMessage = IncludedModelErrors.humanize(event.message),
                                 canRetryLastPrompt = !event.sessionNotFound,
                                 isSessionMissingOnServer = event.sessionNotFound,
                                 missingSessionMessage = if (event.sessionNotFound) {
@@ -2791,7 +2833,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             reasoningStartedAtMs = null,
                             streamingStatus = "",
                             pendingPermission = null,
-                            errorMessage = t.message ?: "Chat stream failed. Please retry.",
+                            errorMessage = IncludedModelErrors.humanize(t.message) ?: "Chat stream failed. Please retry.",
                             canRetryLastPrompt = true,
                         )
                     }
