@@ -170,11 +170,10 @@ class IncludedModelsTest {
     @Test
     fun authClient_refreshesWhenWithinMargin_andFallsBackToSignupWhenRefreshFails() = runTest {
         var now = 1_700_000_000_000L
-        var call = 0
+        var failRefresh = false
         val executor = HttpJsonExecutor { _, url, _, _ ->
-            call += 1
             when {
-                url.contains("grant_type=refresh_token") && call == 1 -> HttpResult(200, """{"access_token":"access-2","refresh_token":"refresh-2","expires_in":3600,"user":{"id":"user-1"}}""")
+                url.contains("grant_type=refresh_token") && !failRefresh -> HttpResult(200, """{"access_token":"access-2","refresh_token":"refresh-2","expires_in":3600,"user":{"id":"user-1"}}""")
                 url.contains("grant_type=refresh_token") -> HttpResult(400, """{"error_description":"Invalid Refresh Token"}""")
                 url.endsWith("/auth/v1/signup") -> HttpResult(200, """{"access_token":"access-new","refresh_token":"refresh-new","expires_in":3600,"user":{"id":"user-2"}}""")
                 else -> HttpResult(500, "")
@@ -202,7 +201,7 @@ class IncludedModelsTest {
 
         // Force refresh; refresh fails, so a new anonymous session is created.
         now += 3_600_000L
-        call = 0
+        failRefresh = true
         val recreated = client.ensureSession(forceRefresh = true).getOrThrow()
         assertEquals("access-new", recreated.accessToken)
         assertEquals("user-2", recreated.userId)
