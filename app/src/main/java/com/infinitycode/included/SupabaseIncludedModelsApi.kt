@@ -19,7 +19,9 @@ class SupabaseIncludedModelsApi(
                 throw IOException("Supabase backend is not configured in this build.")
             }
             val url = "$baseUrl/rest/v1/adminModels" +
-                "?select=id,displayName,enabled,dailyTokenQuotaPerUser,createdAt&order=createdAt.asc"
+                "?select=id,displayName,enabled,dailyTokenQuotaPerUser,createdAt," +
+                "isDefault,contextWindow,maxOutputTokens,supportsTools,supportsVision," +
+                "supportsReasoning,status&order=createdAt.asc"
             val result = executor.execute(
                 method = "GET",
                 url = url,
