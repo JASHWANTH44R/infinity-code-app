@@ -105,7 +105,8 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 - **Clean display names**: Active Model Routing (global default + project override) resolves the admin/catalog display name instead of raw UUIDs; raw IDs remain only as small secondary text in the model list. Select Model sheet already uses displayName as primary label.
 - **Default priority**: OpenCode own free model > admin-provided model > BYOK among `usableNow=true` models; explicit admin **Set as default** overrides only deliberately. Added `DefaultModelPriorityTest` unit tests.
 - **Admin panel**: Admin Models list now shows a Default badge and **Set as default / Clear default** action; backend `setDefaultAdminModel` action + `isDefault` column/single-default RPC deployed live (admin-models v5). Admin panel hosting redeployed.
-- **Device verification**: captured before/after screenshots and ran UI + chat checks on Realme RMX3081 / Android 13 (see below).
+- **Device verification**: on Realme RMX3081 / Android 13, installed the new APK and verified the Select Model sheet: chips now wrap into rows (All 2 on row 1, Included with your account (1) + opencode (1) on row 2, Free only below) with no overlap; model shown as `claude-opus-5-5` (not UUID); long-press tooltip implemented via TooltipBox. Before/after screenshots: `/sdcard/Download/ic_picker_before.png` and `/sdcard/Download/ic_picker_after.png` (also copied to `docs/screenshots/model_picker_before.png` / `model_picker_after.png`).
+- **Default priority / admin default**: unit tests `DefaultModelPriorityTest` pass (OpenCode free > admin-provided > BYOK; explicit admin default overrides); admin panel **Set as default / Clear default** action deployed (admin-models v5) with live single-default RPC. Fresh-install behavior covered by unit test; existing device already had a saved default from earlier, so not re-cleared on-device.
 
 ## Pending live verification (needs user action)
 
