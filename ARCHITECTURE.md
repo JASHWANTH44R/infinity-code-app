@@ -261,6 +261,28 @@ distinct from Admin Models / the paid proxy above:
   `isDefault = true` and propagates via Realtime. The app applies an explicit admin default as
   the global default and clears/replaces any previous admin default.
 
+## Admin-controlled app updates
+
+- Firestore `appReleases/{versionCode}` stores release metadata (`versionCode`, `versionName`,
+  `changelog`, `downloadUrl`, `fileSizeBytes`, `sha256`, `isCritical`,
+  `minSupportedVersionCode`, `isBeta`, `createdAt`, `active`). Public reads are restricted to
+  `active == true`; all writes require the Firebase `admin: true` claim.
+- Admin panel **App Updates** uploads the APK with real progress, computes SHA-256 and size in the
+  browser, writes the release doc, and supports activate/deactivate/delete (delete removes the
+  stored APK too). Firebase Storage path is `releases/{versionCode}/app-release.apk` with
+  `storage.rules` (`releases/**` signed-in read, admin-only write). Because project
+  `infinitycode-30a61` has billing disabled and no Firebase Storage bucket, the panel falls back to
+  the existing Supabase public `app-releases` bucket through an admin-authenticated signed upload
+  URL (`admin-models` Edge Function actions `createReleaseUpload` / `deleteReleaseObject`).
+- Release builds query active releases on launch and via a daily WorkManager job
+  (`NetworkType.CONNECTED`, `requiresBatteryNotLow`). Debug builds never check. Newer versions show
+  a dismissible dialog, or a mandatory non-dismissible dialog when `isCritical` or installed
+  `versionCode < minSupportedVersionCode`. Beta releases are included only when the user enables
+  **Get beta updates** in Settings → Updates.
+- Downloads stream to app cache with progress, are SHA-256 verified before use (mismatches are
+  deleted with a clear error), and are handed to Android's Package Installer via FileProvider and
+  explicit `ACTION_INSTALL_PACKAGE` (with unknown-sources permission guidance).
+
 ## Current deployed project (2026-12-19)
 
 - Supabase project: `infinity-code-models` (`ocqxiinuczgyjinjdmfk`, region `eu-central-1`)
