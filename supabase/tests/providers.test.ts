@@ -6,6 +6,7 @@ import {
   createAnthropicToOpenAiStream,
   emptyUsage,
   extractOpenAiUsage,
+  normaliseCustomBaseUrl,
   validateProviderKey,
 } from "../functions/_shared/providers.ts";
 
@@ -40,6 +41,65 @@ test("Gemini uses its OpenAI-compatible endpoint with bearer auth", () => {
   assert.equal(req.url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
   assert.equal(req.headers.Authorization, "Bearer gm-key");
   assert.equal(req.body.stream, false);
+});
+
+test("Custom OpenAI-compatible provider uses the stored HTTPS base URL", () => {
+  const req = buildUpstreamRequest(
+    "custom",
+    "my-model",
+    "sk-custom",
+    { model: "public-id", messages: [{ role: "user", content: "hi" }] },
+    true,
+    "https://api.example.com/v1/",
+  );
+  assert.equal(req.url, "https://api.example.com/v1/chat/completions");
+  assert.equal(req.headers.Authorization, "Bearer sk-custom");
+  assert.equal(req.body.model, "my-model");
+  assert.equal(req.body.stream, true);
+  assert.deepEqual(req.body.stream_options, { include_usage: true });
+});
+
+test("Custom base URL rejects http, localhost, private IPs and credentials", () => {
+  assert.equal(normaliseCustomBaseUrl("https://api.example.com/v1/"), "https://api.example.com/v1");
+  for (const bad of [
+    "http://api.example.com/v1",
+    "https://localhost:8080/v1",
+    "https://127.0.0.1/v1",
+    "https://192.168.1.5/v1",
+    "https://10.0.0.2/v1",
+    "https://user:pass@api.example.com/v1",
+    "not-a-url",
+  ]) {
+    assert.throws(() => normaliseCustomBaseUrl(bad), `expected reject: ${bad}`);
+  }
+  assert.throws(() => buildUpstreamRequest("custom", "m", "k", { messages: [] }, false, ""), /Base URL/);
+});
+
+test("validateProviderKey validates a custom provider through its base URL", async () => {
+  let calledUrl = "";
+  const fakeFetch = (async (url: string) => {
+    calledUrl = String(url);
+    return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const ok = await validateProviderKey(
+    "custom",
+    "my-model",
+    "sk-custom",
+    fakeFetch,
+    "https://api.example.com/v1",
+  );
+  assert.equal(ok.ok, true);
+  assert.equal(calledUrl, "https://api.example.com/v1/chat/completions");
+
+  const bad = await validateProviderKey(
+    "custom",
+    "my-model",
+    "sk-custom",
+    fakeFetch,
+    "http://localhost:1234/v1",
+  );
+  assert.equal(bad.ok, false);
+  assert.match(bad.message || "", /https/i);
 });
 
 test("Anthropic request converts system, messages, tools and stop", () => {

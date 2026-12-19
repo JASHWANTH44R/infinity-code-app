@@ -32,6 +32,8 @@ create table if not exists public."adminModelSecrets" (
     check (char_length(btrim("realModelId")) between 1 and 200),
   "realApiKey" text not null
     check (char_length("realApiKey") > 0),
+  -- Public HTTPS base URL used only when realProvider = 'custom' (OpenAI-compatible endpoint).
+  "realBaseUrl" text,
   "updatedAt" timestamptz not null default now()
 );
 

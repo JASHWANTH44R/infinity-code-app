@@ -28,7 +28,11 @@ import {
   restJson,
   rpc,
 } from "../_shared/supabaseRest.ts";
-import { PROVIDER_LIST, validateProviderKey } from "../_shared/providers.ts";
+import {
+  normaliseCustomBaseUrl,
+  PROVIDER_LIST,
+  validateProviderKey,
+} from "../_shared/providers.ts";
 
 type ModelRow = {
   id: string;
@@ -238,9 +242,31 @@ async function createModel(input: Record<string, unknown>): Promise<AdminModelVi
   const realProvider = requireProvider(input.realProvider);
   const realModelId = requireString(input.realModelId, "realModelId", 1, 200);
   const realApiKey = requireApiKey(input.realApiKey);
+  let realBaseUrl: string | null = null;
+  if (realProvider === "custom") {
+    const rawBaseUrl = typeof input.realBaseUrl === "string" ? input.realBaseUrl.trim() : "";
+    if (!rawBaseUrl) {
+      throw new AdminError(400, "invalid_input", "Base URL is required for a custom provider.");
+    }
+    try {
+      realBaseUrl = normaliseCustomBaseUrl(rawBaseUrl);
+    } catch (error) {
+      throw new AdminError(
+        400,
+        "invalid_input",
+        error instanceof Error ? error.message : "Invalid custom provider base URL.",
+      );
+    }
+  }
 
   // Real test call before saving anything.
-  const validation = await validateProviderKey(realProvider, realModelId, realApiKey);
+  const validation = await validateProviderKey(
+    realProvider,
+    realModelId,
+    realApiKey,
+    fetch,
+    realBaseUrl || undefined,
+  );
   if (!validation.ok) {
     throw new AdminError(
       400,
@@ -264,6 +290,7 @@ async function createModel(input: Record<string, unknown>): Promise<AdminModelVi
       realProvider,
       realModelId,
       realApiKey,
+      realBaseUrl,
     });
   } catch (error) {
     // Best-effort rollback so a half-created model never stays enabled without a secret.
@@ -312,9 +339,9 @@ async function replaceKey(input: Record<string, unknown>): Promise<{ ok: true; k
   const realApiKey = requireApiKey(input.realApiKey);
 
   const existingRows = await restJson<
-    { realProvider: string; realModelId: string }[]
+    { realProvider: string; realModelId: string; realBaseUrl?: string | null }[]
   >(
-    `adminModelSecrets?modelId=eq.${encodeURIComponent(id)}&select=realProvider,realModelId&limit=1`,
+    `adminModelSecrets?modelId=eq.${encodeURIComponent(id)}&select=realProvider,realModelId,realBaseUrl&limit=1`,
   );
   const existing = Array.isArray(existingRows) && existingRows.length ? existingRows[0] : null;
   if (!existing) {
@@ -325,6 +352,8 @@ async function replaceKey(input: Record<string, unknown>): Promise<{ ok: true; k
     existing.realProvider,
     existing.realModelId,
     realApiKey,
+    fetch,
+    existing.realBaseUrl || undefined,
   );
   if (!validation.ok) {
     throw new AdminError(

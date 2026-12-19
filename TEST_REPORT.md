@@ -25,13 +25,13 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 | Atomic quota concurrency | PASS | 10 concurrent reserve(100) against quota 500 → exactly 5 allowed, tokensUsed = 500 |
 | Realtime adminModels update | PASS | Anonymous session joined `realtime:public:adminModels` and received `postgres_changes` UPDATE |
 | Health / keep-warm endpoint | PASS | HTTP 200 `{ok:true, db:"ok"}` |
-| Admin panel unit/DOM tests | PASS | 40/40 Node tests |
-| Edge Function unit tests | PASS | 29/29 Node 26 tests (JWKS, provider adapters, proxy, admin CRUD) |
-| Android JVM unit tests | PENDING | Local build running (see below) |
-| Debug APK build | PENDING | Local Gradle build running (see below) |
+| Admin panel unit/DOM tests | PASS | 41/41 Node tests (including custom provider validation) |
+| Edge Function unit tests | PASS | 33/33 Node 26 tests (JWKS, provider adapters, custom base URL, proxy, admin CRUD) |
+| Android JVM unit tests | PASS | GitHub Actions `CI — Build & Test` run 50451286458: `:app:testDebugUnitTest` BUILD SUCCESSFUL (560 tests, including new `IncludedModelsTest`) |
+| Debug APK build | PASS | GitHub Actions run 50451286458 `Build debug APK` job BUILD SUCCESSFUL; APK copied to `/sdcard/Download/InfinityCode-admin-models-debug.apk` |
 | Live admin add-model with real provider key | PENDING | Needs a real provider API key entered in the admin panel |
 | Live app chat stream through proxy | PENDING | Needs an enabled model with a valid provider key |
-| Keep-warm external scheduler | PENDING | Workflow added; GitHub Actions currently blocked by account billing — configure cron-job.org/UptimeRobot or fix billing |
+| Keep-warm scheduler | PASS (configured) | `.github/workflows/keep-warm.yml` every 2 days (public repo, Actions free) + live `pg_cron`/`pg_net` job `infinity-code-keep-warm` every 2 days; health endpoint verified 200 |
 
 ## Live backend test details
 
@@ -63,6 +63,15 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
 - Provider error bodies are redacted before returning; no keys are logged.
 - Proxy re-reads `enabled` + quota from Postgres per request and re-checks `enabled` during streaming (unit-tested abort path).
 
+## Build / test commands run
+
+- Admin panel: `node --test tests/util.test.js tests/push.test.js tests/ui.test.js tests/users.test.js tests/adminModels.test.js` → 40/40 pass.
+- Edge Functions: `node --test supabase/tests/*.test.ts` → 33/33 pass.
+- Custom provider: admin panel `Custom (OpenAI-compatible)` option + `realBaseUrl` column applied live; Edge Functions redeployed (v2).
+- Android + APK: GitHub Actions `CI — Build & Test` (run `50451286458`) → unit tests and debug APK both green.
+- Live backend checks: Node script against `https://ocqxiinuczgyjinjdmfk.supabase.co` (results above).
+- Admin panel Hosting: deployed to `https://infinitycode-30a61.web.app`; live JS contains the Supabase URL/publishable key and CSP allows `https://*.supabase.co`.
+
 ## Pending live verification (needs user action)
 
 1. Sign in to the admin panel (Firebase admin account) → **Admin Models** → add a real provider key/model and enable it.
@@ -72,4 +81,4 @@ App debug APK: `/sdcard/Download/InfinityCode-admin-models-debug.apk` (GitHub Ac
    - exceeding the quota shows the exact message,
    - disabling the model removes it from the picker and rejects in-flight/new requests,
    - BYOK providers and OpenCode free models still work.
-3. Configure an external keep-warm scheduler for `https://ocqxiinuczgyjinjdmfk.supabase.co/functions/v1/health` every 2–3 days.
+3. Install `/sdcard/Download/InfinityCode-admin-models-debug.apk` on the phone to exercise the UI end-to-end.

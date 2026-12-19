@@ -57,6 +57,7 @@ type SecretRow = {
   realProvider: string;
   realModelId: string;
   realApiKey: string;
+  realBaseUrl?: string | null;
 };
 
 type CallerClaims = {
@@ -149,7 +150,7 @@ async function isModelEnabled(id: string): Promise<boolean> {
 
 async function getSecret(modelId: string): Promise<SecretRow | null> {
   const rows = await restJson<SecretRow[]>(
-    `adminModelSecrets?modelId=eq.${encodeURIComponent(modelId)}&select=realProvider,realModelId,realApiKey&limit=1`,
+    `adminModelSecrets?modelId=eq.${encodeURIComponent(modelId)}&select=realProvider,realModelId,realApiKey,realBaseUrl&limit=1`,
   );
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
@@ -616,6 +617,7 @@ export async function handleChatProxy(req: Request): Promise<Response> {
       secret.realApiKey,
       body,
       streamRequested,
+      secret.realBaseUrl || undefined,
     );
   } catch (error) {
     await releaseReservation();

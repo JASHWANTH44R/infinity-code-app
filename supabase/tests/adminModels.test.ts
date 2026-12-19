@@ -225,6 +225,80 @@ test("create validates the key with a real test call, stores it server-side, and
   }
 });
 
+test("create supports the custom OpenAI-compatible provider and stores realBaseUrl", async () => {
+  clearFirebaseJwksCache();
+  const { key, token } = await adminToken();
+  let secretBody: Record<string, unknown> | null = null;
+  let providerUrl = "";
+  const mock = mockFetch((call) => {
+    if (call.url === FIREBASE_JWKS_URL) return jsonFetchResponse({ keys: [key.publicJwk] });
+    if (call.url.startsWith("https://custom.example.com/v1/chat/completions")) {
+      providerUrl = call.url;
+      return jsonFetchResponse({ id: "ok", choices: [] });
+    }
+    if (call.url.endsWith("/rest/v1/adminModels") && call.method === "POST") {
+      return jsonFetchResponse([
+        {
+          id: MODEL_ID,
+          displayName: "Custom Model",
+          enabled: false,
+          dailyTokenQuotaPerUser: 250000,
+          createdAt: "2026-12-19T00:00:00.000Z",
+        },
+      ]);
+    }
+    if (call.url.endsWith("/rest/v1/adminModelSecrets") && call.method === "POST") {
+      secretBody = call.body as Record<string, unknown>;
+      return jsonFetchResponse([{ modelId: MODEL_ID }]);
+    }
+    return null;
+  });
+  try {
+    const res = await handleAdminModels(
+      adminRequest(
+        {
+          action: "create",
+          displayName: "Custom Model",
+          dailyTokenQuotaPerUser: 250000,
+          realProvider: "custom",
+          realBaseUrl: "https://custom.example.com/v1/",
+          realModelId: "my-model",
+          realApiKey: "sk-custom-secret",
+        },
+        token,
+      ),
+    );
+    assert.equal(res.status, 201);
+    assert.equal(providerUrl, "https://custom.example.com/v1/chat/completions");
+    assert.ok(secretBody);
+    assert.equal((secretBody as Record<string, unknown>).realBaseUrl, "https://custom.example.com/v1");
+    assert.equal((secretBody as Record<string, unknown>).realProvider, "custom");
+    assert.doesNotMatch(JSON.stringify(await res.json()), /sk-custom-secret/);
+
+    // A custom provider without a base URL is rejected before any provider call.
+    const invalid = await handleAdminModels(
+      adminRequest(
+        {
+          action: "create",
+          displayName: "Missing URL",
+          dailyTokenQuotaPerUser: 1000,
+          realProvider: "custom",
+          realModelId: "my-model",
+          realApiKey: "sk-custom-secret",
+        },
+        token,
+      ),
+    );
+    assert.equal(invalid.status, 400);
+    const invalidBody = await invalid.json();
+    assert.equal(invalidBody.error.code, "invalid_input");
+    assert.match(invalidBody.error.message, /Base URL/i);
+  } finally {
+    clearFirebaseJwksCache();
+    mock.restore();
+  }
+});
+
 test("create fails without saving when the provider rejects the key", async () => {
   clearFirebaseJwksCache();
   const { key, token } = await adminToken();

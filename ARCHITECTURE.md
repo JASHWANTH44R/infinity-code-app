@@ -47,7 +47,8 @@ App (OpenCode) ──HTTPS──> Supabase Edge Function chat-proxy (verify_jwt 
                               │ 8. adjust_usage(actual - reserved) on completion/error/cancel
                               ▼
                          Real provider (OpenAI / OpenRouter / DeepSeek / Groq / Mistral /
-                         Together / xAI / Gemini OpenAI-compat / Anthropic Messages adapter)
+                         Together / xAI / Gemini OpenAI-compat / Anthropic Messages adapter /
+                         Custom OpenAI-compatible endpoint with stored public HTTPS realBaseUrl)
 ```
 
 The function is mounted at:

@@ -30,12 +30,51 @@ export const PROVIDER_LIST: ProviderDef[] = [
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
   },
   { id: "anthropic", label: "Anthropic", kind: "anthropic", baseUrl: "https://api.anthropic.com/v1" },
+  { id: "custom", label: "Custom OpenAI-Compatible", kind: "openai", baseUrl: "" },
 ];
 
 export const ANTHROPIC_VERSION = "2023-06-01";
 
 export function getProvider(id: string): ProviderDef | undefined {
   return PROVIDER_LIST.find((provider) => provider.id === id);
+}
+
+/**
+ * Validates an admin-supplied custom OpenAI-compatible base URL. Only public HTTPS
+ * endpoints are allowed so the proxy cannot be pointed at localhost or private networks.
+ */
+export function normaliseCustomBaseUrl(raw: string): string {
+  const trimmed = String(raw || "").trim().replace(/\/+$/, "");
+  if (!trimmed) throw new Error("Base URL is required for a custom provider.");
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Base URL is not a valid URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Custom provider base URL must start with https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Custom provider base URL must not contain credentials.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isPrivate =
+    host === "localhost" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+    /^0\./.test(host);
+  if (isPrivate || !host.includes(".")) {
+    throw new Error("Custom provider base URL must be a public HTTPS endpoint.");
+  }
+  return trimmed;
 }
 
 export type UpstreamRequest = {
@@ -193,10 +232,13 @@ export function buildUpstreamRequest(
   apiKey: string,
   clientBody: Record<string, unknown>,
   stream: boolean,
+  customBaseUrl?: string,
 ): UpstreamRequest {
   const provider = getProvider(providerId);
   if (!provider) throw new Error(`Unsupported provider: ${providerId}`);
   if (!realModelId || !apiKey) throw new Error("Provider model id and API key are required");
+  const providerBaseUrl =
+    provider.id === "custom" ? normaliseCustomBaseUrl(customBaseUrl || "") : provider.baseUrl;
 
   if (provider.kind === "anthropic") {
     const rawMessages = Array.isArray(clientBody.messages) ? clientBody.messages : [];
@@ -223,7 +265,7 @@ export function buildUpstreamRequest(
     if (typeof stop === "string" && stop) body.stop_sequences = [stop];
     else if (Array.isArray(stop)) body.stop_sequences = stop.filter((s) => typeof s === "string");
     return {
-      url: `${provider.baseUrl}/messages`,
+      url: `${providerBaseUrl}/messages`,
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -243,7 +285,7 @@ export function buildUpstreamRequest(
     delete body.stream_options;
   }
   return {
-    url: `${provider.baseUrl}/chat/completions`,
+    url: `${providerBaseUrl}/chat/completions`,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
@@ -583,11 +625,20 @@ export async function validateProviderKey(
   realModelId: string,
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
+  customBaseUrl?: string,
 ): Promise<KeyValidationResult> {
   const provider = getProvider(providerId);
   if (!provider) return { ok: false, message: `Unsupported provider: ${providerId}` };
   if (!realModelId.trim()) return { ok: false, message: "Real model id is required." };
   if (!apiKey.trim()) return { ok: false, message: "API key is required." };
+  let normalisedBaseUrl: string | undefined;
+  if (provider.id === "custom") {
+    try {
+      normalisedBaseUrl = normaliseCustomBaseUrl(customBaseUrl || "");
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "Invalid base URL." };
+    }
+  }
 
   const makeRequest = async (useMaxCompletionTokens: boolean): Promise<Response> => {
     const clientBody: Record<string, unknown> = {
@@ -604,6 +655,7 @@ export async function validateProviderKey(
       apiKey.trim(),
       clientBody,
       false,
+      normalisedBaseUrl,
     );
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 25_000);
