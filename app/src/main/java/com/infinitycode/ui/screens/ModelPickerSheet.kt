@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.infinitycode.data.ModelCatalogRepository
 import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProviderConfigEntity
+import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
 import com.infinitycode.included.IncludedModelErrors
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsAvailability
@@ -149,7 +150,7 @@ internal fun ModelPickerSheet(
             val included = if (isIncluded) includedById[model.modelId] else null
             ModelPickerEntry(
                 providerId = model.providerId,
-                providerName = if (isIncluded) INCLUDED_PROVIDER_LABEL else model.providerName,
+                providerName = if (isIncluded) INCLUDED_PROVIDER_DISPLAY_NAME else model.providerName,
                 modelId = model.modelId,
                 modelName = model.modelName,
                 contextWindow = model.contextWindow,
@@ -543,8 +544,6 @@ internal fun ModelPickerSheet(
         }
     }
 }
-
-private const val INCLUDED_PROVIDER_LABEL = "Included with your account"
 
 private fun subtitleText(context: android.content.Context, entry: ModelPickerEntry): String {
     val parts = ModelPickerLogic.subtitleParts(entry)

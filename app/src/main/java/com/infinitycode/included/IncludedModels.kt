@@ -9,8 +9,8 @@ import java.util.Locale
 /** Hidden OpenCode provider id that fronts admin-provided models through the Supabase proxy. */
 const val INCLUDED_PROVIDER_ID = "infinity-included"
 
-/** User-facing section label used in the model picker / model settings. */
-const val INCLUDED_PROVIDER_DISPLAY_NAME = "Included with your account"
+/** Single shared user-facing label for the admin-provided model group. */
+const val INCLUDED_PROVIDER_DISPLAY_NAME = "Infinity Models"
 
 data class IncludedModel(
     val id: String,

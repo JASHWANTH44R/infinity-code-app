@@ -65,6 +65,7 @@ import com.infinitycode.data.db.CachedCatalogModelEntity
 import com.infinitycode.data.db.ProviderConfigEntity
 import com.infinitycode.engine.ModelValidationResult
 import com.infinitycode.included.IncludedModelErrors
+import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsAvailability
 import com.infinitycode.ui.theme.ErrorRed
@@ -635,7 +636,13 @@ fun ModelSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = "$provName ($provId)",
+                                        // Admin-provided models show only the public group name
+                                        // (never the internal provider id in parentheses).
+                                        text = if (IncludedModels.isIncludedProvider(provId)) {
+                                            INCLUDED_PROVIDER_DISPLAY_NAME
+                                        } else {
+                                            "$provName ($provId)"
+                                        },
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
@@ -833,7 +840,7 @@ private fun CatalogModelRow(
 
         // Capability & cost notes rendered STRICTLY from real OpenCode metadata (never hardcoded)
         val notes = buildList {
-            includedQuotaLabel?.let { add("Included · $it") }
+            includedQuotaLabel?.let { add("$INCLUDED_PROVIDER_DISPLAY_NAME · $it") }
             if (includedUnavailable) add("Temporarily unavailable")
             model.contextWindow?.let { add("Context: ${nf.format(it)}") }
             model.maxOutputTokens?.let { add("Max out: ${nf.format(it)}") }

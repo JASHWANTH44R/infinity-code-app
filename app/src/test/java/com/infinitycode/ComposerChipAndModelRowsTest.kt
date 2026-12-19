@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,6 +35,7 @@ import com.infinitycode.model.OpenCodeLifecyclePhase
 import com.infinitycode.model.PersistedInstallState
 import com.infinitycode.model.RuntimeHealthState
 import com.infinitycode.ui.screens.HomeChatScreen
+import com.infinitycode.ui.screens.ModelPickerSheet
 import com.infinitycode.ui.screens.ModelSettingsScreen
 import com.infinitycode.ui.theme.InfinityCodeTheme
 import com.infinitycode.viewmodel.ChatScreenUiState
@@ -312,6 +314,7 @@ class ComposerChipAndModelRowsTest {
         val rootRight = composeRule.onRoot().getUnclippedBoundsInRoot().right
         val includedLabel = composeRule.onNodeWithTag("model_group_label_$INCLUDED_PROVIDER_ID")
             .assertIsDisplayed()
+            .assertTextEquals(INCLUDED_PROVIDER_DISPLAY_NAME)
             .getUnclippedBoundsInRoot()
         val includedCount = composeRule.onNodeWithTag("model_group_count_$INCLUDED_PROVIDER_ID")
             .assertIsDisplayed()
@@ -325,6 +328,50 @@ class ComposerChipAndModelRowsTest {
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
         assertTrue("OpenCode count must stay inside screen", openCodeCount.right <= rootRight)
+    }
+
+    @Test
+    fun pickerSheet_usesInfinityModelsLabelEverywhere_andNeverOldGroupLabel() {
+        val included = listOf(
+            IncludedModel(
+                id = adminId,
+                displayName = "claude-opus-5-5",
+                enabled = true,
+                dailyTokenQuotaPerUser = 500_000,
+                contextWindow = 1_000_000,
+            )
+        )
+        composeRule.setContent {
+            InfinityCodeTheme(themeMode = AppThemeMode.LIGHT) {
+                ModelPickerSheet(
+                    modelCatalogState = ModelCatalogUiState(
+                        models = listOf(adminModel, openCodeFree),
+                        includedModels = included,
+                        defaultCatalogProviderId = INCLUDED_PROVIDER_ID,
+                        defaultCatalogModelId = adminId,
+                    ),
+                    savedProviders = emptyList(),
+                    projectTag = null,
+                    defaultProviderId = INCLUDED_PROVIDER_ID,
+                    defaultModelId = adminId,
+                    onRefresh = {},
+                    onSelectCatalogModel = { _, _ -> },
+                    onSelectSavedProvider = {},
+                    onOpenModelSettings = {},
+                    onOpenProviders = {},
+                    onOpenProjectTag = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        assertEquals("Infinity Models", INCLUDED_PROVIDER_DISPLAY_NAME)
+        composeRule.onNodeWithText("Infinity Models (1)").assertIsDisplayed()
+        composeRule.onNodeWithText("INFINITY MODELS").assertIsDisplayed()
+        composeRule.onNodeWithText("Infinity Models · 500K tokens/day", substring = true).assertExists()
+        composeRule.onNodeWithText("Included with your account (1)").assertDoesNotExist()
+        composeRule.onNodeWithText("INCLUDED WITH YOUR ACCOUNT").assertDoesNotExist()
+        composeRule.onAllNodesWithText("Included with your account", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("infinity-included", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -376,7 +423,7 @@ class ComposerChipAndModelRowsTest {
         composeRule.onNodeWithTag("model_settings_screen")
             .performScrollToNode(hasTestTag("catalog_model_${INCLUDED_PROVIDER_ID}_$adminId"))
         composeRule.onNodeWithTag("set_default_btn_${INCLUDED_PROVIDER_ID}_$adminId").assertIsDisplayed()
-        composeRule.onNodeWithText("Included · 500K tokens/day").assertExists()
+        composeRule.onNodeWithText("$INCLUDED_PROVIDER_DISPLAY_NAME · 500K tokens/day").assertExists()
         composeRule.onNodeWithText("Context: 1,000,000").assertExists()
         composeRule.onNodeWithText("Max out: 32,768").assertExists()
         composeRule.onAllNodesWithText("Tools").assertCountEquals(2)
