@@ -99,6 +99,7 @@ fun LinuxEnvironmentScreen(
     var confirmUninstallDistro by remember { mutableStateOf<LinuxDistro?>(null) }
     var confirmReinstallDistro by remember { mutableStateOf<LinuxDistro?>(null) }
     var showAddEnvDialog by remember { mutableStateOf(false) }
+    val maintenanceBusy = !state.runtimeHealth.activeMaintenanceTask.isNullOrBlank()
 
     LaunchedEffect(Unit) {
         onRefresh()
@@ -132,6 +133,7 @@ fun LinuxEnvironmentScreen(
                         confirmUninstallDistro = null
                         onUninstall(distro)
                     },
+                    enabled = !maintenanceBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
                     modifier = Modifier.testTag("confirm_uninstall_distro_button"),
                 ) { Text("Delete & Uninstall") }
@@ -149,17 +151,29 @@ fun LinuxEnvironmentScreen(
         val projectCount = summary?.projectCount ?: 0
         val projectsBytes = summary?.projectsBytes ?: 0L
         val workspacePath = summary?.workspacePath ?: snap?.rootfsPath.orEmpty()
+        val isInstalled = snap?.isInstalled == true
         AlertDialog(
             onDismissRequest = { confirmReinstallDistro = null },
-            icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningAmber) },
-            title = { Text("Reinstall ${distro.displayName}?") },
+            icon = {
+                Icon(
+                    Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = if (isInstalled) WarningAmber else MaterialTheme.colorScheme.primary,
+                )
+            },
+            title = { Text(if (isInstalled) "Reinstall ${distro.displayName}?" else "Install ${distro.displayName}?") },
             text = {
                 Text(
-                    text = "DATA LOSS WARNING: Reinstalling wipes the current ${distro.displayName} environment and downloads a fresh image. You will lose:\n" +
-                        "• Rootfs & installed packages: ${DevicePreflightChecker.formatBytes(rootfsBytes)}\n" +
-                        "• Projects in /root/workspace: $projectCount project(s) (${DevicePreflightChecker.formatBytes(projectsBytes)})\n" +
-                        (if (workspacePath.isNotBlank()) "Path: $workspacePath\n\n" else "\n") +
-                        "Export your projects in Settings > Data Loss Protection first.",
+                    text = if (isInstalled) {
+                        "DATA LOSS WARNING: Reinstalling wipes the current ${distro.displayName} environment and downloads a fresh image. You will lose:\n" +
+                            "• Rootfs & installed packages: ${DevicePreflightChecker.formatBytes(rootfsBytes)}\n" +
+                            "• Projects in /root/workspace: $projectCount project(s) (${DevicePreflightChecker.formatBytes(projectsBytes)})\n" +
+                            (if (workspacePath.isNotBlank()) "Path: $workspacePath\n\n" else "\n") +
+                            "Export your projects in Settings > Data Loss Protection first."
+                    } else {
+                        "This downloads and installs a fresh ${distro.displayName} environment" +
+                            (if (workspacePath.isNotBlank()) " at $workspacePath." else ".")
+                    },
                     modifier = Modifier.testTag("confirm_reinstall_distro_summary"),
                 )
             },
@@ -169,9 +183,10 @@ fun LinuxEnvironmentScreen(
                         confirmReinstallDistro = null
                         onReinstall(distro)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
+                    enabled = !maintenanceBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isInstalled) ErrorRed else MaterialTheme.colorScheme.primary),
                     modifier = Modifier.testTag("confirm_reinstall_distro_button"),
-                ) { Text("Wipe & Reinstall") }
+                ) { Text(if (isInstalled) "Wipe & Reinstall" else "Install") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReinstallDistro = null }) { Text("Cancel") }
@@ -367,7 +382,7 @@ fun LinuxEnvironmentScreen(
                     ) {
                         Button(
                             onClick = { onStart(state.selectedDistro) },
-                            enabled = !health.isServerAlive,
+                            enabled = !health.isServerAlive && !maintenanceBusy,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("linux_env_start_button"),
@@ -378,7 +393,7 @@ fun LinuxEnvironmentScreen(
                         }
                         OutlinedButton(
                             onClick = onStop,
-                            enabled = health.isServerAlive || health.isServiceRunning,
+                            enabled = (health.isServerAlive || health.isServiceRunning) && !maintenanceBusy,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("linux_env_stop_button"),
@@ -395,6 +410,7 @@ fun LinuxEnvironmentScreen(
                     ) {
                         OutlinedButton(
                             onClick = { onRestart(state.selectedDistro) },
+                            enabled = !maintenanceBusy,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("linux_env_restart_button"),
@@ -480,6 +496,7 @@ fun LinuxEnvironmentScreen(
                 state.distros.forEach { snap ->
                     DistroEnvironmentCard(
                         snap = snap,
+                        actionsEnabled = !maintenanceBusy,
                         onSelectActive = { onSelectActiveDistro(snap.distro) },
                         onPackageUpdate = { onPackageUpdate(snap.distro) },
                         onRepair = { onRepair(snap.distro) },
@@ -605,6 +622,7 @@ fun LinuxEnvironmentScreen(
 @Composable
 private fun DistroEnvironmentCard(
     snap: DistroEnvironmentSnapshot,
+    actionsEnabled: Boolean,
     onSelectActive: () -> Unit,
     onPackageUpdate: () -> Unit,
     onRepair: () -> Unit,
@@ -671,13 +689,18 @@ private fun DistroEnvironmentCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (snap.isInstalled && !snap.isSelectedActive) {
-                    OutlinedButton(onClick = onSelectActive, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(
+                        onClick = onSelectActive,
+                        enabled = actionsEnabled,
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text("Use Active", maxLines = 1)
                     }
                 }
                 if (snap.isInstalled) {
                     OutlinedButton(
                         onClick = onPackageUpdate,
+                        enabled = actionsEnabled,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("distro_pkg_update_${snap.distro.id}"),
@@ -688,6 +711,7 @@ private fun DistroEnvironmentCard(
                     }
                     OutlinedButton(
                         onClick = onRepair,
+                        enabled = actionsEnabled,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("distro_repair_${snap.distro.id}"),
@@ -705,6 +729,7 @@ private fun DistroEnvironmentCard(
             ) {
                 OutlinedButton(
                     onClick = onReinstall,
+                    enabled = actionsEnabled,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("distro_reinstall_${snap.distro.id}"),
@@ -714,6 +739,7 @@ private fun DistroEnvironmentCard(
                 if (snap.isInstalled) {
                     TextButton(
                         onClick = onUninstall,
+                        enabled = actionsEnabled,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("distro_uninstall_${snap.distro.id}"),

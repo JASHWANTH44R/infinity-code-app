@@ -52,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,9 +96,22 @@ fun ProviderSetupScreen(
     initialProviderId: String? = null,
     initialProviderName: String? = null,
 ) {
-    val resolvedInitialPreset = remember(initialProviderId) {
+    // The route can pass either a Room provider id (edit) or an OpenCode/provider preset id
+    // (add). Resolve the saved row when it exists so edit mode actually edits that provider.
+    val matchedExisting = remember(initialProviderId, uiState.providers) {
+        val key = initialProviderId?.trim().orEmpty()
+        if (key.isEmpty()) {
+            null
+        } else {
+            uiState.providers.firstOrNull {
+                it.id.equals(key, ignoreCase = true) ||
+                    it.openCodeProviderId.equals(key, ignoreCase = true)
+            }
+        }
+    }
+    val resolvedInitialPreset = remember(initialProviderId, matchedExisting) {
         val norm = initialProviderId?.trim().orEmpty()
-        if (norm.isEmpty()) {
+        matchedExisting?.providerType ?: if (norm.isEmpty()) {
             ProviderType.OPENAI
         } else {
             ProviderType.entries.firstOrNull {
@@ -106,24 +120,29 @@ fun ProviderSetupScreen(
             } ?: ProviderType.CUSTOM_OPENAI_COMPATIBLE
         }
     }
-    val resolvedInitialName = remember(initialProviderId, initialProviderName, resolvedInitialPreset) {
-        if (!initialProviderId.isNullOrBlank() && resolvedInitialPreset == ProviderType.CUSTOM_OPENAI_COMPATIBLE) {
+    val resolvedInitialName = remember(initialProviderId, initialProviderName, resolvedInitialPreset, matchedExisting) {
+        matchedExisting?.name ?: if (!initialProviderId.isNullOrBlank() && resolvedInitialPreset == ProviderType.CUSTOM_OPENAI_COMPATIBLE) {
             initialProviderName?.trim().orEmpty().ifBlank { initialProviderId.trim() }
         } else {
             resolvedInitialPreset.displayName
         }
     }
 
-    var editingId by remember { mutableStateOf<String?>(null) }
+    var editingId by remember { mutableStateOf(matchedExisting?.id) }
     var selectedType by remember(resolvedInitialPreset) { mutableStateOf(resolvedInitialPreset) }
     var name by remember(resolvedInitialName) { mutableStateOf(resolvedInitialName) }
     var apiKey by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
-    var baseUrl by remember(resolvedInitialPreset) { mutableStateOf(resolvedInitialPreset.defaultBaseUrl) }
-    var modelId by remember(resolvedInitialPreset) { mutableStateOf(resolvedInitialPreset.defaultModelId) }
-    var isDefault by remember { mutableStateOf(true) }
+    var baseUrl by remember(resolvedInitialPreset) {
+        mutableStateOf(matchedExisting?.baseUrl ?: resolvedInitialPreset.defaultBaseUrl)
+    }
+    var modelId by remember(resolvedInitialPreset) {
+        mutableStateOf(matchedExisting?.modelId ?: resolvedInitialPreset.defaultModelId)
+    }
+    var isDefault by remember { mutableStateOf(matchedExisting?.isDefault ?: true) }
     var allowInsecureHttp by remember { mutableStateOf(false) }
     var pendingDeleteProvider by remember { mutableStateOf<ProviderConfigEntity?>(null) }
+    var initializedFromProviderId by remember { mutableStateOf(matchedExisting?.id) }
 
     fun loadForEdit(entity: ProviderConfigEntity) {
         onClearMessages()
@@ -135,6 +154,7 @@ fun ProviderSetupScreen(
         modelId = entity.modelId
         isDefault = entity.isDefault
         allowInsecureHttp = false
+        initializedFromProviderId = entity.id
     }
 
     fun selectPreset(type: ProviderType) {
@@ -147,6 +167,15 @@ fun ProviderSetupScreen(
         modelId = type.defaultModelId
         isDefault = true
         allowInsecureHttp = false
+        initializedFromProviderId = null
+    }
+
+    // The provider list loads asynchronously; once the requested row arrives, switch to edit mode.
+    LaunchedEffect(matchedExisting?.id) {
+        val entity = matchedExisting
+        if (entity != null && initializedFromProviderId != entity.id) {
+            loadForEdit(entity)
+        }
     }
 
     fun currentInput() = ProviderInput(

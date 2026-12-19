@@ -255,7 +255,16 @@ fun OpenCodeProvidersScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (uiState.loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            if (uiState.loading) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                TextButton(
+                                    onClick = onAddAccount,
+                                    modifier = Modifier.testTag("opencode_providers_add_account"),
+                                ) {
+                                    Text(stringResource(R.string.opencode_providers_add_account))
+                                }
+                            }
                         }
                         Text(
                             text = stringResource(R.string.opencode_providers_your_help, models.size),
@@ -270,7 +279,12 @@ fun OpenCodeProvidersScreen(
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = onAddAccount) { Text(stringResource(R.string.opencode_providers_add_account)) }
+                                TextButton(
+                                    onClick = { onEditProvider(provider) },
+                                    modifier = Modifier.testTag("opencode_saved_provider_edit_${provider.id}"),
+                                ) {
+                                    Text(stringResource(R.string.opencode_providers_edit))
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (provider.isDefault) {

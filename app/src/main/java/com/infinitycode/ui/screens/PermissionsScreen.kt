@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -201,7 +202,7 @@ fun PermissionsScreen(
                     textAlign = TextAlign.Center,
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Row 1: Notifications (Android 13+)
                 PermissionSetupRow(
@@ -234,7 +235,7 @@ fun PermissionsScreen(
                     testTagName = "perm_notifications_row",
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Row 2: Files via Folder Picker (Storage Access Framework — zero broad permissions)
                 PermissionSetupRow(
@@ -254,7 +255,7 @@ fun PermissionsScreen(
                     testTagName = "perm_folder_row",
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Row 3: Background Running (Foreground service explanation + optional battery settings)
                 val bgReady = permissionsState.ignoringBatteryOptimizations || permissionsState.backgroundAcknowledged
@@ -277,7 +278,7 @@ fun PermissionsScreen(
                     testTagName = "perm_background_row",
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 InfinityInfoBanner(text = stringResource(R.string.permissions_info_banner))
                 Spacer(modifier = Modifier.height(20.dp))
 
@@ -341,16 +342,16 @@ private fun PermissionSetupRow(
     InfinityGlassCard(
         modifier = Modifier.testTag(testTagName),
         selected = isGranted,
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(iconBg),
                 contentAlignment = Alignment.Center,
@@ -359,7 +360,7 @@ private fun PermissionSetupRow(
                     imageVector = icon,
                     contentDescription = title,
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
@@ -391,26 +392,26 @@ private fun PermissionSetupRow(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                     color = rowMutedInk,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = statusNote,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                     color = if (isGranted) SuccessGreen else WarningAmber,
                     fontWeight = FontWeight.Medium,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = onActionClick,
                         shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 40.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                     ) {
                         Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
                         Spacer(modifier = Modifier.size(4.dp))
@@ -423,8 +424,8 @@ private fun PermissionSetupRow(
                     if (secondaryActionLabel != null && onSecondaryActionClick != null) {
                         TextButton(
                             onClick = onSecondaryActionClick,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 36.dp),
                         ) {
                             Text(text = secondaryActionLabel, style = MaterialTheme.typography.labelMedium)
                         }

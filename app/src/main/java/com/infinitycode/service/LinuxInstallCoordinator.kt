@@ -362,6 +362,41 @@ internal class LinuxInstallCoordinator(
         return release to localArchive
     }
 
+    suspend fun downloadAndVerifyLatestOpenCodeArchive(
+        rootfs: File,
+        openCodeArch: String,
+        libc: String,
+        onProgress: (DownloadProgress) -> Unit,
+        onLog: (String) -> Unit,
+    ): Pair<PinnedOpenCodeRelease, File> {
+        val releaseJson = downloader.fetchText("https://api.github.com/repos/anomalyco/opencode/releases/latest")
+        val release = OpenCodeReleaseVerifier.resolveLatestFromGitHubReleaseDigest(
+            releaseJson = releaseJson,
+            arch = openCodeArch,
+            libc = libc,
+        ) ?: throw IOException(
+            "The latest stable OpenCode release has no SHA-256-verified Linux asset for $openCodeArch ($libc). " +
+                "No unverified archive was installed; retry later or use Repair."
+        )
+
+        val downloadDir = File(rootfs, "tmp/opencode-dl").apply { mkdirs() }
+        val localArchive = File(downloadDir, "v${release.version}-${release.assetName}")
+        onLog("Downloading latest stable OpenCode v${release.version} (${release.assetName}) — checksum source: ${release.checksumSource}")
+        downloader.downloadResumable(
+            url = release.downloadUrl,
+            destination = localArchive,
+            onProgress = onProgress,
+            onLog = onLog,
+        )
+        val verifiedSha = OpenCodeReleaseVerifier.verifyArchiveSha256OrAbort(
+            archiveFile = localArchive,
+            expectedSha256 = release.expectedSha256,
+            onLog = onLog,
+        )
+        onLog("OpenCode v${release.version} SHA-256 verified (${verifiedSha.take(16)}…).")
+        return release to localArchive
+    }
+
     suspend fun executeOpenCodeInstallCore(
         distro: LinuxDistro,
         allowUnverifiedInstall: Boolean = false,

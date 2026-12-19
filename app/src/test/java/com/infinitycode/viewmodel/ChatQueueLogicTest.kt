@@ -1,5 +1,6 @@
 package com.infinitycode.viewmodel
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,5 +80,51 @@ class ChatQueueLogicTest {
                 isServerAlive = true,
             ),
         )
+    }
+
+    @Test
+    fun draftQueueOnlyDrainsIntoItsMatchingNewChat() {
+        assertTrue(
+            shouldDrainQueuedPrompt(
+                queuedChatLocalId = null,
+                activeChatId = null,
+                isStreaming = false,
+                isServerAlive = true,
+                queuedDraftToken = "draft-a",
+                activeDraftToken = "draft-a",
+            ),
+        )
+        assertFalse(
+            shouldDrainQueuedPrompt(
+                queuedChatLocalId = null,
+                activeChatId = null,
+                isStreaming = false,
+                isServerAlive = true,
+                queuedDraftToken = "draft-a",
+                activeDraftToken = "draft-b",
+            ),
+        )
+    }
+
+    @Test
+    fun bindingDraftMovesItsQueueToTheNewRoomChatOnly() {
+        val draftPrompt = QueuedPrompt(text = "first", pendingDraftToken = "draft-a")
+        val otherDraftPrompt = QueuedPrompt(text = "other", pendingDraftToken = "draft-b")
+        val bound = listOf(draftPrompt, otherDraftPrompt).bindDraftPromptsToChat("draft-a", "chat-1")
+
+        assertEquals("chat-1", bound[0].chatLocalId)
+        assertEquals(null, bound[0].pendingDraftToken)
+        assertTrue(bound[0].belongsToActiveChat("chat-1", null))
+        assertFalse(bound[0].belongsToActiveChat("chat-2", null))
+        assertEquals("draft-b", bound[1].pendingDraftToken)
+        assertEquals(null, bound[1].chatLocalId)
+    }
+
+    @Test
+    fun draftQueuedPromptDoesNotLeakIntoAnotherChat() {
+        val prompt = QueuedPrompt(text = "hello", pendingDraftToken = "draft-a")
+        assertTrue(prompt.belongsToActiveChat(activeChatId = null, activeDraftToken = "draft-a"))
+        assertFalse(prompt.belongsToActiveChat(activeChatId = "chat-1", activeDraftToken = null))
+        assertFalse(prompt.belongsToActiveChat(activeChatId = null, activeDraftToken = "draft-b"))
     }
 }

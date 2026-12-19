@@ -11,7 +11,6 @@ import com.infinitycode.data.db.InfinityDatabase
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.OpenCodeInspectionSnapshot
 import com.infinitycode.engine.OpenCodeManagerEngine
-import com.infinitycode.engine.OpenCodeReleaseVerifier
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.engine.ReverseEngineerAgentManager
 import com.infinitycode.model.BundledOpenCodeAgents
@@ -37,7 +36,6 @@ data class OpenCodeManagerUiState(
     val isProbingCatalog: Boolean = false,
     val bannerMessage: String? = null,
     val checkingUpdate: Boolean = false,
-    val latestVersion: String? = null,
     val updateMessage: String? = null,
     val providerApiChecking: Boolean = false,
     val providerApiResults: List<com.infinitycode.engine.OpenCodeProviderApiProbe> = emptyList(),
@@ -141,7 +139,7 @@ class OpenCodeManagerViewModel(application: Application) : AndroidViewModel(appl
         val distro = persistedState.value.selectedDistro
         LinuxEnvironmentService.sendAction(getApplication(), LinuxEnvironmentService.ACTION_UPDATE_OPENCODE, distro)
         _uiState.value = _uiState.value.copy(
-            bannerMessage = "Downloading & SHA-256 verifying pinned OpenCode v${OpenCodeReleaseVerifier.PINNED_VERSION}…",
+            bannerMessage = "Finding the latest stable OpenCode release and verifying its SHA-256…",
         )
     }
 
@@ -183,20 +181,14 @@ class OpenCodeManagerViewModel(application: Application) : AndroidViewModel(appl
 
     fun reinstallOpenCodePreservingLinux() {
         val distro: LinuxDistro = persistedState.value.selectedDistro
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                OpenCodeManagerEngine.wipeOpenCodeBinaryOnly(getApplication<Application>().filesDir, distro)
-            }
-            LinuxEnvironmentService.sendAction(
-                getApplication(),
-                LinuxEnvironmentService.ACTION_INSTALL_OPENCODE,
-                distro,
-                forceClean = true,
-            )
-            _uiState.value = _uiState.value.copy(
-                bannerMessage = "Reinstalling pinned SHA-256 verified OpenCode v${OpenCodeReleaseVerifier.PINNED_VERSION} (Linux rootfs and /root/workspace preserved).",
-            )
-        }
+        LinuxEnvironmentService.sendAction(
+            getApplication(),
+            LinuxEnvironmentService.ACTION_UPDATE_OPENCODE,
+            distro,
+        )
+        _uiState.value = _uiState.value.copy(
+            bannerMessage = "Replacing OpenCode with the latest stable release after SHA-256 verification (Linux rootfs and /root/workspace preserved).",
+        )
     }
 
     fun saveCustomAgent(agent: CustomAgentConfig, selectImmediately: Boolean = true) {
@@ -355,13 +347,13 @@ class OpenCodeManagerViewModel(application: Application) : AndroidViewModel(appl
                     _uiState.update {
                         it.copy(
                             checkingUpdate = false,
-                            latestVersion = latest,
                             updateMessage = when {
-                                latest.isBlank() -> "Could not read the latest version."
-                                installed.isNotBlank() && latest == installed -> "Up to date (v$installed)."
+                                latest.isBlank() -> "Could not read the latest stable version."
+                                installed.isNotBlank() && latest.removePrefix("v").equals(installed.removePrefix("v"), ignoreCase = true) ->
+                                    "Latest stable v$latest is installed."
                                 installed.isNotBlank() ->
-                                    "Latest is v$latest; installed v$installed (pinned v${OpenCodeReleaseVerifier.PINNED_VERSION})."
-                                else -> "Latest is v$latest (pinned v${OpenCodeReleaseVerifier.PINNED_VERSION})."
+                                    "Latest stable is v$latest; installed version is $installed. Tap Update to install it with SHA-256 verification."
+                                else -> "Latest stable is v$latest. Tap Update to install it with SHA-256 verification."
                             },
                         )
                     }

@@ -11,6 +11,7 @@ import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.PluginManagerEngine
 import com.infinitycode.engine.PluginManifest
 import com.infinitycode.engine.ProotRunner
+import com.infinitycode.service.EnvironmentCoordinator
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -200,6 +201,12 @@ class PluginViewModel(application: Application) : AndroidViewModel(application) 
                     providers = db.providerDao().getAll(),
                     enabledPluginSpecs = enabledSpecs,
                 )
+                // Make enable/disable/install/uninstall visible without forcing a full OpenCode restart.
+                val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+                if (health.isServerAlive) {
+                    val password = prefsRepo.ensureServerPassword()
+                    openCodeClient.reloadConfig(port = health.port, password = password)
+                }
             }
         }
     }

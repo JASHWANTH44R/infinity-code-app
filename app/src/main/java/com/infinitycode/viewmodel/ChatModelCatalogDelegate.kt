@@ -94,9 +94,11 @@ internal class ChatModelCatalogDelegate(
         ids.filter { it.isNotBlank() }.toSet()
     }
 
-    suspend fun resolveActiveModelTarget(activeProjectId: String?): ActiveModelTarget? =        withContext(Dispatchers.IO) {
+    suspend fun resolveActiveModelTarget(
+        activeProjectId: String?,
+        chat: ChatScreenUiState = chatUiState.value,
+    ): ActiveModelTarget? = withContext(Dispatchers.IO) {
             runCatching {
-                val chat = chatUiState.value
                 val prefs = prefsRepo.getSnapshot()
                 val providers = providerRepo.getAll()
                 val cachedModels = modelCatalogRepo.getCachedModels()

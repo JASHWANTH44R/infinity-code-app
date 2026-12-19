@@ -17,12 +17,12 @@ data class PinnedOpenCodeRelease(
 )
 
 /**
- * Pinned OpenCode release manifest & SHA-256 integrity verifier.
+ * Pinned and latest OpenCode release resolution & SHA-256 integrity verifier.
  *
  * Security guarantees:
- * - Never installs unpinned `"latest"` binaries without verifying SHA-256 first.
- * - Uses official SHA-256 checksums published in `anomalyco/homebrew-tap` (`opencode-v2.rb`) for
- *   the pinned release version (`2.4.5`).
+ * - First-time installs use the app-pinned release and its reviewed SHA-256 checksum.
+ * - Manager updates may use the latest stable GitHub release only when its matching Linux asset has
+ *   a valid GitHub API SHA-256 digest; the downloaded archive must match before extraction.
  * - Always deletes any archive whose computed SHA-256 does not match before throwing
  *   [ChecksumMismatchException], ensuring unverified binaries are NEVER extracted or executed.
  */
@@ -101,7 +101,7 @@ object OpenCodeReleaseVerifier {
                     val url = asset.optString("browser_download_url", "").trim()
                     val digest = asset.optString("digest", "").trim()
                     val sha = digest.removePrefix("sha256:").trim()
-                    if (url.startsWith("https://") && HEX_64_REGEX.matches(sha)) {
+                    if (url.startsWith("https://github.com/anomalyco/opencode/releases/download/") && HEX_64_REGEX.matches(sha)) {
                         return PinnedOpenCodeRelease(
                             version = expectedTag.removePrefix("v"),
                             arch = arch,
@@ -115,6 +115,49 @@ object OpenCodeReleaseVerifier {
                 }
             }
             null
+        }.getOrNull()
+    }
+
+    /**
+     * Resolves the latest stable GitHub release for a supported Linux target, requiring GitHub's
+     * per-asset SHA-256 digest. Unsupported architectures, prereleases, and assets without a digest
+     * are rejected rather than downloaded without integrity verification.
+     */
+    fun resolveLatestFromGitHubReleaseDigest(
+        releaseJson: String,
+        arch: String,
+        libc: String,
+    ): PinnedOpenCodeRelease? {
+        return runCatching {
+            val root = JSONObject(releaseJson)
+            val tag = root.optString("tag_name", "").trim()
+            if (tag.isBlank() || root.optBoolean("draft", true) || root.optBoolean("prerelease", true)) {
+                return null
+            }
+            val version = tag.removePrefix("v")
+            if (!Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$").matches(version)) {
+                return null
+            }
+
+            val normalizedArch = arch.trim().lowercase()
+            val normalizedLibc = libc.trim().lowercase()
+            if (normalizedArch !in setOf("arm64", "x64") || normalizedLibc !in setOf("glibc", "musl")) {
+                return null
+            }
+            val suffix = if (normalizedLibc == "musl") "-musl" else ""
+            val candidates = buildList {
+                add("opencode-linux-$normalizedArch$suffix.tar.gz")
+                if (normalizedArch == "x64") add("opencode-linux-x64-baseline$suffix.tar.gz")
+            }
+            candidates.firstNotNullOfOrNull { assetName ->
+                resolveFromGitHubReleaseDigest(
+                    releaseJson = releaseJson,
+                    expectedTag = tag,
+                    assetName = assetName,
+                    arch = normalizedArch,
+                    libc = normalizedLibc,
+                )
+            }
         }.getOrNull()
     }
 

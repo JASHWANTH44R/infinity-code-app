@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Hub
@@ -75,10 +76,14 @@ fun OpenCodeHubScreen(
     cliInstalled: Boolean,
     cliVersion: String,
     permissionMode: ChatPermissionPolicy,
+    modelCount: Int?,
+    pluginCount: Int?,
     providerCount: Int?,
     mcpServerCount: Int?,
     skillsCount: Int? = null,
     onOpenCli: () -> Unit,
+    onOpenModels: () -> Unit,
+    onOpenPlugins: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenMcpServers: () -> Unit,
     onOpenPermissions: (() -> Unit)? = null,
@@ -90,6 +95,8 @@ fun OpenCodeHubScreen(
         cliInstalled = cliInstalled,
         cliVersion = cliVersion,
         permissionMode = permissionMode,
+        modelCount = modelCount,
+        pluginCount = pluginCount,
         providerCount = providerCount,
         mcpServerCount = mcpServerCount,
         skillsCount = skillsCount,
@@ -164,6 +171,24 @@ fun OpenCodeHubScreen(
                         row = permissions,
                         tag = "open_code_hub_permissions",
                         onClick = onOpenPermissions ?: notBuilt(),
+                    )
+                    HubDivider()
+                    val models = rows.first { it.row == HubRow.MODELS }
+                    HubRowItem(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = stringResource(R.string.open_code_hub_models),
+                        row = models,
+                        tag = "open_code_hub_models",
+                        onClick = onOpenModels,
+                    )
+                    HubDivider()
+                    val plugins = rows.first { it.row == HubRow.PLUGINS }
+                    HubRowItem(
+                        icon = Icons.Rounded.Extension,
+                        title = stringResource(R.string.open_code_hub_plugins),
+                        row = plugins,
+                        tag = "open_code_hub_plugins",
+                        onClick = onOpenPlugins,
                     )
                     HubDivider()
                     val providers = rows.first { it.row == HubRow.PROVIDERS }
@@ -302,6 +327,8 @@ private fun HubValueText(value: HubValue, showDot: Boolean) {
                 CountKey.PROVIDERS -> stringResource(R.string.open_code_hub_providers_connected, value.value)
                 CountKey.MCP_SERVERS -> pluralStringResource(R.plurals.mcp_server_count, value.value, value.value)
                 CountKey.SKILLS -> stringResource(R.string.open_code_hub_skills_count, value.value)
+                CountKey.MODELS -> stringResource(R.string.open_code_hub_models_count, value.value)
+                CountKey.PLUGINS -> stringResource(R.string.open_code_hub_plugins_count, value.value)
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

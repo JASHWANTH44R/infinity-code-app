@@ -138,6 +138,7 @@ import com.infinitycode.viewmodel.ChatScreenUiState
 import com.infinitycode.viewmodel.FormAnswerValue
 import com.infinitycode.viewmodel.ComposerAttachment
 import com.infinitycode.viewmodel.ModelCatalogUiState
+import com.infinitycode.viewmodel.belongsToActiveChat
 
 private data class HomeSuggestion(
     val icon: ImageVector,
@@ -399,7 +400,9 @@ fun HomeChatScreen(
             ?: providers.firstOrNull()
     }
 
-    val isTurnForThisChat = chatState.isStreaming && chatState.activeTurnChatId == chatState.activeChatId
+    // The root turn fields are projected from the active chat (including a brand-new draft
+// that has no Room id yet), so isStreaming already answers "is this chat's turn running?".
+    val isTurnForThisChat = chatState.isStreaming
     val isConversationActive = chatState.messages.isNotEmpty() || isTurnForThisChat
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
@@ -676,7 +679,7 @@ fun HomeChatScreen(
 
             // Prompts queued while the current turn runs: sent automatically when it ends.
             chatState.queuedPrompts.forEachIndexed { index, queued ->
-                Surface(
+                if (queued.belongsToActiveChat(chatState.activeChatId, chatState.pendingDraftToken)) Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier

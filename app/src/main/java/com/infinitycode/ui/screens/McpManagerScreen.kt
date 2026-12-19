@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -302,17 +304,20 @@ fun McpManagerScreen(
                             }
 
                             // Per-server default permission selector
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text("Default tool policy:", style = MaterialTheme.typography.labelSmall)
-                                McpPermissionPolicy.entries.forEach { policy ->
-                                    FilterChip(
-                                        selected = srv.defaultPolicy == policy,
-                                        onClick = { viewModel.setServerDefaultPermission(srv.id, policy) },
-                                        label = { Text(policy.label) },
-                                    )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Default tool policy", style = MaterialTheme.typography.labelSmall)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    McpPermissionPolicy.entries.forEach { policy ->
+                                        FilterChip(
+                                            selected = srv.defaultPolicy == policy,
+                                            onClick = { viewModel.setServerDefaultPermission(srv.id, policy) },
+                                            label = { Text(policy.label) },
+                                            modifier = Modifier.testTag("mcp_policy_${srv.id}_${policy.id}"),
+                                        )
+                                    }
                                 }
                             }
 
@@ -500,7 +505,10 @@ private fun McpEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add MCP Server" else "Edit MCP Server") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

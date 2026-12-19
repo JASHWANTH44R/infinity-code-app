@@ -586,6 +586,41 @@ class FixPack1Test {
                 libc = "musl",
             )
         )
+
+        val latestJson = """
+            {
+              "tag_name": "v2.6.4",
+              "draft": false,
+              "prerelease": false,
+              "assets": [{
+                "name": "opencode-linux-arm64.tar.gz",
+                "browser_download_url": "https://github.com/anomalyco/opencode/releases/download/v2.6.4/opencode-linux-arm64.tar.gz",
+                "digest": "sha256:$digestHex"
+              }]
+            }
+        """.trimIndent()
+        val latestRelease = OpenCodeReleaseVerifier.resolveLatestFromGitHubReleaseDigest(
+            releaseJson = latestJson,
+            arch = "arm64",
+            libc = "glibc",
+        )
+        assertNotNull(latestRelease)
+        assertEquals("2.6.4", latestRelease?.version)
+        assertEquals(digestHex, latestRelease?.expectedSha256)
+        assertNull(
+            OpenCodeReleaseVerifier.resolveLatestFromGitHubReleaseDigest(
+                releaseJson = latestJson.replace("\"prerelease\": false", "\"prerelease\": true"),
+                arch = "arm64",
+                libc = "glibc",
+            )
+        )
+        assertNull(
+            OpenCodeReleaseVerifier.resolveLatestFromGitHubReleaseDigest(
+                releaseJson = latestJson.replace("sha256:$digestHex", ""),
+                arch = "arm64",
+                libc = "glibc",
+            )
+        )
     }
 
     // -------------------------------------------------------------------------

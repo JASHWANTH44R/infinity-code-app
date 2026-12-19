@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -34,6 +35,7 @@ import androidx.navigation.navArgument
 import com.infinitycode.announcements.AnnouncementPushManager
 import com.infinitycode.data.ModelCatalogRepository
 import com.infinitycode.engine.DevicePreflightChecker
+import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.SettingsHubStatus
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
@@ -64,7 +66,7 @@ import com.infinitycode.viewmodel.OpenCodeProvidersViewModel
 import com.infinitycode.viewmodel.OpenCodeSkillsViewModel
 import com.infinitycode.ui.screens.PermissionsScreen
 import com.infinitycode.ui.screens.PluginManagerScreen
-import com.infinitycode.ui.screens.ProviderEditorScreen
+import com.infinitycode.ui.screens.ProviderSetupScreen
 import com.infinitycode.ui.screens.ReaScreen
 import com.infinitycode.ui.screens.SplashScreen
 import com.infinitycode.ui.theme.InfinityCodeTheme
@@ -85,6 +87,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 object Routes {
     const val SPLASH = "splash"
@@ -127,6 +130,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            EnvironmentCoordinator.exitRequests.collect { finishAndRemoveTask() }
+        }
         if (AnnouncementPushManager.shouldRefreshOnIntent(intent)) {
             pushRefreshNonce.value += 1
         }
@@ -191,10 +197,17 @@ fun InfinityCodeAppRoot(
         viewModel.autoStartOpenCodeIfInstalled()
     }
     val themeAndHaptics by themeAndHapticsFlow.collectAsStateWithLifecycle(
-        initialValue = com.infinitycode.model.AppThemeMode.SYSTEM to true,
+        initialValue = AppThemeMode.SYSTEM to true,
     )
+    var pendingThemeMode by remember { mutableStateOf<AppThemeMode?>(null) }
+    LaunchedEffect(themeAndHaptics.first) {
+        if (pendingThemeMode == null || pendingThemeMode == themeAndHaptics.first) {
+            pendingThemeMode = null
+        }
+    }
+    val activeThemeMode = pendingThemeMode ?: themeAndHaptics.first
 
-    InfinityCodeTheme(themeMode = themeAndHaptics.first, hapticsEnabled = themeAndHaptics.second) {
+    InfinityCodeTheme(themeMode = activeThemeMode, hapticsEnabled = themeAndHaptics.second) {
         val isDark = com.infinitycode.ui.theme.LocalInfinityDarkTheme.current
         LaunchedEffect(isDark) {
             FloatingChatBubbleController.setDarkTheme(isDark)
@@ -213,6 +226,10 @@ fun InfinityCodeAppRoot(
             pluginViewModel = pluginViewModel,
             gitViewModel = gitViewModel,
             settingsViewModel = settingsViewModel,
+            onSetThemeMode = { mode ->
+                pendingThemeMode = mode.takeUnless { it == themeAndHaptics.first }
+                viewModel.setThemeMode(mode)
+            },
             pushRefreshNonce = pushRefreshNonce,
             expandFromBubbleNonce = expandFromBubbleNonce,
             floatRequestNonce = floatRequestNonce,
@@ -235,6 +252,7 @@ fun InfinityCodeApp(
     pluginViewModel: PluginViewModel = viewModel(),
     gitViewModel: GitViewModel = viewModel(),
     settingsViewModel: SettingsViewModel = viewModel(),
+    onSetThemeMode: (AppThemeMode) -> Unit = viewModel::setThemeMode,
     openCodeSkillsViewModel: OpenCodeSkillsViewModel = viewModel(),
     openCodeProvidersViewModel: OpenCodeProvidersViewModel = viewModel(),
     pushRefreshNonce: Int = 0,
@@ -580,7 +598,7 @@ fun InfinityCodeApp(
                 terminalEmulatorFor = terminalViewModel::emulatorFor,
                 onTerminalRename = terminalViewModel::renameTab,
                 onRefreshStorage = settingsViewModel::refreshStorage,
-                onSetThemeMode = settingsViewModel::setThemeMode,
+                onSetThemeMode = onSetThemeMode,
                 onSetEditorFontSize = settingsViewModel::setEditorFontSizeSp,
                 onSetTerminalFontSize = settingsViewModel::setTerminalFontSizeSp,
                 onSetHapticsEnabled = settingsViewModel::setHapticsEnabled,
@@ -640,6 +658,8 @@ fun InfinityCodeApp(
             val persisted by viewModel.persistedState.collectAsStateWithLifecycle()
             val chat by chatViewModel.chatUiState.collectAsStateWithLifecycle()
             val providerState by chatViewModel.providerUiState.collectAsStateWithLifecycle()
+            val modelCatalog by chatViewModel.modelCatalogUiState.collectAsStateWithLifecycle()
+            val pluginState by pluginViewModel.uiState.collectAsStateWithLifecycle()
             val mcpState by mcpServersViewModel.state.collectAsStateWithLifecycle()
             val skillsState by openCodeSkillsViewModel.uiState.collectAsStateWithLifecycle()
             OpenCodeHubScreen(
@@ -647,10 +667,14 @@ fun InfinityCodeApp(
                 cliInstalled = persisted.openCodeInstalled,
                 cliVersion = persisted.openCodeVersion,
                 permissionMode = chat.permissionPolicy,
+                modelCount = modelCatalog.models.size,
+                pluginCount = pluginState.installedPlugins.size,
                 providerCount = providerState.providers.size,
                 mcpServerCount = mcpState.hubCount,
                 skillsCount = skillsState.skillCount,
                 onOpenCli = { navController.navigate(Routes.OPENCODE_MANAGER) },
+                onOpenModels = { navController.navigate(Routes.MODEL_SETTINGS) },
+                onOpenPlugins = { navController.navigate(Routes.PLUGIN_MANAGER) },
                 onOpenProviders = { navController.navigate(Routes.OPENCODE_PROVIDERS) },
                 onOpenMcpServers = { navController.navigate(Routes.MCP_SERVERS) },
                 onOpenPermissions = { navController.navigate(Routes.OPENCODE_PERMISSIONS) },
@@ -737,7 +761,7 @@ fun InfinityCodeApp(
                 onOpenProviders = { navController.navigate(Routes.OPENCODE_PROVIDERS) },
                 onOpenModels = { navController.navigate(Routes.MODEL_SETTINGS) },
                 onOpenRea = { navController.navigate(Routes.REA) },
-                isChatStreaming = chatForCli.isStreaming,
+                isChatStreaming = chatForCli.isStreaming || chatForCli.runningChatIds.isNotEmpty(),
             )
         }
 
@@ -1055,7 +1079,7 @@ fun InfinityCodeApp(
             val providerState by chatViewModel.providerUiState.collectAsStateWithLifecycle()
             val initialProviderId = backStackEntry.arguments?.getString("providerId")
             val initialProviderName = backStackEntry.arguments?.getString("providerName")
-            ProviderEditorScreen(
+            ProviderSetupScreen(
                 uiState = providerState,
                 initialProviderId = initialProviderId,
                 initialProviderName = initialProviderName,
@@ -1063,10 +1087,13 @@ fun InfinityCodeApp(
                 onSaveProvider = { input ->
                     chatViewModel.saveProvider(input)
                 },
+                onSetDefault = chatViewModel::setDefaultProvider,
                 onDeleteProvider = chatViewModel::deleteProvider,
-                onFetchModels = chatViewModel::fetchProviderModels,
                 onClearMessages = chatViewModel::clearProviderTestResult,
                 onBack = { navController.popBackStack() },
+                onOpenModelSettings = { navController.navigate(Routes.MODEL_SETTINGS) },
+                onRetrySync = chatViewModel::retrySyncProvider,
+                onFetchModels = chatViewModel::fetchProviderModels,
             )
         }
 

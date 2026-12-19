@@ -1,6 +1,7 @@
 package com.infinitycode
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -312,5 +313,42 @@ class ModelCatalogUsableNowTest {
         }
 
         composeRule.onNodeWithText("Agnes AI").assertExists()
+    }
+
+    @Test
+    fun providerSetupScreen_editsExistingSavedProviderInsteadOfCreatingAnother() {
+        val existing = ProviderConfigEntity(
+            id = "prov-deepseek",
+            name = "DeepSeek Personal",
+            providerTypeId = ProviderType.DEEPSEEK.id,
+            openCodeProviderId = ProviderType.DEEPSEEK.openCodeProviderId,
+            encryptedApiKey = "encrypted",
+            maskedKeyHint = "sk-…1234",
+            baseUrl = ProviderType.DEEPSEEK.defaultBaseUrl,
+            modelId = "deepseek-chat",
+            isDefault = false,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+
+        composeRule.setContent {
+            InfinityCodeTheme {
+                ProviderSetupScreen(
+                    uiState = ProviderUiState(providers = listOf(existing)),
+                    onTestConnection = {},
+                    onSaveProvider = {},
+                    onSetDefault = {},
+                    onDeleteProvider = {},
+                    onClearMessages = {},
+                    onBack = {},
+                    initialProviderId = existing.id,
+                    initialProviderName = existing.name,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Edit Provider").assertExists()
+        composeRule.onNodeWithTag("provider_name_input").assertTextContains("DeepSeek Personal")
+        composeRule.onNodeWithTag("provider_api_key_input").assertTextContains("leave blank to keep existing key")
     }
 }

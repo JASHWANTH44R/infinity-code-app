@@ -78,7 +78,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.infinitycode.R
 import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.engine.OpenCodeManagerEngine
-import com.infinitycode.engine.OpenCodeReleaseVerifier
 import com.infinitycode.model.BundledOpenCodeAgents
 import com.infinitycode.model.CustomAgentConfig
 import com.infinitycode.model.OpenCodeLifecyclePhase
@@ -104,6 +103,9 @@ fun OpenCodeManagerScreen(
     val logs by EnvironmentCoordinator.logsFlow.collectAsStateWithLifecycle()
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val health = session.runtimeHealth
+    val maintenanceBusy = session.isLinuxInstalling ||
+        session.isOpenCodeInstalling ||
+        !health.activeMaintenanceTask.isNullOrBlank()
     val clipboard = LocalClipboardManager.current
 
     val reverseAgent = persisted.customAgents.firstOrNull {
@@ -310,6 +312,7 @@ fun OpenCodeManagerScreen(
                         ) {
                             Button(
                                 onClick = { viewModel.restartServer() },
+                                enabled = !maintenanceBusy,
                                 modifier = Modifier.testTag("opencode_restart_button"),
                             ) {
                                 Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -319,6 +322,7 @@ fun OpenCodeManagerScreen(
                             if (!health.isServerAlive) {
                                 FilledTonalButton(
                                     onClick = { viewModel.startServer() },
+                                    enabled = !maintenanceBusy,
                                     modifier = Modifier.testTag("opencode_start_button"),
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -328,6 +332,7 @@ fun OpenCodeManagerScreen(
                             } else {
                                 OutlinedButton(
                                     onClick = { viewModel.stopServer() },
+                                    enabled = !maintenanceBusy,
                                     modifier = Modifier.testTag("opencode_stop_button"),
                                 ) {
                                     Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -407,11 +412,12 @@ fun OpenCodeManagerScreen(
                         ) {
                             FilledTonalButton(
                                 onClick = { runUnlessStreaming { viewModel.updateOpenCode() } },
+                                enabled = !maintenanceBusy,
                                 modifier = Modifier.testTag("opencode_update_button"),
                             ) {
                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Verify / Install v${OpenCodeReleaseVerifier.PINNED_VERSION}")
+                                Text("Update to latest stable")
                             }
                             OutlinedButton(
                                 onClick = { viewModel.checkForUpdates() },
@@ -441,6 +447,7 @@ fun OpenCodeManagerScreen(
                             }
                             FilledTonalButton(
                                 onClick = { runUnlessStreaming { viewModel.repairOpenCode() } },
+                                enabled = !maintenanceBusy,
                                 modifier = Modifier.testTag("opencode_repair_button"),
                             ) {
                                 Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -449,6 +456,7 @@ fun OpenCodeManagerScreen(
                             }
                             OutlinedButton(
                                 onClick = { runUnlessStreaming { showReinstallConfirm = true } },
+                                enabled = !maintenanceBusy,
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                 modifier = Modifier.testTag("opencode_reinstall_button"),
                             ) {
@@ -914,10 +922,10 @@ fun OpenCodeManagerScreen(
     if (showReinstallConfirm) {
         AlertDialog(
             onDismissRequest = { showReinstallConfirm = false },
-            title = { Text("Reinstall Pinned OpenCode?") },
+            title = { Text("Reinstall Latest OpenCode?") },
             text = {
                 Text(
-                    "This removes only the OpenCode binary (/root/.opencode/bin/opencode) and downloads pinned OpenCode v${OpenCodeReleaseVerifier.PINNED_VERSION} with SHA-256 verification before extracting. Your Linux distribution, installed packages, and all projects in /root/workspace will NOT be deleted."
+                    "This replaces only the OpenCode binary (/root/.opencode/bin/opencode) with the latest stable release when GitHub provides its SHA-256 digest. The archive is downloaded and verified before replacement. Your Linux distribution, installed packages, and all projects in /root/workspace will NOT be deleted."
                 )
             },
             confirmButton = {

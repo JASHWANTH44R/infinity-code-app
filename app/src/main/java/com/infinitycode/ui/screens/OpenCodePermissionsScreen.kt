@@ -3,6 +3,8 @@ package com.infinitycode.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,7 +48,7 @@ import com.infinitycode.viewmodel.ChatPermissionPolicy
  * OpenCode · Permissions: the approval mode and the agent for new chats. Both write the same
  * stored values the chat chip reads, so the page and the chip always agree.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OpenCodePermissionsScreen(
     mode: ChatPermissionPolicy,
@@ -130,9 +132,12 @@ fun OpenCodePermissionsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             FilterChip(
-                                selected = agent != ChatAgentMode.PLAN,
+                                selected = agent == ChatAgentMode.AGENT,
                                 onClick = { onSelectAgent(ChatAgentMode.AGENT) },
                                 label = { Text(stringResource(R.string.opencode_agent_build)) },
                                 modifier = Modifier.testTag("opencode_agent_build"),
@@ -142,6 +147,12 @@ fun OpenCodePermissionsScreen(
                                 onClick = { onSelectAgent(ChatAgentMode.PLAN) },
                                 label = { Text(stringResource(R.string.opencode_agent_plan)) },
                                 modifier = Modifier.testTag("opencode_agent_plan"),
+                            )
+                            FilterChip(
+                                selected = agent == ChatAgentMode.ASK,
+                                onClick = { onSelectAgent(ChatAgentMode.ASK) },
+                                label = { Text(stringResource(R.string.opencode_agent_ask)) },
+                                modifier = Modifier.testTag("opencode_agent_ask"),
                             )
                         }
                         Text(

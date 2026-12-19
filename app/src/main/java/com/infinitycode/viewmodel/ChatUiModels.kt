@@ -113,7 +113,30 @@ data class QueuedPrompt(
     val text: String,
     val attachments: List<ComposerAttachment> = emptyList(),
     val chatLocalId: String? = null,
+    val pendingDraftToken: String? = null,
 )
+
+/** Whether [this] queued prompt belongs to the chat currently on screen. */
+internal fun QueuedPrompt.belongsToActiveChat(
+    activeChatId: String?,
+    activeDraftToken: String?,
+): Boolean = when {
+    chatLocalId != null -> chatLocalId == activeChatId
+    pendingDraftToken != null -> pendingDraftToken == activeDraftToken
+    else -> true
+}
+
+/** Moves prompts queued for an unsaved draft onto the Room chat that draft just became. */
+internal fun List<QueuedPrompt>.bindDraftPromptsToChat(
+    draftToken: String,
+    chatLocalId: String,
+): List<QueuedPrompt> = map { queued ->
+    if (queued.pendingDraftToken == draftToken) {
+        queued.copy(chatLocalId = chatLocalId, pendingDraftToken = null)
+    } else {
+        queued
+    }
+}
 
 /**
  * Whether the head queued prompt may dispatch right now. A queued prompt is never dropped
@@ -126,11 +149,33 @@ internal fun shouldDrainQueuedPrompt(
     activeChatId: String?,
     isStreaming: Boolean,
     isServerAlive: Boolean,
-): Boolean = !isStreaming && isServerAlive &&
-    (queuedChatLocalId == null || queuedChatLocalId == activeChatId)
+    queuedDraftToken: String? = null,
+    activeDraftToken: String? = null,
+): Boolean = !isStreaming && isServerAlive && when {
+    queuedChatLocalId != null -> queuedChatLocalId == activeChatId
+    queuedDraftToken != null -> queuedDraftToken == activeDraftToken
+    else -> true
+}
+
+data class ChatTurnUiState(
+    val isStreaming: Boolean = false,
+    val streamingText: String = "",
+    val streamingReasoning: String = "",
+    val reasoningStartedAtMs: Long? = null,
+    val streamingStatus: String = "",
+    val errorMessage: String? = null,
+    val canRetryLastPrompt: Boolean = false,
+    val isSessionMissingOnServer: Boolean = false,
+    val missingSessionMessage: String? = null,
+    val pendingPermission: PendingPermission? = null,
+    val activeToolCards: List<ToolCardUiState> = emptyList(),
+    val pendingForm: PendingForm? = null,
+)
 
 data class ChatScreenUiState(
     val activeChatId: String? = null,
+    /** Distinguishes an empty unsaved chat from another empty chat while its first turn starts. */
+    val pendingDraftToken: String? = null,
     val activeSession: ChatSessionEntity? = null,
     val messages: List<ChatMessageEntity> = emptyList(),
     val composerText: String = "",
@@ -174,6 +219,8 @@ data class ChatScreenUiState(
     val activeTurnChatId: String? = null,
     /** Chats with a turn currently running (for background indicators). */
     val runningChatIds: Set<String> = emptySet(),
+    /** Turn-local UI state so concurrent streams never overwrite each other's output or approvals. */
+    val turnUiByChat: Map<String, ChatTurnUiState> = emptyMap(),
 )
 
 data class ModelCatalogUiState(

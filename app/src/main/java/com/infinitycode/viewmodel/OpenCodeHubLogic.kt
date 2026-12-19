@@ -22,9 +22,9 @@ sealed interface HubValue {
     data object ComingSoon : HubValue
 }
 
-enum class CountKey { PROVIDERS, MCP_SERVERS, SKILLS }
+enum class CountKey { PROVIDERS, MCP_SERVERS, SKILLS, MODELS, PLUGINS }
 
-enum class HubRow { CLI, PERMISSIONS, PROVIDERS, MCP, SKILLS }
+enum class HubRow { CLI, PERMISSIONS, MODELS, PLUGINS, PROVIDERS, MCP, SKILLS }
 
 data class HubRowState(
     val row: HubRow,
@@ -39,6 +39,8 @@ data class OpenCodeHubInputs(
     val cliInstalled: Boolean = false,
     val cliVersion: String = "",
     val permissionMode: ChatPermissionPolicy = ChatPermissionPolicy.APPROVE_FOR_ME,
+    val modelCount: Int? = null,
+    val pluginCount: Int? = null,
     val providerCount: Int? = null,
     val mcpServerCount: Int? = null,
     val skillsCount: Int? = null,
@@ -57,6 +59,8 @@ object OpenCodeHubLogic {
             enabled = true,
         ),
         HubRowState(HubRow.PERMISSIONS, HubValue.Mode(inputs.permissionMode), enabled = true),
+        hubCountRow(HubRow.MODELS, CountKey.MODELS, inputs.modelCount, enabled = true),
+        hubCountRow(HubRow.PLUGINS, CountKey.PLUGINS, inputs.pluginCount, enabled = true),
         hubCountRow(HubRow.PROVIDERS, CountKey.PROVIDERS, inputs.providerCount, enabled = true),
         hubCountRow(HubRow.MCP, CountKey.MCP_SERVERS, inputs.mcpServerCount, enabled = true),
         // Skills has no page yet; when a count exists the row is live, otherwise it says coming soon.

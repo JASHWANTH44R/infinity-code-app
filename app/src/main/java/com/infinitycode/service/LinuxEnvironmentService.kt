@@ -788,8 +788,22 @@ class LinuxEnvironmentService : Service() {
         }
     }
 
+    private fun isInstallOrMaintenanceActive(): Boolean {
+        val session = EnvironmentCoordinator.sessionState.value
+        return !EnvironmentCoordinator.runtimeHealthFlow.value.activeMaintenanceTask.isNullOrBlank() ||
+            session.isLinuxInstalling ||
+            session.isOpenCodeInstalling
+    }
+
     private fun launchRestartOpenCodeServer(distro: LinuxDistro) {
         serviceScope.launch {
+            if (isInstallOrMaintenanceActive()) {
+                EnvironmentCoordinator.appendLog(
+                    "LIFECYCLE",
+                    "Ignored restart request while another install or maintenance task is active.",
+                )
+                return@launch
+            }
             val phase = EnvironmentCoordinator.runtimeHealthFlow.value.lifecyclePhase
             if (!OpenCodeManagerEngine.canManualRestartOrRepair(
                     lifecyclePhase = phase,
@@ -828,6 +842,13 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchOpenCodeServer(distro: LinuxDistro, isAutoStart: Boolean = false) {
         serviceScope.launch {
+            if (isInstallOrMaintenanceActive()) {
+                EnvironmentCoordinator.appendLog(
+                    "SERVER",
+                    "Start skipped: an install or maintenance task is currently active.",
+                )
+                return@launch
+            }
             if (!com.infinitycode.engine.DevicePreflightChecker.currentArch().isOpenCodeSupported) {
                 // No 32-bit ARM OpenCode build exists; never spawn (or retry-loop) the server here.
                 EnvironmentCoordinator.appendLog(
@@ -1388,6 +1409,15 @@ class LinuxEnvironmentService : Service() {
         allowUnverifiedInstall: Boolean = false,
     ) {
         serviceScope.launch {
+            val currentSession = EnvironmentCoordinator.sessionState.value
+            if (
+                !EnvironmentCoordinator.runtimeHealthFlow.value.activeMaintenanceTask.isNullOrBlank() ||
+                currentSession.isLinuxInstalling ||
+                currentSession.isOpenCodeInstalling
+            ) {
+                EnvironmentCoordinator.appendLog("OPENCODE-UPD", "Ignored update request while another install or maintenance task is active.")
+                return@launch
+            }
             if (!com.infinitycode.engine.DevicePreflightChecker.currentArch().isOpenCodeSupported) {
                 EnvironmentCoordinator.appendLog(
                     "OPENCODE-UPD",
@@ -1401,7 +1431,7 @@ class LinuxEnvironmentService : Service() {
                     activeMaintenanceTask = if (allowUnverifiedInstall) {
                         "Installing OpenCode (user-confirmed unverified)…"
                     } else {
-                        "Verifying & updating pinned OpenCode v${OpenCodeReleaseVerifier.PINNED_VERSION}…"
+                        "Checking and verifying the latest stable OpenCode release…"
                     },
                 )
             }
@@ -1430,7 +1460,7 @@ class LinuxEnvironmentService : Service() {
                     stopOpenCodeServerInternal(setStoppedPhase = false)
                     "curl -fsSL https://opencode.ai/v2/install | bash && ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode"
                 } else {
-                    val (release, _) = installCoordinator.downloadAndVerifyPinnedOpenCodeArchive(
+                    val (_, archive) = installCoordinator.downloadAndVerifyLatestOpenCodeArchive(
                         rootfs = rootfs,
                         openCodeArch = openCodeArch,
                         libc = libc,
@@ -1441,13 +1471,14 @@ class LinuxEnvironmentService : Service() {
                     """
                     set -e
                     mkdir -p /root/.opencode/bin /tmp/opencode-extract
-                    tar -xzf /tmp/opencode-dl/${release.assetName} -C /tmp/opencode-extract
+                    tar -xzf /tmp/opencode-dl/${archive.name} -C /tmp/opencode-extract
                     BIN_PATH=${'$'}(find /tmp/opencode-extract -type f -name opencode | head -n 1)
                     if [ -z "${'$'}BIN_PATH" ]; then echo "opencode binary missing in archive" >&2; exit 1; fi
-                    cp "${'$'}BIN_PATH" /root/.opencode/bin/opencode
-                    chmod 755 /root/.opencode/bin/opencode
+                    cp "${'$'}BIN_PATH" /root/.opencode/bin/opencode.new
+                    chmod 755 /root/.opencode/bin/opencode.new
+                    mv -f /root/.opencode/bin/opencode.new /root/.opencode/bin/opencode
                     ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode
-                    rm -rf /tmp/opencode-extract /tmp/opencode-dl/${release.assetName}
+                    rm -rf /tmp/opencode-extract /tmp/opencode-dl/${archive.name}
                     """.trimIndent()
                 }
 
@@ -1480,6 +1511,15 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchRepairOpenCode(distro: LinuxDistro) {
         serviceScope.launch {
+            val currentSession = EnvironmentCoordinator.sessionState.value
+            if (
+                !EnvironmentCoordinator.runtimeHealthFlow.value.activeMaintenanceTask.isNullOrBlank() ||
+                currentSession.isLinuxInstalling ||
+                currentSession.isOpenCodeInstalling
+            ) {
+                EnvironmentCoordinator.appendLog("REPAIR-OC", "Ignored repair request while another install or maintenance task is active.")
+                return@launch
+            }
             val phase = EnvironmentCoordinator.runtimeHealthFlow.value.lifecyclePhase
             if (!OpenCodeManagerEngine.canManualRestartOrRepair(
                     lifecyclePhase = phase,
@@ -1549,6 +1589,10 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchRepairLinux(distro: LinuxDistro) {
         serviceScope.launch {
+            if (isInstallOrMaintenanceActive()) {
+                EnvironmentCoordinator.appendLog("REPAIR", "Ignored repair request while another install or maintenance task is active.")
+                return@launch
+            }
             EnvironmentCoordinator.updateRuntimeHealth { it.copy(activeMaintenanceTask = "Repairing ${distro.displayName}…") }
             try {
                 val outcome = LinuxEnvironmentManager.repairRootfsInPlace(
@@ -1585,6 +1629,10 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchPackageUpdate(distro: LinuxDistro) {
         serviceScope.launch {
+            if (isInstallOrMaintenanceActive()) {
+                EnvironmentCoordinator.appendLog("PKG", "Ignored package update while another install or maintenance task is active.")
+                return@launch
+            }
             EnvironmentCoordinator.updateRuntimeHealth { it.copy(activeMaintenanceTask = "Updating ${distro.displayName} packages…") }
             try {
                 val freeBytes = WorkspacePathGuard.availableBytes(applicationContext.filesDir) ?: 0L
@@ -1623,6 +1671,10 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchUninstallOpenCode(distro: LinuxDistro) {
         serviceScope.launch {
+            if (isInstallOrMaintenanceActive()) {
+                EnvironmentCoordinator.appendLog("UNINSTALL", "Ignored OpenCode uninstall while another install or maintenance task is active.")
+                return@launch
+            }
             prefsRepo.setRuntimeDesiredRunning(false)
             stopOpenCodeServerInternal()
             val rootfs = prootRunner.rootfsDir(distro)
@@ -1635,6 +1687,10 @@ class LinuxEnvironmentService : Service() {
 
     private fun launchUninstallLinux(distro: LinuxDistro) {
         serviceScope.launch {
+            if (isInstallOrMaintenanceActive()) {
+                EnvironmentCoordinator.appendLog("UNINSTALL", "Ignored Linux uninstall while another install or maintenance task is active.")
+                return@launch
+            }
             val wasSelected = prefsRepo.getSnapshot().selectedDistro == distro
             prefsRepo.setRuntimeDesiredRunning(false)
             stopOpenCodeServerInternal()

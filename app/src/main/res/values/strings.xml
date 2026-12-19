@@ -51,7 +51,7 @@
     <string name="notification_status_starting">Starting OpenCode on 127.0.0.1:%1$d…</string>
     <string name="notification_status_stopped">OpenCode stopped</string>
     <string name="notification_status_error">OpenCode failed to start — tap to retry or repair</string>
-    <string name="notification_action_exit">Exit</string>
+    <string name="notification_action_exit">Exit app</string>
     <string name="notification_action_acquire_wake_lock">Acquire wakelock</string>
     <string name="notification_action_release_wake_lock">Release wakelock</string>
     <string name="notification_action_float">Float</string>
@@ -203,9 +203,11 @@
     <string name="settings_clear_app_data">Clear app data</string>
     <string name="settings_clear_app_data_hint">Keeps Linux and projects</string>
     <string name="open_code_hub_title">OpenCode</string>
-    <string name="open_code_hub_subtitle">CLI, providers, custom OpenAI-compatible…</string>
+    <string name="open_code_hub_subtitle">Manage models, providers, plugins and tools</string>
     <string name="open_code_hub_cli">OpenCode CLI</string>
     <string name="open_code_hub_permissions">Permissions</string>
+    <string name="open_code_hub_models">Models</string>
+    <string name="open_code_hub_plugins">Plugins</string>
     <string name="open_code_hub_custom_providers">Custom providers</string>
     <string name="open_code_hub_mcp_servers">MCP servers</string>
     <string name="open_code_hub_skills">Skills</string>
@@ -214,6 +216,8 @@
     <string name="open_code_hub_not_installed">Not installed</string>
     <string name="open_code_hub_providers_connected">%1$d connected</string>
     <string name="open_code_hub_skills_count">%1$d skills</string>
+    <string name="open_code_hub_models_count">%1$d models</string>
+    <string name="open_code_hub_plugins_count">%1$d installed</string>
     <string name="provider_fetch_models">Fetch models</string>
     <string name="provider_type_openai_compatible">OpenAI-compatible</string>
     <string name="provider_type_openai_responses">OpenAI Responses</string>
@@ -254,7 +258,8 @@
     <string name="opencode_agent_section">Agent for new chats</string>
     <string name="opencode_agent_build">Build</string>
     <string name="opencode_agent_plan">Plan</string>
-    <string name="opencode_agent_help">Build makes changes; Plan only reads and plans. Switch any time from the chip above the message box.</string>
+    <string name="opencode_agent_ask">Ask</string>
+    <string name="opencode_agent_help">Build makes changes; Plan reads and plans; Ask answers questions without editing. Switch any time from the chip above the message box.</string>
     <string name="opencode_reverse_agent_title">Reverse Engineer</string>
     <string name="opencode_reverse_agent_subtitle">Bundled agent for REA, Craft Anything and the analysis_* tools.</string>
     <string name="opencode_reverse_agent_setup">Set up on the REA page</string>
