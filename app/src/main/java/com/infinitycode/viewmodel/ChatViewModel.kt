@@ -2637,12 +2637,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else if (localSession.openCodeSessionId.isNullOrBlank()) {
+            val sessionTitle = localSession.title
             updateUiForChatSnapshot(chatSnapshot) {
                 it.copy(streamingStatus = "Creating OpenCode session…")
             }
             val remote = withTimeoutOrNull(12_000L) {
                 openCodeClient.createSession(
-                    title = localSession.title,
+                    title = sessionTitle,
                     openCodeProviderId = target.openCodeProviderId,
                     modelId = target.modelId,
                     directory = turnDirectory,
