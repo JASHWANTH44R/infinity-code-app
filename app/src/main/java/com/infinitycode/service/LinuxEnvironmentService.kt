@@ -688,7 +688,7 @@ class LinuxEnvironmentService : Service() {
         healthMonitorJob = null
         serverJob?.cancel()
         serverJob = null
-        val pid = serverProcess?.pid() ?: readServerPid()
+        val pid = resolveServerPid(serverProcess) ?: readServerPid()
         serverProcess = null
         if (pid != null && pid > 0) {
             ProcessTreeKiller.killTree(pid, graceMs = 600L)
@@ -704,6 +704,15 @@ class LinuxEnvironmentService : Service() {
                 lifecyclePhase = OpenCodeLifecyclePhase.STOPPED,
             )
         }
+    }
+
+    private fun resolveServerPid(process: Process?): Int? {
+        if (process == null) return null
+        return ProcessTreeKiller.pidOf(process)
+            ?: ProcessTreeKiller.findChildPid(
+                parentPid = android.os.Process.myPid(),
+                requiredCmdlineTokens = listOf("/root/.opencode/bin/opencode", "serve"),
+            )
     }
 
     private fun writeServerPid(pid: Int) {
@@ -1283,7 +1292,7 @@ class LinuxEnvironmentService : Service() {
 
         val process = pb.start()
         serverProcess = process
-        writeServerPid(process.pid())
+        resolveServerPid(process)?.let(::writeServerPid)
         val startedAt = System.currentTimeMillis()
         StartupDiagnosticsStore.markStageOnce(
             StartupStage.PROCESS_SPAWNED,
@@ -1545,7 +1554,7 @@ class LinuxEnvironmentService : Service() {
         healthMonitorJob = null
         serverJob?.cancel()
         serverJob = null
-        val pid = serverProcess?.pid() ?: readServerPid()
+        val pid = resolveServerPid(serverProcess) ?: readServerPid()
         runCatching { serverProcess?.destroyForcibly() }
         serverProcess = null
         if (pid != null && pid > 0) ProcessTreeKiller.killTree(pid, graceMs = 0L)

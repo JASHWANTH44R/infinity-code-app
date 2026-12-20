@@ -45,6 +45,38 @@ object ProcessTreeKiller {
         return tree
     }
 
+    /**
+     * Android's public [Process] API does not expose `pid()` on every supported API level.
+     * Try the implementation method/field first, then fall back to locating the child by cmdline.
+     */
+    fun pidOf(process: Process): Int? {
+        runCatching {
+            val method = process.javaClass.getMethod("pid")
+            val value = method.invoke(process)
+            if (value is Number) return value.toInt()
+        }
+        for (fieldName in listOf("pid", "mPid")) {
+            runCatching {
+                val field = process.javaClass.getDeclaredField(fieldName)
+                field.isAccessible = true
+                val value = field.get(process)
+                if (value is Number) return value.toInt()
+            }
+        }
+        return null
+    }
+
+    fun findChildPid(parentPid: Int, requiredCmdlineTokens: List<String>): Int? {
+        val entries = readProcessEntries()
+        return entries.firstOrNull { entry ->
+            if (entry.ppid != parentPid) return@firstOrNull false
+            val raw = runCatching { File("/proc/${entry.pid}/cmdline").readBytes().toString(Charsets.UTF_8) }
+                .getOrNull()
+                ?: return@firstOrNull false
+            requiredCmdlineTokens.all { raw.contains(it, ignoreCase = true) }
+        }?.pid
+    }
+
     fun collectTree(rootPid: Int, procRoot: File = File("/proc")): Set<Int> {
         if (rootPid <= 0) return emptySet()
         val entries = readProcessEntries(procRoot)
