@@ -236,13 +236,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         chatSnapshot: ChatScreenUiState,
         transform: (ChatScreenUiState) -> ChatScreenUiState,
     ) {
-        val mappedChatId = chatSnapshot.pendingDraftToken?.let { draftChatIds[it] }
-        val chatId = chatSnapshot.activeChatId ?: mappedChatId
+        val snapshotDraft = chatSnapshot.pendingDraftToken
+        val current = _chatUiState.value
+        val mappedChatId = snapshotDraft?.let { draftChatIds[it] }
+        val chatId = chatSnapshot.activeChatId ?: mappedChatId?.takeIf { mapped ->
+            current.activeChatId == mapped || current.pendingDraftToken != snapshotDraft
+        }
         if (chatId != null) {
             updateChatTurnUi(chatId, transform)
         } else {
             _chatUiState.update { state ->
-                if (state.pendingDraftToken == chatSnapshot.pendingDraftToken) transform(state) else state
+                if (state.pendingDraftToken == snapshotDraft) transform(state) else state
             }
         }
     }
