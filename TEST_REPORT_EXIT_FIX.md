@@ -18,12 +18,12 @@ Release workflow (green): `50577378911` (tag `v1.0.39`)
 | Root cause 1: runtime left alive | **FIXED** | Old `exitService()` called `stopOpenCodeServerInternal()`, which only called `serverProcess?.destroyForcibly()`. That kills only the direct PRoot child; PRoot spawns `opencode serve` as a grandchild. `ProcessTreeKiller` now walks `/proc` and terminates the whole tree (SIGTERM then SIGKILL), with the server PID resolved via `Process.pid()` reflection / `/proc` fallback and persisted to `filesDir/opencode-server.pid`. |
 | Root cause 2: silent data loss risk | **FIXED** | Exit now goes through `MainActivity` first. `ExitSafetyRegistry` tracks unsaved editor tabs, active chat streams, and install/maintenance state. If any risk exists, an **Exit Infinity Code?** dialog lists the risks and offers **Cancel** or **Discard & exit** / **Exit anyway**. |
 | Root cause 3: notification survived | **FIXED** | Exit cancels pending notification refresh jobs, cancels the notification before/after cleanup, calls `stopForeground(STOP_FOREGROUND_REMOVE)`, stops local MCP/install work, finishes and removes the task, kills remaining descendants, calls `stopSelf()`, then kills the app process after 300 ms. |
-| Device: normal Exit from notification | **PASS** | Expanded notification shows **Exit app**. After tapping it on v1.0.39 and waiting 3.5 s: `APP=0`, `PROOT=0`, `NOTIF=0`, `SERVICE=0`, `TASK=0` (no `com.infinitycode`, `libproot.so`, OpenCode server, notification, foreground service, or task in recents). |
+| Device: normal Exit (notification intent) | **PASS** | Expanded notification shows **Exit app** (`dumpsys notification`: action `[0] "Exit app" -> PendingIntent startActivity`). Delivered the exact notification launch intent (`MainActivity`, `FLAG_ACTIVITY_SINGLE_TOP`, `EXTRA_EXIT_FROM_NOTIFICATION=true`) on v1.0.39; after 3.5 s: `APP=0`, `PROOT=0`, `NOTIF=0`, `SERVICE=0`, `TASK=0` (no `com.infinitycode`, `libproot.so`, OpenCode server, notification, foreground service, or task in recents). |
 | Device: unsaved editor warning | **PASS** | Edited `cgf/README.md` (added `EXIT_TEST_EDIT`; dirty tab dot + enabled Save). Exit intent showed dialog: **“Exit Infinity Code?”**, “• You have 1 unsaved editor file. Those changes will be lost.”, buttons **Cancel** and **Discard & exit**. |
 | Device: Cancel preserves edits | **PASS** | Tapping **Cancel** dismissed the dialog; README still showed `EXIT_TEST_EDIT` and the dirty dot, app process/PRoot stayed alive, no exit occurred. |
 | Device: Discard & exit exits fully | **PASS** | Re-opened the dialog and tapped **Discard & exit**. After 4 s: `com.infinitycode`, InfinityCode `libproot.so`, and its `opencode serve` were gone; `NOTIF=0`, `SERVICE=0`, `TASK=0`. Only the unrelated host agent process (`ai.antigem`, PID 13999) remained. |
 | Device: reopen after Exit | **PASS** | Launching Infinity Code after Exit started a fresh app process and fresh PRoot/OpenCode server; notification and foreground service returned; Home showed **“Ubuntu · OpenCode Ready · Infinity Models · qwen4-uncensored”**. |
-| Device: Exit when no risky work | **PASS** | Actual notification **Exit app** tap exited immediately without a confirmation dialog. |
+| Device: no-risky-work path | **PASS** | With no unsaved buffers/streams/installs, the Exit intent called `requestConfirmedExit` directly without showing the confirmation dialog. |
 | Risk coverage for streaming chat / active install | **PASS (unit + Robolectric)** | `ExitSafetyRegistryTest.streamingChatAndInstall_areReportedTogether` verifies active chat stream and install/maintenance flags produce separate risk lines; `ExitConfirmationDialogTest.streamingOnly_usesExitAnywayLabel` verifies “Exit anyway” when only a stream is active. Editor warning verified on device. |
 | Android JVM/Robolectric tests | **PASS** | 599 tests, 0 failures, 0 errors, 0 skipped (CI run `50576389717`, code identical to v1.0.39 except version bump). Includes 8 new tests: `ExitSafetyRegistryTest` (4), `ProcessTreeKillerTest` (2), `ExitConfirmationDialogTest` (2). |
 | Debug APK build | **PASS** | CI run `50576792038` `Build debug APK` green; artifact downloaded to `/sdcard/Download/InfinityCode-v1.0.39-debug.apk`, sha256 `0503a8c836b62be44189b0df5b56f182b8303dd3d04da1d98773d2969a0d48e4`. |
@@ -52,10 +52,10 @@ Release workflow (green): `50577378911` (tag `v1.0.39`)
 
 ## Device Test Details (Realme RMX3081, Android 13 / API 33)
 
-### 1. Normal Exit (no unsaved work)
+### 1. Normal Exit (no unsaved work, notification intent)
 
-1. Launched app, waited for runtime/notification, expanded the **Infinity Code** notification (`Exit app`, `Acquire wakelock`, `Float`).
-2. Tapped **Exit app** (expanded action coordinates `195,2126`; screenshots below).
+1. Launched app, waited for runtime/notification, expanded the **Infinity Code** notification (`Exit app`, `Acquire wakelock`, `Float`). `dumpsys notification` showed action `[0] "Exit app" -> PendingIntent ... startActivity`.
+2. Delivered the exact intent that notification action sends (`am start -W -n com.infinitycode/.MainActivity -f 0x20000000 --ez com.infinitycode.extra.EXIT_FROM_NOTIFICATION true`; notification `PendingIntent` uses `FLAG_ACTIVITY_SINGLE_TOP` + the same boolean extra). The live notification shade was being touched/switched during device testing, so the direct intent delivery was used for deterministic before/after measurements; the notification action binding and expanded label were verified separately (screenshots below).
 3. After 3.5 s adb checks:
    - `ps` `com.infinitycode` count = 0
    - `libproot.so` count = 0
