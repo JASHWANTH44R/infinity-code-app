@@ -123,6 +123,19 @@ internal object StallWatchdogPolicy {
     const val INITIAL_CONNECT_TIMEOUT_MS = 30_000L
 }
 
+/**
+ * Makes sure every chat turn has a stable identity (active chat id or draft token) before it
+ * starts. Without one, launchTurn() cannot register/cancel/finalize the turn and a fresh app
+ * launch used to strand "Connecting to OpenCode…" forever.
+ */
+internal fun ensureChatTurnIdentity(
+    state: ChatScreenUiState,
+    newDraftToken: () -> String = { java.util.UUID.randomUUID().toString() },
+): ChatScreenUiState {
+    if (state.activeChatId != null || state.pendingDraftToken != null) return state
+    return state.copy(pendingDraftToken = newDraftToken())
+}
+
 private data class CatalogCombineState(
     val roomModels: List<CachedCatalogModelEntity>,
     val overrides: List<ProjectModelOverrideEntity>,
@@ -149,7 +162,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val announcementUiState: StateFlow<AnnouncementUiState> = announcementRepo.uiState
 
     private val _activeChatId = MutableStateFlow<String?>(null)
-    private val _chatUiState = MutableStateFlow(ChatScreenUiState())
+    // Give the very first screen a draft identity up front. Without it, a prompt sent
+    // before any New chat/restore action used to hit a null turn key in launchTurn() and
+    // sit on "Connecting to OpenCode…" forever without starting a turn.
+    private val _chatUiState = MutableStateFlow(
+        ChatScreenUiState(pendingDraftToken = java.util.UUID.randomUUID().toString()),
+    )
     val chatUiState: StateFlow<ChatScreenUiState> = _chatUiState.asStateFlow()
 
     /** 32-bit ARM phones cannot run OpenCode's ARM64-only local agent; use direct HTTP chat instead. */
@@ -218,7 +236,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         chatSnapshot: ChatScreenUiState,
         transform: (ChatScreenUiState) -> ChatScreenUiState,
     ) {
-        val chatId = chatSnapshot.activeChatId
+        val mappedChatId = chatSnapshot.pendingDraftToken?.let { draftChatIds[it] }
+        val chatId = chatSnapshot.activeChatId ?: mappedChatId
         if (chatId != null) {
             updateChatTurnUi(chatId, transform)
         } else {
@@ -232,6 +251,60 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         chatSnapshot.activeChatId ?: chatSnapshot.pendingDraftToken?.let { "draft:$it" }
 
     /**
+     * Once a draft turn has a real Room session, route future setup updates for the original
+     * snapshot to that chat and keep the active turn registered under its real chat id.
+     */
+    private fun bindDraftTurnToChat(draftToken: String?, localChatId: String, currentTurnJob: Job?) {
+        if (draftToken == null) return
+        draftChatIds[draftToken] = localChatId
+        if (currentTurnJob != null) {
+            val draftKey = "draft:$draftToken"
+            activeStreamJobs.compute(draftKey) { _, existing ->
+                if (existing === currentTurnJob) null else existing
+            }
+            activeStreamJobs[localChatId] = currentTurnJob
+        }
+    }
+
+    private fun resolveActiveTurnOwner(
+        chatSnapshot: ChatScreenUiState,
+        turnKey: String,
+    ): Job? {
+        val boundChatId = chatSnapshot.activeChatId
+            ?: chatSnapshot.pendingDraftToken?.let { draftChatIds[it] }
+        return activeStreamJobs[turnKey] ?: boundChatId?.let { activeStreamJobs[it] }
+    }
+
+    private fun failTurnSetup(
+        chatSnapshot: ChatScreenUiState,
+        turnKey: String?,
+        prompt: String? = null,
+        attachments: List<ComposerAttachment> = emptyList(),
+        message: String,
+        canRetry: Boolean = prompt != null,
+    ) {
+        if (prompt != null && turnKey != null) {
+            lastFailedPromptByChat[turnKey] = prompt
+            lastFailedAttachmentsByChat[turnKey] = attachments
+        }
+        updateUiForChatSnapshot(chatSnapshot) { state ->
+            state.copy(
+                isStreaming = false,
+                streamingText = "",
+                streamingReasoning = "",
+                reasoningStartedAtMs = null,
+                streamingStatus = "",
+                pendingPermission = null,
+                pendingForm = null,
+                activeToolCards = emptyList(),
+                errorMessage = message,
+                canRetryLastPrompt = canRetry,
+            )
+        }
+        drainQueuedPrompt()
+    }
+
+    /**
      * Starts a turn and registers its job *before* it runs, so Stop/Exit can cancel a turn
      * while the OpenCode session is still being created (before the SSE stream exists).
      */
@@ -239,7 +312,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         chatSnapshot: ChatScreenUiState,
         block: suspend () -> Unit,
     ) {
-        val turnKey = chatTurnKey(chatSnapshot) ?: return
+        val turnKey = chatTurnKey(chatSnapshot)
+        if (turnKey == null) {
+            failTurnSetup(
+                chatSnapshot = chatSnapshot,
+                turnKey = null,
+                message = "Could not start this chat turn because the chat state was reset. Please try sending again.",
+                canRetry = false,
+            )
+            return
+        }
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val thisJob = currentCoroutineContext()[Job]
             try {
@@ -247,7 +329,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancelled before executeRealOpenCodeTurn handed the key to its stream job.
                 // Never clear a newer turn that already replaced this job for the same chat.
-                val currentOwner = activeStreamJobs[turnKey]
+                val currentOwner = resolveActiveTurnOwner(chatSnapshot, turnKey)
                 if (currentOwner == null || currentOwner === thisJob) {
                     updateUiForChatSnapshot(chatSnapshot) { state ->
                         state.copy(
@@ -263,12 +345,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 throw e
+            } catch (t: Throwable) {
+                // Never leave the UI stranded on "Connecting to OpenCode…" if setup throws
+                // before the turn's own collector/error handling takes over.
+                val currentOwner = resolveActiveTurnOwner(chatSnapshot, turnKey)
+                if (currentOwner == null || currentOwner === thisJob) {
+                    EnvironmentCoordinator.appendLog(
+                        "CHAT",
+                        "Turn setup failed: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
+                        isError = true,
+                    )
+                    val message = IncludedModelErrors.humanize(t.message)
+                        ?: "Could not start the chat turn. Please try again."
+                    val boundChatId = chatSnapshot.activeChatId
+                        ?: chatSnapshot.pendingDraftToken?.let { draftChatIds[it] }
+                    val hasRetry = lastFailedPromptByChat.containsKey(turnKey) ||
+                        (boundChatId != null && lastFailedPromptByChat.containsKey(boundChatId))
+                    failTurnSetup(
+                        chatSnapshot = chatSnapshot,
+                        turnKey = turnKey,
+                        message = message,
+                        canRetry = hasRetry,
+                    )
+                }
             }
         }
         activeStreamJobs.remove(turnKey)?.takeIf { it !== job }?.cancel()
         activeStreamJobs[turnKey] = job
         job.invokeOnCompletion {
             if (activeStreamJobs[turnKey] === job) activeStreamJobs.remove(turnKey)
+            chatSnapshot.pendingDraftToken?.let { draftChatIds.remove(it) }
         }
         job.start()
     }
@@ -327,6 +433,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _historyReloadNonce = MutableStateFlow(0)
 
     private val activeStreamJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val draftChatIds = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val providerConfigMutex = Mutex()
     private val lastFailedPromptByChat = mutableMapOf<String, String>()
     private val lastFailedAttachmentsByChat = mutableMapOf<String, List<ComposerAttachment>>()
@@ -1679,7 +1786,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         persistUserMessage: Boolean,
         clearComposer: Boolean,
     ) {
-        val chatSnapshot = _chatUiState.value
+        var chatSnapshot = ensureChatTurnIdentity(_chatUiState.value)
+        // Self-heal any legacy/restored state that has neither an active chat nor a draft
+        // token: a turn always needs one so its job and UI state can be keyed correctly.
+        if (_chatUiState.value.activeChatId == null && _chatUiState.value.pendingDraftToken == null) {
+            val healed = chatSnapshot
+            _chatUiState.update { state ->
+                if (state.activeChatId == null && state.pendingDraftToken == null) healed else state
+            }
+            chatSnapshot = _chatUiState.value
+        }
         val projectDirectoryAtDispatch = chatSnapshot.activeSession?.projectPath ?: activeProjectDirectory
         refreshConnectivity()
         if (!_chatUiState.value.isOnline) {
@@ -2291,6 +2407,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 modelId = target.modelId,
                 reasoningVariant = chatSnapshot.selectedReasoningVariant,
             )
+            bindDraftTurnToChat(draftToken, localSession.localId, currentTurnJob)
             val stillActiveDraft = draftToken != null &&
                 _chatUiState.value.pendingDraftToken == draftToken
             if (stillActiveDraft && draftToken != null) {
@@ -2314,9 +2431,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             },
                         ).projectTurn(localSession.localId)
                     } else state
-                }
-                if (currentTurnJob != null) {
-                    activeStreamJobs[localSession.localId] = currentTurnJob
                 }
                 prefsRepo.setActiveChatLocalId(localSession.localId)
             } else if (draftToken != null) {
@@ -2506,49 +2620,96 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val turnDirectory = projectDirectory
         val currentTurnJob = currentCoroutineContext()[Job]
 
+        // Persist the user's bubble immediately when this chat already has a local session so
+        // it is visible while provider/session setup runs; new drafts persist it once the
+        // local Room session is created during setup.
+        var userMessagePersisted = false
+        val earlySession = chatSnapshot.activeSession
+        if (persistUserMessage && earlySession != null) {
+            chatRepo.appendMessage(
+                chatLocalId = earlySession.localId,
+                role = MessageRole.USER,
+                content = prompt,
+                attachmentNames = attachments.joinToString(", ") { it.name },
+            )
+            userMessagePersisted = true
+        }
+
         // Keep the PRoot guest's /etc/resolv.conf aligned with the phone's active-network DNS
         // so provider requests (e.g. Supabase Edge Functions) don't fail on networks whose
-        // public DNS answers are intercepted or wrong.
-        withContext(Dispatchers.IO) {
-            runCatching { prootRunner.syncGuestDns(prefsRepo.getSnapshot().selectedDistro) }
+        // public DNS answers are intercepted or wrong. Bounded so a stalled helper can never
+        // block the turn before streaming starts.
+        val dnsSynced = withTimeoutOrNull(5_000L) {
+            withContext(Dispatchers.IO) {
+                runCatching { prootRunner.syncGuestDns(prefsRepo.getSnapshot().selectedDistro) }
+            }
+        }
+        if (dnsSynced == null) {
+            EnvironmentCoordinator.appendLog(
+                "CHAT",
+                "Guest DNS sync timed out; continuing with existing resolver.",
+                isError = true,
+            )
         }
 
         // 0. Included models need the hidden provider + fresh Supabase session credential in
         // OpenCode before the session/model call. Only this provider path touches Supabase; BYOK
         // and OpenCode free models are never blocked by an unreachable included-models backend.
         if (IncludedModels.isIncludedProvider(target.openCodeProviderId)) {
-            runCatching {
-                providerConfigMutex.withLock {
-                    providerSyncDelegate.syncIncludedProviderToOpenCode()
+            // Never let a stalled/unreachable models backend or a busy provider-config lock
+            // keep the turn on "Connecting to OpenCode…" forever. Continue with the existing
+            // OpenCode config after the bound; provider errors still surface through the stream.
+            val includedSync = withTimeoutOrNull(15_000L) {
+                runCatching {
+                    providerConfigMutex.withLock {
+                        providerSyncDelegate.syncIncludedProviderToOpenCode()
+                    }
                 }
-            }.onFailure { t ->
+            }
+            if (includedSync == null) {
                 EnvironmentCoordinator.appendLog(
                     "CHAT",
-                    "Included provider sync warning: ${t.javaClass.simpleName}",
+                    "Included provider sync timed out; continuing with existing OpenCode config.",
                     isError = true,
                 )
+            } else {
+                includedSync.onFailure { t ->
+                    EnvironmentCoordinator.appendLog(
+                        "CHAT",
+                        "Included provider sync warning: ${t.javaClass.simpleName}",
+                        isError = true,
+                    )
+                }
             }
         }
 
         // 1. If backed by a user-saved Room provider, sync config & encrypted credential to OpenCode.
         if (target.savedProvider != null) {
-            val syncResult = providerConfigMutex.withLock {
-                providerSyncDelegate.syncProviderToOpenCode(target.savedProvider, password)
+            val syncResult = withTimeoutOrNull(25_000L) {
+                providerConfigMutex.withLock {
+                    providerSyncDelegate.syncProviderToOpenCode(target.savedProvider, password)
+                }
+            }
+            if (syncResult == null) {
+                failTurnSetup(
+                    chatSnapshot = chatSnapshot,
+                    turnKey = turnKey,
+                    prompt = prompt,
+                    attachments = attachments,
+                    message = "Timed out preparing ${target.savedProvider.name} in OpenCode. " +
+                        "Open OpenCode Manager to check the server, then retry.",
+                )
+                return
             }
             if (syncResult.isFailure) {
-                turnKey?.let {
-                    lastFailedPromptByChat[it] = prompt
-                    lastFailedAttachmentsByChat[it] = attachments
-                }
-                updateUiForChatSnapshot(chatSnapshot) {
-                    it.copy(
-                        isStreaming = false,
-                        streamingStatus = "",
-                        errorMessage = syncResult.exceptionOrNull()?.message
-                            ?: "Failed to configure provider in OpenCode.",
-                        canRetryLastPrompt = true,
-                    )
-                }
+                failTurnSetup(
+                    chatSnapshot = chatSnapshot,
+                    turnKey = turnKey,
+                    prompt = prompt,
+                    attachments = attachments,
+                    message = syncResult.exceptionOrNull()?.message
+                        ?: "Failed to configure provider in OpenCode.",
+                )
                 return
             }
         }
@@ -2574,18 +2735,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 error = "OpenCode did not respond while creating a session. Restart or repair OpenCode in OpenCode Manager, then retry.",
             )
             if (!remote.success || remote.sessionId == null) {
-                turnKey?.let {
-                    lastFailedPromptByChat[it] = prompt
-                    lastFailedAttachmentsByChat[it] = attachments
-                }
-                updateUiForChatSnapshot(chatSnapshot) {
-                    it.copy(
-                        isStreaming = false,
-                        streamingStatus = "",
-                        errorMessage = remote.error ?: "Could not create OpenCode session.",
-                        canRetryLastPrompt = true,
-                    )
-                }
+                failTurnSetup(
+                    chatSnapshot = chatSnapshot,
+                    turnKey = turnKey,
+                    prompt = prompt,
+                    attachments = attachments,
+                    message = remote.error ?: "Could not create OpenCode session.",
+                )
                 return
             }
             localSession = chatRepo.createSession(
@@ -2597,6 +2753,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 modelId = target.modelId,
                 reasoningVariant = chatSnapshot.selectedReasoningVariant,
             )
+            bindDraftTurnToChat(draftToken, localSession.localId, currentTurnJob)
             val stillActiveDraft = draftToken != null &&
                 _chatUiState.value.pendingDraftToken == draftToken
             if (stillActiveDraft && draftToken != null) {
@@ -2620,11 +2777,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             },
                         ).projectTurn(localSession.localId)
                     } else state
-                }
-                if (currentTurnJob != null) {
-                    // The active key just changed from draft:… to the Room chat id. Keep Stop
-                    // working during the remaining pre-stream setup.
-                    activeStreamJobs[localSession.localId] = currentTurnJob
                 }
                 prefsRepo.setActiveChatLocalId(localSession.localId)
             } else if (draftToken != null) {
@@ -2659,18 +2811,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 error = "OpenCode did not respond while attaching a session. Restart or repair OpenCode in OpenCode Manager, then retry.",
             )
             if (!remote.success || remote.sessionId == null) {
-                turnKey?.let {
-                    lastFailedPromptByChat[it] = prompt
-                    lastFailedAttachmentsByChat[it] = attachments
-                }
-                updateUiForChatSnapshot(chatSnapshot) {
-                    it.copy(
-                        isStreaming = false,
-                        streamingStatus = "",
-                        errorMessage = remote.error ?: "Could not attach OpenCode session.",
-                        canRetryLastPrompt = true,
-                    )
-                }
+                failTurnSetup(
+                    chatSnapshot = chatSnapshot,
+                    turnKey = turnKey,
+                    prompt = prompt,
+                    attachments = attachments,
+                    message = remote.error ?: "Could not attach OpenCode session.",
+                )
                 return
             }
             chatRepo.updateOpenCodeSessionId(localSession.localId, remote.sessionId)
@@ -2702,8 +2849,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         val remoteSessionId = localSession.openCodeSessionId ?: return
 
-        // 3. Persist the user message in Room before streaming begins.
-        if (persistUserMessage) {
+        // 3. Persist the user message in Room before streaming begins (unless already saved
+        // early for an existing chat above).
+        if (persistUserMessage && !userMessagePersisted) {
             chatRepo.appendMessage(
                 chatLocalId = localSession.localId,
                 role = MessageRole.USER,
@@ -2712,8 +2860,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        // 4. Read attachment bytes on IO dispatcher (bounded to 4 MB per file to protect memory).
-        val openCodeAttachments = providerSyncDelegate.readAttachmentsSafely(attachments)
+        // 4. Read attachment bytes on IO dispatcher (bounded per file to protect memory and
+        // bounded in time so a stuck content provider cannot stall the turn).
+        val openCodeAttachments = withTimeoutOrNull(15_000L) {
+            withContext(Dispatchers.IO) {
+                providerSyncDelegate.readAttachmentsSafely(attachments)
+            }
+        } ?: run {
+            EnvironmentCoordinator.appendLog(
+                "CHAT",
+                "Attachment read timed out; sending the prompt without attachments.",
+                isError = true,
+            )
+            emptyList()
+        }
 
         // 5. Subscribe to real OpenCode SSE event stream and send prompt.
         val capturedLocalId = localSession.localId

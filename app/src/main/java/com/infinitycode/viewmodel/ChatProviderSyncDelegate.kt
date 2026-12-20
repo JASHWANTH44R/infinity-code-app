@@ -437,8 +437,13 @@ internal class ChatProviderSyncDelegate(
         val signature = "$baseUrl|" + models.joinToString(",") { "${it.id}:${it.displayName}" }
         val prefs = prefsRepo.getSnapshot()
         val rootfs = prootRunner.rootfsDir(prefs.selectedDistro)
+        val configFile = java.io.File(rootfs, "root/.config/opencode/opencode.json")
         var wroteConfig = false
+        var configChanged = false
         if (rootfs.exists()) {
+            val beforeText = if (configFile.exists()) {
+                runCatching { configFile.readText() }.getOrNull()
+            } else null
             val write = openCodeClient.writeOpenCodeConfig(
                 rootfsDir = rootfs,
                 providers = providerRepo.getAll(),
@@ -456,7 +461,9 @@ internal class ChatProviderSyncDelegate(
                 )
                 return@withContext
             }
+            val afterText = runCatching { configFile.readText() }.getOrNull()
             wroteConfig = true
+            configChanged = beforeText != afterText
         }
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
         if (!health.isServerAlive) {
@@ -495,6 +502,14 @@ internal class ChatProviderSyncDelegate(
                 EnvironmentCoordinator.appendLog(
                     "MODELS",
                     "Included models updated live (${models.size} enabled).",
+                )
+            } else if (wroteConfig && !configChanged) {
+                // Fresh app process with the exact same opencode.json already on disk: the
+                // server was started with this config, so do not burn a 20s restart inside a
+                // chat turn just because the in-memory signature started out null.
+                EnvironmentCoordinator.appendLog(
+                    "MODELS",
+                    "Included provider config already current; skipping OpenCode restart.",
                 )
             } else {
                 val restarted = restartOpenCodeSafelyAndWait(prefs.selectedDistro)
