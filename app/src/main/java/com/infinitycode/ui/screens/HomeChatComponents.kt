@@ -383,13 +383,8 @@ internal fun CompactRuntimeAlertBanner(
     }
 }
 
-private fun formatReasoningLevelLabel(variant: String?): String {
-    val clean = variant?.trim().orEmpty()
-    if (clean.isEmpty()) return "Default"
-    return clean.replaceFirstChar { ch ->
-        if (ch.isLowerCase()) ch.titlecase() else ch.toString()
-    }
-}
+private fun formatReasoningLevelLabel(variant: String?): String =
+    com.infinitycode.model.ReasoningVariantLabels.label(variant)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -624,8 +619,9 @@ internal fun ComposerCard(
                     // squeezes the model chip on narrow phones (360dp and below).
                     if (activeModelVariants.isNotEmpty() || activeModelSupportsReasoning) {
                         var variantMenuExpanded by remember { mutableStateOf(false) }
-                        val thinkingLevelLabel = formatReasoningLevelLabel(selectedReasoningVariant)
-                        val isThinkingActive = !selectedReasoningVariant.isNullOrBlank()
+                        val sanitizedVariant = com.infinitycode.model.ReasoningVariantLabels.sanitize(selectedReasoningVariant)
+                        val thinkingLevelLabel = formatReasoningLevelLabel(sanitizedVariant)
+                        val isThinkingActive = sanitizedVariant != null
                         Box {
                             Box(
                                 modifier = Modifier
@@ -700,8 +696,8 @@ internal fun ComposerCard(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = if (selectedReasoningVariant == null) "Default (active)" else "Default",
-                                            fontWeight = if (selectedReasoningVariant == null) FontWeight.SemiBold else FontWeight.Normal,
+                                            text = if (sanitizedVariant == null) "Default (active)" else "Default",
+                                            fontWeight = if (sanitizedVariant == null) FontWeight.SemiBold else FontWeight.Normal,
                                         )
                                     },
                                     onClick = {
@@ -710,8 +706,10 @@ internal fun ComposerCard(
                                     },
                                     modifier = Modifier.testTag("variant_option_default"),
                                 )
-                                activeModelVariants.forEach { variant ->
-                                    val isChosen = selectedReasoningVariant == variant
+                                activeModelVariants
+                                    .filter { com.infinitycode.model.ReasoningVariantLabels.isValid(it) }
+                                    .forEach { variant ->
+                                    val isChosen = sanitizedVariant == variant
                                     val optionLabel = formatReasoningLevelLabel(variant)
                                     DropdownMenuItem(
                                         text = {

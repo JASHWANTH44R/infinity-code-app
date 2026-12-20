@@ -51,6 +51,7 @@ import com.infinitycode.included.OpenCodeFreeModels
 import com.infinitycode.included.OpenCodeFreeModelsAvailability
 import com.infinitycode.included.OpenCodeFreeModelsManager
 import com.infinitycode.included.OpenCodeFreeModelsState
+import com.infinitycode.model.ChatStatusLabels
 import com.infinitycode.model.CustomAgentConfig
 import com.infinitycode.model.DeviceArch
 import com.infinitycode.service.EnvironmentCoordinator
@@ -1521,7 +1522,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     updateChatTurnUi(localId) {
                         it.copy(
                             isSessionMissingOnServer = true,
-                            missingSessionMessage = "OpenCode session ($remoteId) is no longer on the local server. Your previous messages are preserved here — continue in a new session to send new messages.",
+                            missingSessionMessage = "This chat's OpenCode session is no longer on the local server. Your previous messages are preserved here — continue in a new session to send new messages.",
                         )
                     }
                 }
@@ -2886,7 +2887,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             break
                         }
                         StallWatchdogPolicy.Verdict.NOTICE -> {
-                            val notice = "Waiting for the model to answer… (${quietMs / 1000}s)"
+                            val notice = "${ChatStatusLabels.WAITING_FOR_MODEL} (${quietMs / 1000}s)"
                             stallNoticeText = notice
                             updateChatTurnUi(capturedLocalId) { it.copy(streamingStatus = notice) }
                         }
@@ -2921,7 +2922,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 waitingOnModel = true
                 when (event) {
                     is OpenCodeStreamEvent.Connected -> {
-                        updateChatTurnUi(capturedLocalId) { it.copy(streamingStatus = "Waiting for ${target.modelId}…") }
+                        updateChatTurnUi(capturedLocalId) {
+                            it.copy(streamingStatus = ChatStatusLabels.WAITING_FOR_RESPONSE)
+                        }
                     }
                     is OpenCodeStreamEvent.Status -> {
                         when {
@@ -3297,7 +3300,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 canRetryLastPrompt = !event.sessionNotFound,
                                 isSessionMissingOnServer = event.sessionNotFound,
                                 missingSessionMessage = if (event.sessionNotFound) {
-                                    "OpenCode session ($remoteSessionId) was not found on the server. Continue in a new session to keep messaging."
+                                    "This chat's OpenCode session is no longer available on the server. Continue in a new session to keep messaging."
                                 } else {
                                     it.missingSessionMessage
                                 },

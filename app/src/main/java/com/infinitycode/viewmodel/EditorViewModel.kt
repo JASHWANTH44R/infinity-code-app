@@ -1238,7 +1238,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     statusBanner = null,
                 )
             }
-            appendOutput("AI", "Starting ${action.label} on ${tab.relativePath} (${provider.modelId})…")
+            appendOutput("AI", "Starting ${action.label} on ${tab.relativePath}…")
 
             val password = prefsRepo.ensureServerPassword()
             val prefs = prefsRepo.getSnapshot()
@@ -1284,7 +1284,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             ).collect { event ->
                 when (event) {
                     is OpenCodeStreamEvent.Connected -> {
-                        _uiState.update { it.copy(aiStatusText = "Waiting for ${provider.modelId}…") }
+                        _uiState.update { it.copy(aiStatusText = "Waiting for a response…") }
                     }
                     is OpenCodeStreamEvent.Status -> {
                         _uiState.update { it.copy(aiStatusText = event.label) }

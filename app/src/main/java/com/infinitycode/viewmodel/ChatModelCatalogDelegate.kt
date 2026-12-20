@@ -13,6 +13,7 @@ import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.included.OpenCodeFreeModels
 import com.infinitycode.included.OpenCodeFreeModelsManager
+import com.infinitycode.model.ReasoningVariantLabels
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +58,9 @@ internal class ChatModelCatalogDelegate(
         )
         chatUiState.update { state ->
             val variants = resolved?.variants.orEmpty()
-            val candidate = state.selectedReasoningVariant ?: state.activeSession?.reasoningVariant
+            val candidate = ReasoningVariantLabels.sanitize(
+                state.selectedReasoningVariant ?: state.activeSession?.reasoningVariant,
+            )
             val keptVariant = when {
                 resolved == null -> candidate
                 // While the catalog is (re)loading, variants can be momentarily empty. Do not

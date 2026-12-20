@@ -12,6 +12,7 @@ import com.infinitycode.included.IncludedModel
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.model.CustomAgentConfig
+import com.infinitycode.model.ReasoningVariantLabels
 import com.infinitycode.mcp.McpStatusParser
 import java.io.BufferedReader
 import java.io.File
@@ -1641,23 +1642,23 @@ class OpenCodeClient(
         mObj.optJSONObject("variants")?.let { vObj ->
             val it = vObj.keys()
             while (it.hasNext()) {
-                val key = it.next().trim()
-                if (key.isNotEmpty()) out.add(key)
+                ReasoningVariantLabels.sanitize(it.next())?.let { key -> out.add(key) }
             }
         }
         mObj.optJSONArray("variants")?.let { vArr ->
             for (i in 0 until vArr.length()) {
                 when (val entry = vArr.opt(i)) {
-                    is String -> entry.trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
-                    is JSONObject -> entry.optString("id", "").ifBlank { entry.optString("name", "") }
-                        .trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                    is String -> ReasoningVariantLabels.sanitize(entry)?.let { out.add(it) }
+                    is JSONObject -> ReasoningVariantLabels.sanitize(
+                        entry.optString("id", "").ifBlank { entry.optString("name", "") },
+                    )?.let { out.add(it) }
                 }
             }
         }
         for (altKey in listOf("reasoningEfforts", "reasoning_efforts")) {
             mObj.optJSONArray(altKey)?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                    ReasoningVariantLabels.sanitize(arr.optString(i, ""))?.let { out.add(it) }
                 }
             }
         }
