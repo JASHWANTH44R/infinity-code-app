@@ -191,6 +191,24 @@ class OpenCodeClientMilestone2Test {
         assertTrue(com.infinitycode.viewmodel.StallWatchdogPolicy.isRetryLabel("Retrying: overloaded"))
         assertTrue(com.infinitycode.viewmodel.StallWatchdogPolicy.isRetryLabel("Provider asked to retry…"))
         assertFalse(com.infinitycode.viewmodel.StallWatchdogPolicy.isRetryLabel("Running bash…"))
+        assertFalse(
+            com.infinitycode.viewmodel.StallWatchdogPolicy.initialConnectTimedOut(
+                quietMs = 29_999L,
+                receivedAnyEvent = false,
+            )
+        )
+        assertTrue(
+            com.infinitycode.viewmodel.StallWatchdogPolicy.initialConnectTimedOut(
+                quietMs = 30_000L,
+                receivedAnyEvent = false,
+            )
+        )
+        assertFalse(
+            com.infinitycode.viewmodel.StallWatchdogPolicy.initialConnectTimedOut(
+                quietMs = 600_000L,
+                receivedAnyEvent = true,
+            )
+        )
     }
 
     @Test

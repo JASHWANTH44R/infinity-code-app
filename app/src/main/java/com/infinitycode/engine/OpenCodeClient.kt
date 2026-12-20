@@ -303,6 +303,8 @@ class OpenCodeClient(
         val PERMISSION_DECISIONS: Set<String> = setOf("once", "always", "reject")
         /** Reconnect attempts for a dropped SSE stream within one turn (backoff 1s→15s). */
         const val MAX_SSE_RECONNECTS = 10
+        /** Total wall-clock budget for SSE connection/reconnect before failing the turn. */
+        const val SSE_RECONNECT_TOTAL_MS = 20_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
@@ -2865,7 +2867,10 @@ class OpenCodeClient(
             var backoffMs = 1_000L
             var terminalSeen = false
             var lastFailure = "OpenCode event stream disconnected."
-            while (!terminalSeen && !isClosedForSend && attempt <= MAX_SSE_RECONNECTS) {
+            val reconnectDeadlineMs = System.currentTimeMillis() + SSE_RECONNECT_TOTAL_MS
+            while (!terminalSeen && !isClosedForSend && attempt <= MAX_SSE_RECONNECTS &&
+                System.currentTimeMillis() < reconnectDeadlineMs
+            ) {
                 attempt++
                 try {
                     val sseReqBuilder = Request.Builder()
@@ -2931,11 +2936,17 @@ class OpenCodeClient(
                 }
                 if (terminalSeen || isClosedForSend) break
                 if (attempt > MAX_SSE_RECONNECTS) break
-                delay(backoffMs)
+                val remaining = reconnectDeadlineMs - System.currentTimeMillis()
+                if (remaining <= 0L) break
+                delay(backoffMs.coerceAtMost(remaining))
                 backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
             }
             sseConnected.complete(false)
             if (!terminalSeen && !isClosedForSend) {
+                if (System.currentTimeMillis() >= reconnectDeadlineMs) {
+                    lastFailure = "OpenCode event stream did not respond on ${baseUrl(port)}. " +
+                        "Restart or repair OpenCode in OpenCode Manager, then retry."
+                }
                 trySend(OpenCodeStreamEvent.Failed(lastFailure))
             }
             close()

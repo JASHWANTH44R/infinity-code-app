@@ -34,6 +34,7 @@ import com.infinitycode.engine.DirectChatEvent
 import com.infinitycode.engine.DirectChatMessage
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.OpenCodeSessionLookup
+import com.infinitycode.engine.OpenCodeSessionResult
 import com.infinitycode.engine.OpenCodeStreamEvent
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.floatingchat.FloatingChatBridge
@@ -56,6 +57,7 @@ import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -105,6 +107,18 @@ internal object StallWatchdogPolicy {
 
     fun isRetryLabel(label: String): Boolean =
         label.startsWith("Retrying") || label.startsWith("Provider asked to retry")
+
+    /**
+     * If OpenCode accepts the prompt but never emits even one stream event (server.connected or
+     * a model/tool event), fail with an actionable connection error instead of spinning forever.
+     */
+    fun initialConnectTimedOut(
+        quietMs: Long,
+        receivedAnyEvent: Boolean,
+        limitMs: Long = INITIAL_CONNECT_TIMEOUT_MS,
+    ): Boolean = !receivedAnyEvent && limitMs > 0L && quietMs >= limitMs
+
+    const val INITIAL_CONNECT_TIMEOUT_MS = 30_000L
 }
 
 private data class CatalogCombineState(
@@ -2539,14 +2553,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // 2. Ensure a real OpenCode session exists and is linked to a Room ChatSessionEntity.
         var localSession = chatSnapshot.activeSession
         if (localSession == null) {
-            val remote = openCodeClient.createSession(
-                title = ChatRepository.deriveAutoTitle(prompt),
-                openCodeProviderId = target.openCodeProviderId,
-                modelId = target.modelId,
-                directory = turnDirectory,
-                permissions = currentSessionRules(chatSnapshot),
-                port = health.port,
-                password = password,
+            updateUiForChatSnapshot(chatSnapshot) {
+                it.copy(streamingStatus = "Creating OpenCode session…")
+            }
+            val remote = withTimeoutOrNull(12_000L) {
+                openCodeClient.createSession(
+                    title = ChatRepository.deriveAutoTitle(prompt),
+                    openCodeProviderId = target.openCodeProviderId,
+                    modelId = target.modelId,
+                    directory = turnDirectory,
+                    permissions = currentSessionRules(chatSnapshot),
+                    port = health.port,
+                    password = password,
+                )
+            } ?: OpenCodeSessionResult(
+                success = false,
+                error = "OpenCode did not respond while creating a session. Restart or repair OpenCode in OpenCode Manager, then retry.",
             )
             if (!remote.success || remote.sessionId == null) {
                 turnKey?.let {
@@ -2615,14 +2637,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else if (localSession.openCodeSessionId.isNullOrBlank()) {
-            val remote = openCodeClient.createSession(
-                title = localSession.title,
-                openCodeProviderId = target.openCodeProviderId,
-                modelId = target.modelId,
-                directory = turnDirectory,
-                permissions = currentSessionRules(chatSnapshot),
-                port = health.port,
-                password = password,
+            updateUiForChatSnapshot(chatSnapshot) {
+                it.copy(streamingStatus = "Creating OpenCode session…")
+            }
+            val remote = withTimeoutOrNull(12_000L) {
+                openCodeClient.createSession(
+                    title = localSession.title,
+                    openCodeProviderId = target.openCodeProviderId,
+                    modelId = target.modelId,
+                    directory = turnDirectory,
+                    permissions = currentSessionRules(chatSnapshot),
+                    port = health.port,
+                    password = password,
+                )
+            } ?: OpenCodeSessionResult(
+                success = false,
+                error = "OpenCode did not respond while attaching a session. Restart or repair OpenCode in OpenCode Manager, then retry.",
             )
             if (!remote.success || remote.sessionId == null) {
                 turnKey?.let {
@@ -2652,13 +2682,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             // Ensure active session uses the currently selected model.
-            openCodeClient.switchSessionModel(
-                sessionId = localSession.openCodeSessionId,
-                openCodeProviderId = target.openCodeProviderId,
-                modelId = target.modelId,
-                port = health.port,
-                password = password,
-            )
+            updateUiForChatSnapshot(chatSnapshot) {
+                it.copy(streamingStatus = "Preparing model…")
+            }
+            withTimeoutOrNull(8_000L) {
+                openCodeClient.switchSessionModel(
+                    sessionId = localSession.openCodeSessionId,
+                    openCodeProviderId = target.openCodeProviderId,
+                    modelId = target.modelId,
+                    port = health.port,
+                    password = password,
+                )
+            }
         }
 
         val remoteSessionId = localSession.openCodeSessionId ?: return
@@ -2688,11 +2723,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Recover a permission an earlier interrupted/dead turn left pending on this
         // session: the live stream only reports asks that happen from now on, and an
         // unanswered ask would hang this turn behind the old one forever.
-        val recovered = openCodeClient.fetchPendingPermissions(
-            sessionId = remoteSessionId,
-            port = health.port,
-            password = password,
-        ).getOrNull().orEmpty().firstOrNull()
+        val recovered = withTimeoutOrNull(8_000L) {
+            openCodeClient.fetchPendingPermissions(
+                sessionId = remoteSessionId,
+                port = health.port,
+                password = password,
+            )
+        }?.getOrNull().orEmpty().firstOrNull()
         if (recovered != null) {
             when (chatSnapshot.permissionPolicy) {
                 ChatPermissionPolicy.AUTO_APPROVE -> viewModelScope.launch {
@@ -2792,6 +2829,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // coroutine, so plain vars need no locking). See StallWatchdogPolicy.
             var lastActivityMs = System.currentTimeMillis()
             var waitingOnModel = true
+            var receivedAnyEvent = false
             var retryCount = 0
             var forcedFailureMessage: String? = null
             var stallNoticeText: String? = null
@@ -2811,19 +2849,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     delay(5_000L)
                     if (terminalHandled || forcedFailureMessage != null) break
                     val quietMs = System.currentTimeMillis() - lastActivityMs
-                    when (StallWatchdogPolicy.decide(quietMs, waitingOnModel, stallLimitMs)) {
-                        StallWatchdogPolicy.Verdict.TIMEOUT -> {
-                            forcedFailureMessage =
-                                "The model stopped responding for ${stallLimitMs / 1000}s. " +
-                                    "Try again later or pick another model."
+                    if (StallWatchdogPolicy.initialConnectTimedOut(quietMs, receivedAnyEvent)) {
+                        // Never leave the UI stuck on "Connecting to OpenCode…" when the
+                        // loopback server is hung/unreachable or never emits a stream event.
+                        forcedFailureMessage =
+                            "OpenCode did not respond on 127.0.0.1:${health.port}. " +
+                                "Restart or repair OpenCode in OpenCode Manager, then retry."
+                        viewModelScope.launch {
                             openCodeClient.interruptSession(
                                 sessionId = remoteSessionId,
                                 port = health.port,
                                 password = password,
                             )
-                            // Grace for the server's interrupted event to finalize the turn;
+                        }
+                        if (!terminalHandled) turnJob?.cancel()
+                        break
+                    }
+                    when (StallWatchdogPolicy.decide(quietMs, waitingOnModel, stallLimitMs)) {
+                        StallWatchdogPolicy.Verdict.TIMEOUT -> {
+                            forcedFailureMessage =
+                                "The model stopped responding for ${stallLimitMs / 1000}s. " +
+                                    "Try again later or pick another model."
+                            // Do not block the watchdog on an unresponsive loopback server.
+                            viewModelScope.launch {
+                                openCodeClient.interruptSession(
+                                    sessionId = remoteSessionId,
+                                    port = health.port,
+                                    password = password,
+                                )
+                            }
+                            // Short grace for the server's interrupted event to finalize the turn;
                             // if it never comes, cancel the collector and finalize below.
-                            delay(15_000L)
+                            delay(5_000L)
                             if (!terminalHandled) turnJob?.cancel()
                             break
                         }
@@ -2859,6 +2916,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 password = password,
             ).collect { event ->
                 lastActivityMs = System.currentTimeMillis()
+                receivedAnyEvent = true
                 waitingOnModel = true
                 when (event) {
                     is OpenCodeStreamEvent.Connected -> {
