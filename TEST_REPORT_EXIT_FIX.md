@@ -104,4 +104,4 @@ Release workflow (green): `50577378911` (tag `v1.0.39`)
 
 ## Device restoration
 
-- Device stays on with `svc power stayon true` and `screen_off_timeout=600000` during testing; app version 1.0.39 remains installed. Font scale `1.0`, system night mode `no`, app theme Light.
+- `svc power stayon false` and `screen_off_timeout=60000` restored after testing; `font_scale=1.0`; Infinity Code 1.0.39 remains installed. System night mode was left at its current device setting (`cmd uimode night` = yes; not changed during the Exit tests).
