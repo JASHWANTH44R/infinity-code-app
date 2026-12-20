@@ -9,8 +9,10 @@ import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.model.DeviceArch
 import com.infinitycode.model.OpenCodeLifecyclePhase
 import com.infinitycode.service.EnvironmentCoordinator
+import com.infinitycode.viewmodel.ChatScreenUiState
 import com.infinitycode.viewmodel.ChatViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -56,15 +58,7 @@ class ChatTurnStartRegressionTest {
         assertTrue("Condition did not become true within ${timeoutMs}ms", predicate())
     }
 
-    @Test
-    fun freshChatViewModelHasDraftTokenAndFirstSendNeverStrandsConnecting() {
-        val chatVm = ChatViewModel(app)
-        ShadowLooper.idleMainLooper()
-
-        val initial = chatVm.chatUiState.value
-        assertNull(initial.activeChatId)
-        assertNotNull("Fresh chat must have a draft turn identity", initial.pendingDraftToken)
-
+    private fun prepareConnectivityAndServerHealth() {
         // Make dispatchPrompt's connectivity check pass under Robolectric.
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = ShadowNetworkCapabilities.newInstance()
@@ -83,6 +77,18 @@ class ChatTurnStartRegressionTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun freshChatViewModelHasDraftTokenAndFirstSendNeverStrandsConnecting() {
+        val chatVm = ChatViewModel(app)
+        ShadowLooper.idleMainLooper()
+
+        val initial = chatVm.chatUiState.value
+        assertNull(initial.activeChatId)
+        assertNotNull("Fresh chat must have a draft turn identity", initial.pendingDraftToken)
+
+        prepareConnectivityAndServerHealth()
 
         chatVm.updateComposerText("hello")
         chatVm.sendMessage()
@@ -90,6 +96,31 @@ class ChatTurnStartRegressionTest {
         waitUntil(timeoutMs = 5_000L) { !chatVm.chatUiState.value.isStreaming }
         val state = chatVm.chatUiState.value
         assertFalse("Turn must not remain stuck streaming/connecting", state.isStreaming)
+        assertTrue("Connecting status must be cleared after setup failure", state.streamingStatus.isBlank())
+        assertNotNull("User must see an actionable error instead of an endless spinner", state.errorMessage)
+    }
+
+    @Test
+    fun dispatchPromptSelfHealsStateThatLostItsDraftIdentity() {
+        val chatVm = ChatViewModel(app)
+        ShadowLooper.idleMainLooper()
+
+        // Simulate a legacy/restored UI state with neither activeChatId nor pendingDraftToken.
+        val field = ChatViewModel::class.java.getDeclaredField("_chatUiState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val stateFlow = field.get(chatVm) as MutableStateFlow<ChatScreenUiState>
+        stateFlow.value = ChatScreenUiState()
+        assertNull(stateFlow.value.pendingDraftToken)
+
+        prepareConnectivityAndServerHealth()
+        chatVm.updateComposerText("hello after restore")
+        chatVm.sendMessage()
+
+        waitUntil(timeoutMs = 5_000L) { !chatVm.chatUiState.value.isStreaming }
+        val state = chatVm.chatUiState.value
+        assertNotNull("dispatchPrompt must self-heal a missing draft identity", state.pendingDraftToken)
+        assertFalse("Healed turn must not remain stuck streaming/connecting", state.isStreaming)
         assertTrue("Connecting status must be cleared after setup failure", state.streamingStatus.isBlank())
         assertNotNull("User must see an actionable error instead of an endless spinner", state.errorMessage)
     }
