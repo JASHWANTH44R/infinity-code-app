@@ -55,6 +55,7 @@ import com.infinitycode.model.ChatStatusLabels
 import com.infinitycode.model.CustomAgentConfig
 import com.infinitycode.model.DeviceArch
 import com.infinitycode.service.EnvironmentCoordinator
+import com.infinitycode.service.ExitSafetyRegistry
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -788,9 +789,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 FloatingChatBridge.publishSnapshot(snapshot)
                 // Each running chat turn counts as one live session in the service notification.
                 val runningChats = _chatUiState.value.runningChatIds.size
-                EnvironmentCoordinator.updateChatSessionCount(
-                    if (runningChats == 0 && snapshot.isStreaming) 1 else runningChats,
-                )
+                val activeStreams = if (runningChats == 0 && snapshot.isStreaming) 1 else runningChats
+                EnvironmentCoordinator.updateChatSessionCount(activeStreams)
+                ExitSafetyRegistry.setActiveChatStreams(activeStreams)
             }
         }
         // "Exit" from the notification: stop any in-flight agent work.
@@ -956,6 +957,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         EnvironmentCoordinator.updateChatSessionCount(0)
+        ExitSafetyRegistry.setActiveChatStreams(0)
         super.onCleared()
         val callback = registeredNetworkCallback
         registeredNetworkCallback = null

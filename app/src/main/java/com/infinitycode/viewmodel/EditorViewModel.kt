@@ -27,6 +27,7 @@ import com.infinitycode.engine.OpenCodeStreamEvent
 import com.infinitycode.engine.ProotRunner
 import com.infinitycode.engine.WorkspacePathGuard
 import com.infinitycode.service.EnvironmentCoordinator
+import com.infinitycode.service.ExitSafetyRegistry
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -447,6 +448,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
         }
+        // Notification "Exit app" must warn instead of silently dropping unsaved buffers.
+        viewModelScope.launch {
+            _uiState
+                .map { state -> state.tabs.count { it.isDirty } }
+                .distinctUntilChanged()
+                .collect(ExitSafetyRegistry::setUnsavedEditorTabs)
+        }
+    }
+
+    override fun onCleared() {
+        ExitSafetyRegistry.setUnsavedEditorTabs(0)
+        super.onCleared()
     }
 
     fun bindProject(project: ProjectEntity?) {

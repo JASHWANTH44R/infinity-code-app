@@ -91,6 +91,10 @@ class LinuxEnvironmentService : Service() {
         const val ACTION_WAKE_LOCK = "com.infinitycode.action.WAKE_LOCK"
         const val ACTION_WAKE_UNLOCK = "com.infinitycode.action.WAKE_UNLOCK"
         const val EXTRA_FLOAT_FROM_NOTIFICATION = "com.infinitycode.extra.FLOAT_FROM_NOTIFICATION"
+        const val EXTRA_EXIT_CONFIRMED = "com.infinitycode.extra.EXIT_CONFIRMED"
+        const val EXTRA_EXIT_CONFIRM_REQUEST = "com.infinitycode.extra.EXIT_CONFIRM_REQUEST"
+        const val EXTRA_EXIT_FROM_NOTIFICATION = "com.infinitycode.extra.EXIT_FROM_NOTIFICATION"
+        const val EXTRA_EXIT_REASONS = "com.infinitycode.extra.EXIT_REASONS"
         const val EXTRA_DISTRO_ID = "distro_id"
 
         private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
@@ -111,6 +115,21 @@ class LinuxEnvironmentService : Service() {
                 if (allowUnverifiedInstall) putExtra(EXTRA_ALLOW_UNVERIFIED_INSTALL, true)
             }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        /**
+         * Confirmed Exit from the in-app warning dialog. The Activity is foreground here, so a
+         * plain service start is allowed; it also avoids briefly creating a new FGS notification
+         * just to remove it again.
+         */
+        fun requestConfirmedExit(context: Context, reasons: List<String> = emptyList()) {
+            val intent = Intent(context, LinuxEnvironmentService::class.java).apply {
+                action = ACTION_EXIT_SERVICE
+                putExtra(EXTRA_EXIT_CONFIRMED, true)
+                putStringArrayListExtra(EXTRA_EXIT_REASONS, ArrayList(reasons))
+            }
+            runCatching { context.startService(intent) }
+                .onFailure { ContextCompat.startForegroundService(context, intent) }
         }
     }
 
@@ -135,6 +154,13 @@ class LinuxEnvironmentService : Service() {
     private var serverJob: Job? = null
     private var serverProcess: Process? = null
     private var healthMonitorJob: Job? = null
+
+    @Volatile
+    private var exitInProgress: Boolean = false
+
+    /** Persisted so Exit can also terminate an adopted daemon after app-process recreation. */
+    private val serverPidFile: File
+        get() = File(filesDir, "opencode-server.pid")
 
     private val notificationStrings by lazy { AndroidRuntimeNotificationStrings(applicationContext) }
     private val wakeLockHeld = MutableStateFlow(false)
@@ -224,12 +250,17 @@ class LinuxEnvironmentService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_EXIT_SERVICE) {
+            // Keep the FGS alive during cleanup so OEM process-freezers cannot pause the Exit
+            // sequence; the notification is explicitly removed again below.
+            if (!exitInProgress) runCatching { startAsForeground() }
+            val confirmed = intent.getBooleanExtra(EXTRA_EXIT_CONFIRMED, false)
+            val exitStarted = handleExitRequest(confirmed)
+            return if (exitStarted) START_NOT_STICKY else START_STICKY
+        }
+        if (exitInProgress) return START_NOT_STICKY
         startAsForeground()
         when (intent?.action) {
-            ACTION_EXIT_SERVICE -> {
-                exitService()
-                return START_NOT_STICKY
-            }
             ACTION_WAKE_LOCK -> {
                 acquireWakeLock()
                 return START_STICKY
@@ -412,10 +443,13 @@ class LinuxEnvironmentService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val exitIntent = PendingIntent.getService(
+        val exitIntent = PendingIntent.getActivity(
             this,
             1,
-            Intent(this, LinuxEnvironmentService::class.java).setAction(ACTION_EXIT_SERVICE),
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_EXIT_FROM_NOTIFICATION, true)
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val wakeAction = if (state.wakeLockHeld) ACTION_WAKE_UNLOCK else ACTION_WAKE_LOCK
@@ -470,6 +504,7 @@ class LinuxEnvironmentService : Service() {
     }
 
     private fun startAsForeground() {
+        if (exitInProgress) return
         val notification = buildNotification(currentNotificationState())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -479,21 +514,24 @@ class LinuxEnvironmentService : Service() {
     }
 
     private fun updateNotification(statusText: String) {
+        if (exitInProgress) return
         // Installation/progress text; runtime statuses are derived from the health flow.
         statusOverride = statusText
         scheduleNotificationRefresh()
     }
 
     private fun scheduleNotificationRefresh(delayMs: Long = 200L) {
-        if (!statusNotificationsEnabled) return
+        if (!statusNotificationsEnabled || exitInProgress) return
         notificationUpdateJob?.cancel()
         notificationUpdateJob = serviceScope.launch {
             if (delayMs > 0L) delay(delayMs)
+            if (exitInProgress) return@launch
             notifyCurrentNotification()
         }
     }
 
     private fun notifyCurrentNotification() {
+        if (exitInProgress) return
         val nm = getSystemService(NotificationManager::class.java) ?: return
         runCatching { nm.notify(NOTIFICATION_ID, buildNotification(currentNotificationState())) }
     }
@@ -548,33 +586,138 @@ class LinuxEnvironmentService : Service() {
         }
     }
 
-    private fun exitService() {
-        serviceScope.launch {
-            EnvironmentCoordinator.appendLog("LIFECYCLE", "Exit requested from the notification.")
-            prefsRepo.setRuntimeDesiredRunning(false)
-            EnvironmentCoordinator.requestRuntimeExit()
-            // Also remove the task directly so Exit closes the app even when MainActivity
-            // was destroyed while the task stayed in Recents.
-            runCatching {
-                getSystemService(ActivityManager::class.java)
-                    ?.appTasks
-                    ?.forEach { it.finishAndRemoveTask() }
-            }
-            cancelActiveInstallation()
-            stopOpenCodeServerInternal(setStoppedPhase = true)
-            releaseWakeLock(showToast = false)
-            stopLocalMcpServerLocked()
-            EnvironmentCoordinator.updateRuntimeHealth {
-                it.copy(
-                    isServiceRunning = false,
-                    isServerAlive = false,
-                    lifecyclePhase = OpenCodeLifecyclePhase.STOPPED,
-                )
-            }
-            FloatingChatBubbleController.onForceStoppedOrTaskRemoved()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+    /**
+     * Notification **Exit app** entry point.
+     *
+     * Returns true when a full exit was started. Returns false when user work is at risk and the
+     * Activity must show the confirmation dialog first.
+     */
+    private fun handleExitRequest(confirmed: Boolean): Boolean {
+        if (exitInProgress) return true
+        val session = EnvironmentCoordinator.sessionState.value
+        val health = EnvironmentCoordinator.runtimeHealthFlow.value
+        val installOrMaintenanceRunning =
+            activeInstallJob?.isActive == true ||
+                activeInstallProcess?.isAlive == true ||
+                session.isLinuxInstalling ||
+                session.isOpenCodeInstalling ||
+                session.isDiagnosticsRunning ||
+                !health.activeMaintenanceTask.isNullOrBlank()
+        ExitSafetyRegistry.setInstallOrMaintenanceInProgress(installOrMaintenanceRunning)
+        val reasons = ExitSafetyRegistry.riskReasons()
+        if (!confirmed && reasons.isNotEmpty()) {
+            EnvironmentCoordinator.appendLog(
+                "LIFECYCLE",
+                "Exit app needs confirmation: ${reasons.joinToString(" ")}",
+            )
+            launchExitConfirmation(reasons)
+            return false
         }
+        exitInProgress = true
+        // Stop any queued refresh *before* removing the foreground notification, otherwise a
+        // delayed runtime-state refresh can re-post it after stopForeground().
+        notificationUpdateJob?.cancel()
+        notificationUpdateJob = null
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+        serviceScope.launch { performFullExit() }
+        return true
+    }
+
+    private fun launchExitConfirmation(reasons: List<String>) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(EXTRA_EXIT_CONFIRM_REQUEST, true)
+            putStringArrayListExtra(EXTRA_EXIT_REASONS, ArrayList(reasons))
+        }
+        runCatching {
+            startActivity(intent)
+        }.onFailure { t ->
+            EnvironmentCoordinator.appendLog(
+                "LIFECYCLE",
+                "Could not open Exit confirmation: ${t.message ?: t.javaClass.simpleName}",
+                isError = true,
+            )
+        }
+    }
+
+    private suspend fun performFullExit() {
+        EnvironmentCoordinator.appendLog(
+            "LIFECYCLE",
+            "Exit confirmed: stopping OpenCode, PRoot/Linux children, MCP, notification and app task.",
+        )
+        runCatching { prefsRepo.setRuntimeDesiredRunning(false) }
+        EnvironmentCoordinator.requestRuntimeExit()
+        // Let the Activity/ViewModels receive the exit event and close terminal PTYs / streams.
+        delay(150L)
+        // Remove the task directly too, so Exit closes the app even when MainActivity was
+        // already destroyed while the task stayed in Recents.
+        runCatching {
+            getSystemService(ActivityManager::class.java)
+                ?.appTasks
+                ?.forEach { it.finishAndRemoveTask() }
+        }
+        cancelActiveInstallation()
+        stopOpenCodeServerForExit()
+        releaseWakeLock(showToast = false)
+        stopLocalMcpServerLocked()
+        EnvironmentCoordinator.updateRuntimeHealth {
+            it.copy(
+                isServiceRunning = false,
+                isServerAlive = false,
+                lifecyclePhase = OpenCodeLifecyclePhase.STOPPED,
+            )
+        }
+        FloatingChatBubbleController.onForceStoppedOrTaskRemoved()
+
+        // Never leave a re-posted runtime notification behind after the FGS is removed.
+        notificationUpdateJob?.cancel()
+        notificationUpdateJob = null
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+
+        // PRoot/OpenCode/terminal children must all be gone, not just the direct Process handle.
+        ProcessTreeKiller.killDescendants(android.os.Process.myPid(), graceMs = 0L)
+        runCatching { stopSelf() }
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { android.os.Process.killProcess(android.os.Process.myPid()) }
+        }, 300L)
+    }
+
+    private fun stopOpenCodeServerForExit() {
+        healthMonitorJob?.cancel()
+        healthMonitorJob = null
+        serverJob?.cancel()
+        serverJob = null
+        val pid = serverProcess?.pid() ?: readServerPid()
+        serverProcess = null
+        if (pid != null && pid > 0) {
+            ProcessTreeKiller.killTree(pid, graceMs = 600L)
+        }
+        clearServerPid()
+        lastNotifiedUptimeMinute = -1L
+        EnvironmentCoordinator.updateRuntimeHealth {
+            it.copy(
+                isServerAlive = false,
+                serverStartedAtMs = 0L,
+                startupStartedAtMs = 0L,
+                startupStageLabel = "",
+                lifecyclePhase = OpenCodeLifecyclePhase.STOPPED,
+            )
+        }
+    }
+
+    private fun writeServerPid(pid: Int) {
+        runCatching {
+            serverPidFile.parentFile?.mkdirs()
+            serverPidFile.writeText(pid.toString())
+        }
+    }
+
+    private fun readServerPid(): Int? =
+        runCatching { serverPidFile.readText().trim().toIntOrNull() }.getOrNull()
+
+    private fun clearServerPid() {
+        runCatching { serverPidFile.delete() }
     }
 
     private fun cancelActiveInstallation() {
@@ -1140,6 +1283,7 @@ class LinuxEnvironmentService : Service() {
 
         val process = pb.start()
         serverProcess = process
+        writeServerPid(process.pid())
         val startedAt = System.currentTimeMillis()
         StartupDiagnosticsStore.markStageOnce(
             StartupStage.PROCESS_SPAWNED,
@@ -1401,8 +1545,11 @@ class LinuxEnvironmentService : Service() {
         healthMonitorJob = null
         serverJob?.cancel()
         serverJob = null
-        serverProcess?.destroyForcibly()
+        val pid = serverProcess?.pid() ?: readServerPid()
+        runCatching { serverProcess?.destroyForcibly() }
         serverProcess = null
+        if (pid != null && pid > 0) ProcessTreeKiller.killTree(pid, graceMs = 0L)
+        clearServerPid()
         lastNotifiedUptimeMinute = -1L
         EnvironmentCoordinator.updateRuntimeHealth {
             it.copy(

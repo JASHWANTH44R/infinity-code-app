@@ -40,6 +40,7 @@ import com.infinitycode.model.SettingsHubStatus
 import com.infinitycode.floatingchat.FloatingChatBridge
 import com.infinitycode.floatingchat.FloatingChatBubbleController
 import com.infinitycode.service.EnvironmentCoordinator
+import com.infinitycode.service.ExitSafetyRegistry
 import com.infinitycode.service.LinuxEnvironmentService
 import com.infinitycode.ui.components.AppUpdateDialogHost
 import com.infinitycode.ui.screens.AboutScreen
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
     private val expandFromBubbleNonce = MutableStateFlow(0)
     private val floatRequestNonce = MutableStateFlow(0)
     private val openUpdatesNonce = MutableStateFlow(0)
+    private val exitConfirmReasons = MutableStateFlow<List<String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -151,19 +153,63 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(AppUpdateNotifier.EXTRA_OPEN_UPDATES, false) == true) {
             openUpdatesNonce.value += 1
         }
+        intent?.let(::captureExitConfirmationIntent)
         enableEdgeToEdge()
         setContent {
             val refreshNonce by pushRefreshNonce.collectAsStateWithLifecycle()
             val expandNonce by expandFromBubbleNonce.collectAsStateWithLifecycle()
             val floatRequest by floatRequestNonce.collectAsStateWithLifecycle()
             val openUpdates by openUpdatesNonce.collectAsStateWithLifecycle()
+            val exitReasons by exitConfirmReasons.collectAsStateWithLifecycle()
             InfinityCodeAppRoot(
                 pushRefreshNonce = refreshNonce,
                 expandFromBubbleNonce = expandNonce,
                 floatRequestNonce = floatRequest,
                 openUpdatesNonce = openUpdates,
             )
+            exitReasons?.let { reasons ->
+                ExitConfirmationDialog(
+                    reasons = reasons,
+                    onCancel = { exitConfirmReasons.value = null },
+                    onConfirm = {
+                        exitConfirmReasons.value = null
+                        LinuxEnvironmentService.requestConfirmedExit(this, reasons)
+                    },
+                )
+            }
         }
+    }
+
+    private fun captureExitConfirmationIntent(intent: Intent) {
+        if (intent.getBooleanExtra(LinuxEnvironmentService.EXTRA_EXIT_FROM_NOTIFICATION, false)) {
+            intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_FROM_NOTIFICATION)
+            val reasons = currentExitRiskReasons()
+            if (reasons.isEmpty()) {
+                LinuxEnvironmentService.requestConfirmedExit(this)
+            } else {
+                exitConfirmReasons.value = reasons
+            }
+            return
+        }
+        if (!intent.getBooleanExtra(LinuxEnvironmentService.EXTRA_EXIT_CONFIRM_REQUEST, false)) return
+        exitConfirmReasons.value = intent.getStringArrayListExtra(LinuxEnvironmentService.EXTRA_EXIT_REASONS)
+            ?.toList()
+            .orEmpty()
+        // Do not re-show the same dialog after a configuration change.
+        intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_CONFIRM_REQUEST)
+        intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_REASONS)
+    }
+
+    private fun currentExitRiskReasons(): List<String> {
+        val session = EnvironmentCoordinator.sessionState.value
+        val health = EnvironmentCoordinator.runtimeHealthFlow.value
+        ExitSafetyRegistry.setInstallOrMaintenanceInProgress(
+            session.isLinuxInstalling ||
+                session.isOpenCodeInstalling ||
+                session.isDiagnosticsRunning ||
+                !health.activeMaintenanceTask.isNullOrBlank(),
+        )
+        return ExitSafetyRegistry.riskReasons()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -181,7 +227,48 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(AppUpdateNotifier.EXTRA_OPEN_UPDATES, false)) {
             openUpdatesNonce.value += 1
         }
+        captureExitConfirmationIntent(intent)
     }
+}
+
+@Composable
+internal fun ExitConfirmationDialog(
+    reasons: List<String>,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val hasUnsavedEditorChanges = reasons.any { it.contains("unsaved editor file", ignoreCase = true) }
+    val details = buildString {
+        reasons.forEach { reason ->
+            append("• ")
+            append(reason)
+            append('\n')
+        }
+        if (reasons.isNotEmpty()) append('\n')
+        append("Exiting will stop OpenCode, the Linux environment, and the foreground service.")
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        modifier = Modifier.testTag("exit_confirmation_dialog"),
+        title = { Text("Exit Infinity Code?") },
+        text = { Text(details.trimEnd()) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("exit_confirm_button"),
+            ) {
+                Text(if (hasUnsavedEditorChanges) "Discard & exit" else "Exit anyway")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("exit_cancel_button"),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
