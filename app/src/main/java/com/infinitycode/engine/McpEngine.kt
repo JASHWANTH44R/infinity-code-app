@@ -334,7 +334,7 @@ class McpEngine(
                 }
                 logs.add("POST initialize -> $url")
                 var sessionHeader: String? = null
-                scopedClient.newCall(reqBuilder.build()).execute().use { resp ->
+                scopedClient.newCall(reqBuilder.build()).executeCancellable { resp ->
                     val body = resp.body?.string().orEmpty()
                     sessionHeader = resp.header("Mcp-Session-Id")
                     if (!resp.isSuccessful) {
@@ -357,7 +357,7 @@ class McpEngine(
                 env["MCP_AUTH_HEADER"]?.takeIf { it.isNotBlank() }?.let {
                     toolsReqBuilder.header("Authorization", it)
                 }
-                scopedClient.newCall(toolsReqBuilder.build()).execute().use { resp ->
+                scopedClient.newCall(toolsReqBuilder.build()).executeCancellable { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         throw IOException("tools/list HTTP ${resp.code}: ${body.take(180).ifBlank { resp.message }}")

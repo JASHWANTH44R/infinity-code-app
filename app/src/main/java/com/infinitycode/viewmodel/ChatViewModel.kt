@@ -2906,6 +2906,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 password = password,
             )
         }?.getOrNull().orEmpty().firstOrNull()
+        // Kept across the turn-start reset below: publishing the recovered ask here and
+        // then resetting pendingPermission to null in that reset erased it again, so the
+        // user was never shown the approval the turn was blocked on.
+        var recoveredPending: PendingPermission? = null
         if (recovered != null) {
             when (chatSnapshot.permissionPolicy) {
                 ChatPermissionPolicy.AUTO_APPROVE -> viewModelScope.launch {
@@ -2927,17 +2931,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         password = password,
                     )
                 }
-                else -> updateChatTurnUi(capturedLocalId) {
-                    it.copy(
-                        pendingPermission = PendingPermission(
-                            requestId = recovered.requestId,
-                            sessionId = recovered.sessionId.ifBlank { remoteSessionId },
-                            action = recovered.action,
-                            resources = recovered.resources,
-                            message = recovered.message,
-                        ),
-                        streamingStatus = "Waiting for your approval…",
+                else -> {
+                    recoveredPending = PendingPermission(
+                        requestId = recovered.requestId,
+                        sessionId = recovered.sessionId.ifBlank { remoteSessionId },
+                        action = recovered.action,
+                        resources = recovered.resources,
+                        message = recovered.message,
                     )
+                    updateChatTurnUi(capturedLocalId) {
+                        it.copy(
+                            pendingPermission = recoveredPending,
+                            streamingStatus = "Waiting for your approval…",
+                        )
+                    }
                 }
             }
         }
@@ -2954,10 +2961,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 streamingText = "",
                 streamingReasoning = "",
                 reasoningStartedAtMs = null,
-                streamingStatus = "Connecting to OpenCode…",
+                streamingStatus = if (recoveredPending != null) {
+                    "Waiting for your approval…"
+                } else {
+                    "Connecting to OpenCode…"
+                },
                 errorMessage = null,
                 canRetryLastPrompt = false,
-                pendingPermission = null,
+                // Preserve a permission recovered above; only stale asks from an earlier
+                // turn (recoveredPending == null) are cleared by this reset.
+                pendingPermission = recoveredPending,
                 activeToolCards = emptyList(),
                 pendingForm = null,
             )

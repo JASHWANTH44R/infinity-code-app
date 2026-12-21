@@ -1436,29 +1436,44 @@ class LinuxEnvironmentService : Service() {
                         if (!prefsRepo.getSnapshot().runtimeDesiredRunning) {
                             return@runWatchdogRecovery false to "Stopped by user"
                         }
-                        if (isStartupInFlight || serverStartMutex.isLocked) {
+                        // Hold the same start mutex as manual/auto startup for the whole
+                        // kill + respawn + probe. Checking isLocked and then spawning
+                        // without the lock raced a concurrent manual start: both could
+                        // spawn servers, or the watchdog could kill the process the
+                        // manual start had just launched. tryLock (not withLock) keeps
+                        // the old semantics: if a startup is already running, this
+                        // attempt reports it instead of queueing behind it and then
+                        // restarting the freshly started server.
+                        if (!serverStartMutex.tryLock()) {
                             return@runWatchdogRecovery false to "Startup already running"
                         }
-                        serverJob?.cancel()
-                        serverProcess?.destroyForcibly()
-                        serverProcess = null
-                        startOpenCodeServerProcess(distro)
-                        val waitRes = OpenCodeManagerEngine.awaitServerHealthWithBackoff(
-                            timeoutMs = OpenCodeManagerEngine.DEFAULT_STARTUP_TIMEOUT_MS,
-                            isProcessAlive = { serverProcess?.isAlive == true },
-                            checkHealth = { openCodeClient.checkHealth(password = password) },
-                            onFirstHttpResponse = { resp ->
-                                StartupDiagnosticsStore.markStageOnce(
-                                    StartupStage.FIRST_HTTP_RESPONSE,
-                                    "HTTP ${resp.httpCode} ${resp.endpoint}",
-                                )
-                            },
-                        )
-                        if (waitRes.healthy) {
-                            EnvironmentCoordinator.appendLog("WATCHDOG", "Recovered OpenCode on attempt $attempt.")
-                            true to null
-                        } else {
-                            false to (waitRes.lastHealth?.error ?: "Unhealthy after restart attempt $attempt")
+                        try {
+                            if (isStartupInFlight) {
+                                return@runWatchdogRecovery false to "Startup already running"
+                            }
+                            serverJob?.cancel()
+                            serverProcess?.destroyForcibly()
+                            serverProcess = null
+                            startOpenCodeServerProcess(distro)
+                            val waitRes = OpenCodeManagerEngine.awaitServerHealthWithBackoff(
+                                timeoutMs = OpenCodeManagerEngine.DEFAULT_STARTUP_TIMEOUT_MS,
+                                isProcessAlive = { serverProcess?.isAlive == true },
+                                checkHealth = { openCodeClient.checkHealth(password = password) },
+                                onFirstHttpResponse = { resp ->
+                                    StartupDiagnosticsStore.markStageOnce(
+                                        StartupStage.FIRST_HTTP_RESPONSE,
+                                        "HTTP ${resp.httpCode} ${resp.endpoint}",
+                                    )
+                                },
+                            )
+                            if (waitRes.healthy) {
+                                EnvironmentCoordinator.appendLog("WATCHDOG", "Recovered OpenCode on attempt $attempt.")
+                                true to null
+                            } else {
+                                false to (waitRes.lastHealth?.error ?: "Unhealthy after restart attempt $attempt")
+                            }
+                        } finally {
+                            serverStartMutex.unlock()
                         }
                     },
                 )
@@ -1623,43 +1638,51 @@ class LinuxEnvironmentService : Service() {
                 )
                 val libc = compatRes.output.trim().ifBlank { "glibc" }
 
-                val swapScript: String = if (allowUnverifiedInstall) {
+                if (allowUnverifiedInstall) {
                     EnvironmentCoordinator.appendLog(
                         "OPENCODE",
                         "WARNING: User explicitly confirmed unverified OpenCode install script.",
                     )
                     stopOpenCodeServerInternal(setStoppedPhase = false)
-                    "curl -fsSL https://opencode.ai/v2/install | bash && ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode"
+                    val res = prootRunner.runCommand(
+                        distro = distro,
+                        guestCommand = listOf(
+                            "/bin/bash",
+                            "-c",
+                            "curl -fsSL https://opencode.ai/v2/install | bash && ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode",
+                        ),
+                        timeoutSeconds = 240L,
+                        onLine = { EnvironmentCoordinator.appendLog("OPENCODE-UPD", it) },
+                    )
+                    if (res.exitCode != 0) throw IOException("Update install failed (exit ${res.exitCode}): ${res.output.takeLast(240)}")
                 } else {
+                    // Verified archive stays in host-private cache and is installed
+                    // host-side; guest /tmp is guest-writable and must never hold the
+                    // archive between checksum verification and extraction.
                     val (_, archive) = installCoordinator.downloadAndVerifyLatestOpenCodeArchive(
-                        rootfs = rootfs,
                         openCodeArch = openCodeArch,
                         libc = libc,
                         onProgress = { },
                         onLog = { EnvironmentCoordinator.appendLog("OPENCODE-UPD", it) },
                     )
                     stopOpenCodeServerInternal(setStoppedPhase = false)
-                    """
-                    set -e
-                    mkdir -p /root/.opencode/bin /tmp/opencode-extract
-                    tar -xzf /tmp/opencode-dl/${archive.name} -C /tmp/opencode-extract
-                    BIN_PATH=${'$'}(find /tmp/opencode-extract -type f -name opencode | head -n 1)
-                    if [ -z "${'$'}BIN_PATH" ]; then echo "opencode binary missing in archive" >&2; exit 1; fi
-                    cp "${'$'}BIN_PATH" /root/.opencode/bin/opencode.new
-                    chmod 755 /root/.opencode/bin/opencode.new
-                    mv -f /root/.opencode/bin/opencode.new /root/.opencode/bin/opencode
-                    ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode
-                    rm -rf /tmp/opencode-extract /tmp/opencode-dl/${archive.name}
-                    """.trimIndent()
+                    installCoordinator.installVerifiedOpenCodeArchive(
+                        archiveFile = archive,
+                        rootfs = rootfs,
+                        onLog = { EnvironmentCoordinator.appendLog("OPENCODE-UPD", it) },
+                    )
+                    val linkRes = prootRunner.runCommand(
+                        distro = distro,
+                        guestCommand = listOf(
+                            "/bin/sh",
+                            "-c",
+                            "ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode",
+                        ),
+                        timeoutSeconds = 60L,
+                        onLine = { EnvironmentCoordinator.appendLog("OPENCODE-UPD", it) },
+                    )
+                    if (linkRes.exitCode != 0) throw IOException("Update install failed (exit ${linkRes.exitCode}): ${linkRes.output.takeLast(240)}")
                 }
-
-                val res = prootRunner.runCommand(
-                    distro = distro,
-                    guestCommand = listOf("/bin/bash", "-c", swapScript),
-                    timeoutSeconds = 240L,
-                    onLine = { EnvironmentCoordinator.appendLog("OPENCODE-UPD", it) },
-                )
-                if (res.exitCode != 0) throw IOException("Update install failed (exit ${res.exitCode}): ${res.output.takeLast(240)}")
 
                 val verRes = prootRunner.runCommand(distro, listOf("/bin/sh", "-c", "/root/.opencode/bin/opencode --version"))
                 val newVersion = verRes.output.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()

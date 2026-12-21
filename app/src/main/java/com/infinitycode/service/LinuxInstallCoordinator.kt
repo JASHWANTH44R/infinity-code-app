@@ -1,6 +1,7 @@
 package com.infinitycode.service
 
 import android.content.Context
+import android.system.Os
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.engine.AcquiredInstallJob
 import com.infinitycode.engine.DevicePreflightChecker
@@ -303,7 +304,6 @@ internal class LinuxInstallCoordinator(
     }
 
     suspend fun downloadAndVerifyPinnedOpenCodeArchive(
-        rootfs: File,
         openCodeArch: String,
         libc: String,
         onProgress: (DownloadProgress) -> Unit,
@@ -343,7 +343,10 @@ internal class LinuxInstallCoordinator(
                 }
             )
 
-        val downloadDir = File(rootfs, "tmp/opencode-dl").apply { mkdirs() }
+        // Host-private cache, NOT guest /tmp: anything under the rootfs is writable by
+        // guest processes, so an archive verified there could be swapped before the
+        // guest extracted it (verify/use TOCTOU).
+        val downloadDir = File(context.cacheDir, "downloads/opencode-dl").apply { mkdirs() }
         val localArchive = File(downloadDir, release.assetName)
         onLog("Downloading pinned OpenCode v${release.version} (${release.assetName}) — checksum source: ${release.checksumSource}")
         downloader.downloadResumable(
@@ -363,7 +366,6 @@ internal class LinuxInstallCoordinator(
     }
 
     suspend fun downloadAndVerifyLatestOpenCodeArchive(
-        rootfs: File,
         openCodeArch: String,
         libc: String,
         onProgress: (DownloadProgress) -> Unit,
@@ -379,7 +381,7 @@ internal class LinuxInstallCoordinator(
                 "No unverified archive was installed; retry later or use Repair."
         )
 
-        val downloadDir = File(rootfs, "tmp/opencode-dl").apply { mkdirs() }
+        val downloadDir = File(context.cacheDir, "downloads/opencode-dl").apply { mkdirs() }
         val localArchive = File(downloadDir, "v${release.version}-${release.assetName}")
         onLog("Downloading latest stable OpenCode v${release.version} (${release.assetName}) — checksum source: ${release.checksumSource}")
         downloader.downloadResumable(
@@ -395,6 +397,89 @@ internal class LinuxInstallCoordinator(
         )
         onLog("OpenCode v${release.version} SHA-256 verified (${verifiedSha.take(16)}…).")
         return release to localArchive
+    }
+
+    /**
+     * Installs a SHA-256-verified OpenCode archive entirely host-side.
+     *
+     * The archive lives in host-private cache (see the download helpers) and is extracted
+     * with [SafeTarGzExtractor] into a host-private staging dir; only the finished binary
+     * is copied into the rootfs. The previous flow extracted with guest `tar` from guest
+     * `/tmp`, so any guest process could swap the archive between host-side checksum
+     * verification and guest-side extraction.
+     */
+    suspend fun installVerifiedOpenCodeArchive(
+        archiveFile: File,
+        rootfs: File,
+        onLog: (String) -> Unit,
+    ) {
+        val stagingDir = File(context.cacheDir, "opencode-extract-${System.nanoTime()}")
+        try {
+            SafeTarGzExtractor.extract(
+                tarGzFile = archiveFile,
+                destRoot = stagingDir,
+                onProgress = { },
+                onLog = onLog,
+            )
+            val extractedBinary = stagingDir.walkTopDown().firstOrNull { candidate ->
+                candidate.name == "opencode" &&
+                    !java.nio.file.Files.isSymbolicLink(candidate.toPath()) &&
+                    candidate.isFile
+            } ?: throw IOException("opencode binary not found in verified archive ${archiveFile.name}")
+            val binDir = ensureGuestBinDir(rootfs)
+            val tmpBinary = File(binDir, "opencode.tmp-${System.nanoTime()}")
+            try {
+                extractedBinary.inputStream().use { input ->
+                    tmpBinary.outputStream().use { output -> input.copyTo(output) }
+                }
+                runCatching { Os.chmod(tmpBinary.absolutePath, 0b111_101_101) }
+                    .onFailure { tmpBinary.setExecutable(true, false) }
+                val destBinary = File(binDir, "opencode")
+                if (destBinary.isDirectory &&
+                    !java.nio.file.Files.isSymbolicLink(destBinary.toPath())
+                ) {
+                    destBinary.deleteRecursively()
+                }
+                if (!tmpBinary.renameTo(destBinary)) {
+                    destBinary.delete()
+                    if (!tmpBinary.renameTo(destBinary)) {
+                        throw IOException(
+                            "Failed to install verified OpenCode binary into ${destBinary.absolutePath}",
+                        )
+                    }
+                }
+            } finally {
+                if (tmpBinary.exists()) tmpBinary.delete()
+            }
+            onLog(
+                "Installed verified OpenCode binary host-side " +
+                    "(${DevicePreflightChecker.formatBytes(File(binDir, "opencode").length())}).",
+            )
+        } finally {
+            stagingDir.deleteRecursively()
+        }
+        archiveFile.delete()
+    }
+
+    /**
+     * Returns `rootfs/root/.opencode/bin`, recreating any component that is a symlink or
+     * a non-directory. A guest-planted symlink here must not redirect the host-side binary
+     * copy outside the rootfs.
+     */
+    private fun ensureGuestBinDir(rootfs: File): File {
+        var current = rootfs
+        for (segment in listOf("root", ".opencode", "bin")) {
+            current = File(current, segment)
+            if (java.nio.file.Files.isSymbolicLink(current.toPath()) ||
+                (current.exists() && !current.isDirectory)
+            ) {
+                current.delete()
+            }
+            if (!current.exists() && !current.mkdirs()) {
+                throw IOException("Could not create ${current.absolutePath}")
+            }
+        }
+        return current
     }
 
     suspend fun executeOpenCodeInstallCore(
@@ -534,13 +619,16 @@ internal class LinuxInstallCoordinator(
         }
 
         // 4. Download OpenCode
-        var downloadedAssetName: String? = null
+        var downloadedArchive: File? = null
         installStateMachine.runStage(
             job = job,
             stage = OpenCodeStage.DOWNLOAD.name,
             onSkipped = {
                 val targetSuffix = if (libc == "musl") "linux-$openCodeArch-musl" else "linux-$openCodeArch"
-                downloadedAssetName = "opencode-$targetSuffix.tar.gz"
+                downloadedArchive = File(
+                    context.cacheDir,
+                    "downloads/opencode-dl/opencode-$targetSuffix.tar.gz",
+                ).takeIf { it.exists() }
                 EnvironmentCoordinator.updateOpenCodeStage(
                     OpenCodeStage.DOWNLOAD,
                     StageStatus.DONE,
@@ -549,29 +637,7 @@ internal class LinuxInstallCoordinator(
                 )
             },
         ) { updateBytesDone ->
-            val existingBinary = File(rootfs, "root/.opencode/bin/opencode")
-            val existingValidVersion = if (existingBinary.exists() && existingBinary.length() > 1_000_000L) {
-                runCatching {
-                    val probe = prootRunner.runCommand(
-                        distro = distro,
-                        guestCommand = listOf("/bin/sh", "-c", "/root/.opencode/bin/opencode --version"),
-                        timeoutSeconds = 20L,
-                    )
-                    if (probe.exitCode == 0) probe.output.lineSequence().firstOrNull { it.isNotBlank() }?.trim() else null
-                }.getOrNull()
-            } else null
-
-            val matchesPinnedVersion = existingValidVersion?.contains(OpenCodeReleaseVerifier.PINNED_VERSION) == true
-            if (!existingValidVersion.isNullOrBlank() && (matchesPinnedVersion || allowUnverifiedInstall)) {
-                EnvironmentCoordinator.appendLog("OPENCODE", "Reusing verified existing binary ($existingValidVersion); skipping re-download.")
-                updateBytesDone(existingBinary.length())
-                EnvironmentCoordinator.updateOpenCodeStage(
-                    OpenCodeStage.DOWNLOAD,
-                    StageStatus.DONE,
-                    detail = "Cached ($existingValidVersion)",
-                    measuredFraction = 1f,
-                )
-            } else if (allowUnverifiedInstall) {
+            if (allowUnverifiedInstall) {
                 EnvironmentCoordinator.appendLog(
                     "OPENCODE",
                     "WARNING: User explicitly opted into unverified OpenCode install script (curl | bash).",
@@ -584,6 +650,12 @@ internal class LinuxInstallCoordinator(
                     measuredFraction = 1f,
                 )
             } else {
+                // Never reuse an existing guest binary on the strength of its --version
+                // output: the binary is guest-writable, so anything in the guest could
+                // have replaced it with a program that merely prints the pinned version
+                // (and probing it executes that untrusted code). Always install from the
+                // SHA-256-verified archive, even though that can mean re-downloading
+                // it on a reinstall/repair through this pipeline.
                 EnvironmentCoordinator.updateOpenCodeStage(
                     OpenCodeStage.DOWNLOAD,
                     StageStatus.RUNNING,
@@ -592,7 +664,6 @@ internal class LinuxInstallCoordinator(
                 updateNotification("Downloading pinned OpenCode v${OpenCodeReleaseVerifier.PINNED_VERSION}…")
                 var lastBytes = 0L
                 val (release, localArchive) = downloadAndVerifyPinnedOpenCodeArchive(
-                    rootfs = rootfs,
                     openCodeArch = openCodeArch,
                     libc = libc,
                     onProgress = { p ->
@@ -609,7 +680,7 @@ internal class LinuxInstallCoordinator(
                     },
                     onLog = { EnvironmentCoordinator.appendLog("OPENCODE-DL", it) },
                 )
-                downloadedAssetName = release.assetName
+                downloadedArchive = localArchive
                 updateBytesDone(localArchive.length())
                 EnvironmentCoordinator.updateOpenCodeStage(
                     OpenCodeStage.DOWNLOAD,
@@ -620,7 +691,8 @@ internal class LinuxInstallCoordinator(
             }
         }
 
-        // 5. Install OpenCode inside Linux (atomic temp binary + mv)
+        // 5. Install OpenCode (host-side from the verified archive; guest script only
+        //    for the explicit user-confirmed unverified option)
         installStateMachine.runStage(
             job = job,
             stage = OpenCodeStage.INSTALL.name,
@@ -628,57 +700,33 @@ internal class LinuxInstallCoordinator(
                 EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.INSTALL, StageStatus.DONE, "Resumed — /root/.opencode/bin/opencode")
             },
         ) {
-            val existingBinary = File(rootfs, "root/.opencode/bin/opencode")
-            val archiveName = downloadedAssetName
-            val archiveFile = archiveName?.let { File(rootfs, "tmp/opencode-dl/$it") }
-            if (archiveFile == null || !archiveFile.exists()) {
-                if (existingBinary.exists() && existingBinary.length() > 1_000_000L && !allowUnverifiedInstall) {
-                    EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.INSTALL, StageStatus.DONE, "/root/.opencode/bin/opencode")
-                    return@runStage
-                }
-            }
+            EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.INSTALL, StageStatus.RUNNING, "Installing verified OpenCode binary…")
+            updateNotification("Installing OpenCode inside Linux…")
 
-            val installScript = if (allowUnverifiedInstall) {
-                "curl -fsSL https://opencode.ai/v2/install | bash"
+            if (allowUnverifiedInstall) {
+                val installRes = prootRunner.runCommand(
+                    distro = distro,
+                    guestCommand = listOf("/bin/bash", "-c", "curl -fsSL https://opencode.ai/v2/install | bash"),
+                    timeoutSeconds = 300L,
+                    onLine = { EnvironmentCoordinator.appendLog("INSTALL", it) },
+                    onProcessStarted = onActiveProcessChanged,
+                )
+                if (installRes.exitCode != 0) {
+                    throw IOException("OpenCode installation failed (exit ${installRes.exitCode}): ${installRes.output.takeLast(300)}")
+                }
             } else {
-                val ensuredAsset = if (archiveFile != null && archiveFile.exists()) {
-                    archiveName
-                } else {
-                    val (rel, _) = downloadAndVerifyPinnedOpenCodeArchive(
-                        rootfs = rootfs,
+                val archiveFile = downloadedArchive?.takeIf { it.exists() }
+                    ?: downloadAndVerifyPinnedOpenCodeArchive(
                         openCodeArch = openCodeArch,
                         libc = libc,
                         onProgress = {},
                         onLog = { EnvironmentCoordinator.appendLog("OPENCODE-DL", it) },
-                    )
-                    rel.assetName
-                }
-                """
-                set -e
-                rm -rf /tmp/opencode-extract
-                mkdir -p /root/.opencode/bin /tmp/opencode-extract
-                tar -xzf /tmp/opencode-dl/$ensuredAsset -C /tmp/opencode-extract
-                BIN_PATH=${'$'}(find /tmp/opencode-extract -type f -name opencode | head -n 1)
-                if [ -z "${'$'}BIN_PATH" ]; then echo "opencode binary not found in archive" >&2; exit 1; fi
-                cp "${'$'}BIN_PATH" /root/.opencode/bin/opencode.tmp
-                chmod 755 /root/.opencode/bin/opencode.tmp
-                mv -f /root/.opencode/bin/opencode.tmp /root/.opencode/bin/opencode
-                rm -rf /tmp/opencode-extract /tmp/opencode-dl/$ensuredAsset
-                """.trimIndent()
-            }
-
-            EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.INSTALL, StageStatus.RUNNING, "Installing verified OpenCode binary…")
-            updateNotification("Installing OpenCode inside Linux…")
-
-            val installRes = prootRunner.runCommand(
-                distro = distro,
-                guestCommand = listOf("/bin/bash", "-c", installScript),
-                timeoutSeconds = 300L,
-                onLine = { EnvironmentCoordinator.appendLog("INSTALL", it) },
-                onProcessStarted = onActiveProcessChanged,
-            )
-            if (installRes.exitCode != 0) {
-                throw IOException("OpenCode installation failed (exit ${installRes.exitCode}): ${installRes.output.takeLast(300)}")
+                    ).second
+                installVerifiedOpenCodeArchive(
+                    archiveFile = archiveFile,
+                    rootfs = rootfs,
+                    onLog = { EnvironmentCoordinator.appendLog("INSTALL", it) },
+                )
             }
             EnvironmentCoordinator.updateOpenCodeStage(OpenCodeStage.INSTALL, StageStatus.DONE, "/root/.opencode/bin/opencode")
         }
