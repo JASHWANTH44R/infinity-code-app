@@ -17,11 +17,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-@Ignore("bisect PR3 CI failure")
 class ResumableDownloaderTest {
 
     @get:Rule
