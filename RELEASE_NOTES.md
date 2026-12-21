@@ -1,5 +1,7 @@
 # Infinity Code v1.0.17 — GitHub Release Notes
 
+> ⚠️ Historical notes for v1.0.17 (marked 2026-12-21); current version is 1.0.40. ARMv7 wording below corrected to match README/code.
+
 > **Architecture note:** use the **arm64-v8a APK** for supported Linux/PRoot/OpenCode operation. The armeabi-v7a APK is included for install/compatibility testing only; Linux setup is blocked by ARM64 preflight and OpenCode has no 32-bit ARM runtime.
 
 ## Highlights
@@ -13,7 +15,7 @@
   - **Git, Providers, MCP & Plugins**: 7 provider presets with Keystore AES-256-GCM encryption, ephemeral `GIT_ASKPASS` PAT auth, MCP stdio/HTTP servers with per-tool consent, and SHA-256-verified user-manifest plugins.
 
 ## Requirements
-- **Architecture**: Physical **ARM64 (`arm64-v8a`)** Android device for supported operation. An `armeabi-v7a` APK is also attached but is unsupported for Linux setup/OpenCode.
+- **Architecture**: Physical **ARM64 (`arm64-v8a`)** Android device for supported operation. An `armeabi-v7a` APK is also attached; Linux setup works, OpenCode is unsupported on 32-bit ARM. (Corrected 2026-12-21.)
 - **OS**: Android 10–15 recommended (`minSdk 24`, `targetSdk 36`).
 - **Storage**: At least **2.0 GB free** internal storage for Ubuntu 24.04 LTS + OpenCode + user packages.
 - **RAM**: **4 GB+** recommended.

@@ -12,14 +12,14 @@ device, the app, the admin panel DOM, or a log.
 | `chat-proxy` Edge Function | `supabase/functions/chat-proxy/index.ts` | OpenAI-compatible streaming proxy; verifies session JWT, checks model enabled/quota fresh per request, forwards to provider, bills tokens |
 | `admin-models` Edge Function | `supabase/functions/admin-models/index.ts` | Admin CRUD; verifies Firebase admin ID token via Google JWKS; validates keys with a real provider test call; service-role DB access |
 | `health` Edge Function | `supabase/functions/health/index.ts` | Public keep-warm ping with a tiny DB query |
-| Admin panel tab | `public/index.html`, `public/js/app.js`, `public/js/util.js` | "Admin Models" tab + Supabase backend config in Settings |
+| Admin panel tab | NOT IN THIS REPO (panel is hosted separately; `public/` here holds only image assets) | "Admin Models" tab + Supabase backend config in Settings |
 | App integration | `app/src/main/java/com/infinitycode/included/` + `ChatViewModel`, `ChatProviderSyncHelper`, `OpenCodeClient` | Anonymous Supabase session, Realtime subscription, cached catalog, hidden OpenCode provider, typed errors |
 
 ### Identity note (explicit deviation directed by the product owner)
 
 The original brief specified Firebase Authentication as the app identity source. The app
 had already removed Firebase sign-in (commit `e6c8026`, v1.0.33) and the product owner
-directed: **no Firebase in the app — Supabase only**. Therefore:
+directed: **no Firebase Auth in the app — Supabase for identity**. (Announcements/updates still use public Firestore REST reads and the admin panel uses Firebase Auth; FCM is play-flavor only.) Therefore:
 
 - **App users**: the app creates a **Supabase Anonymous Auth** session in the background
   (no sign-in screen, no email/name, no user action). Anonymous users carry the

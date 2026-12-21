@@ -99,7 +99,7 @@ class ResumableDownloader(
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
-        .followSslRedirects(true)
+        .followSslRedirects(false) // never downgrade https -> http
         .retryOnConnectionFailure(true)
         .build(),
     private val maxNetworkRetries: Int = 3,

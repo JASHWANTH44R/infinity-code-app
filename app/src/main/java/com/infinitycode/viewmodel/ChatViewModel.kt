@@ -455,7 +455,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val oldest = _chatUiState.value.messages.firstOrNull() ?: return
         loadingOlder = true
         viewModelScope.launch(Dispatchers.IO) {
-            val page = chatRepo.getOlderMessages(chatId, oldest.createdAtMs, MESSAGE_WINDOW)
+            val page = try {
+                chatRepo.getOlderMessages(chatId, oldest.createdAtMs, MESSAGE_WINDOW)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                loadingOlder = false
+                throw e
+            } catch (e: Exception) {
+                loadingOlder = false
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 loadingOlder = false
                 if (_activeChatId.value != chatId) return@withContext
