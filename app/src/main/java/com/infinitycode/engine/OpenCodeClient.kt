@@ -368,7 +368,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .get()
                 .build()
-            client.newCall(req).execute().use { response ->
+            client.newCall(req).executeCancellable { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw IOException(
@@ -380,7 +380,7 @@ class OpenCodeClient(
         }
     }
 
-    private fun probeEndpoint(
+    private suspend fun probeEndpoint(
         path: String,
         port: Int,
         username: String,
@@ -394,7 +394,7 @@ class OpenCodeClient(
             .build()
 
         return try {
-            client.newCall(req).execute().use { response ->
+            client.newCall(req).executeCancellable { response ->
                 val contentType = response.header("Content-Type").orEmpty()
                 val body = response.body?.string().orEmpty()
                 val looksLikeHtml = contentType.contains("text/html", ignoreCase = true) ||
@@ -429,6 +429,8 @@ class OpenCodeClient(
                     },
                 )
             }
+        } catch (t: kotlinx.coroutines.CancellationException) {
+            throw t
         } catch (t: Throwable) {
             OpenCodeHealthResponse(
                 reachable = false,
@@ -718,14 +720,18 @@ class OpenCodeClient(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext Result.success(Unit)
         runCatching {
-            // Remove previous credentials for this integrationID so activation stays deterministic.
+            // Create-before-delete: record the previous credentials for this
+            // integrationID, create + activate the replacement first, and only then
+            // remove the old ones. Deleting first meant a failed create (server error,
+            // timeout, cancellation) left the provider with no credential at all.
+            val previousCredIds = mutableListOf<String>()
             val listReq = Request.Builder()
                 .url("${baseUrl(port)}/api/credential")
                 .withOpenCodeAuth(username, password)
                 .get()
                 .build()
-            runCatching {
-                client.newCall(listReq).execute().use { resp ->
+            try {
+                client.newCall(listReq).executeCancellable { resp ->
                     if (resp.isSuccessful) {
                         val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
                         if (arr != null) {
@@ -733,19 +739,17 @@ class OpenCodeClient(
                                 val entry = arr.optJSONObject(i) ?: continue
                                 if (entry.optString("integrationID") == openCodeProviderId) {
                                     val credId = entry.optString("id")
-                                    if (credId.isNotBlank()) {
-                                        val delReq = Request.Builder()
-                                            .url("${baseUrl(port)}/api/credential/$credId")
-                                            .withOpenCodeAuth(username, password)
-                                            .delete()
-                                            .build()
-                                        client.newCall(delReq).execute().close()
-                                    }
+                                    if (credId.isNotBlank()) previousCredIds.add(credId)
                                 }
                             }
                         }
                     }
                 }
+            } catch (t: kotlinx.coroutines.CancellationException) {
+                throw t
+            } catch (_: Throwable) {
+                // Listing is best-effort: still create the new credential below. Any
+                // stale entries we could not enumerate are left for the next sync.
             }
 
             val payload = JSONObject().apply {
@@ -766,10 +770,37 @@ class OpenCodeClient(
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
-            client.newCall(createReq).execute().use { resp ->
+            var newCredId: String? = null
+            client.newCall(createReq).executeCancellable { resp ->
+                val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val errBody = resp.body?.string().orEmpty().take(200)
-                    throw IOException("OpenCode credential sync failed (HTTP ${resp.code}): ${errBody.ifBlank { resp.message }}")
+                    throw IOException("OpenCode credential sync failed (HTTP ${resp.code}): ${body.take(200).ifBlank { resp.message }}")
+                }
+                // The create response may echo the new credential; never delete it below
+                // even if the server happened to reuse a previous id.
+                newCredId = runCatching {
+                    val obj = JSONObject(body)
+                    obj.optJSONObject("data")?.optString("id")?.takeIf { it.isNotBlank() }
+                        ?: obj.optString("id").takeIf { it.isNotBlank() }
+                }.getOrNull()
+            }
+
+            // Replacement is live and active; now remove the superseded credentials so
+            // activation stays deterministic. Best-effort: a failed delete leaves a stale
+            // inactive entry, which the next sync cleans up.
+            for (credId in previousCredIds) {
+                if (credId == newCredId) continue
+                try {
+                    val delReq = Request.Builder()
+                        .url("${baseUrl(port)}/api/credential/$credId")
+                        .withOpenCodeAuth(username, password)
+                        .delete()
+                        .build()
+                    client.newCall(delReq).executeCancellable { }
+                } catch (t: kotlinx.coroutines.CancellationException) {
+                    throw t
+                } catch (_: Throwable) {
+                    // Best-effort cleanup, see above.
                 }
             }
         }
@@ -791,7 +822,7 @@ class OpenCodeClient(
                 .get()
                 .build()
             var removed = 0
-            client.newCall(listReq).execute().use { resp ->
+            client.newCall(listReq).executeCancellable { resp ->
                 if (!resp.isSuccessful) {
                     throw IOException("Failed listing OpenCode credentials (HTTP ${resp.code})")
                 }
@@ -807,7 +838,7 @@ class OpenCodeClient(
                                     .withOpenCodeAuth(username, password)
                                     .delete()
                                     .build()
-                                client.newCall(delReq).execute().use { delResp ->
+                                client.newCall(delReq).executeCancellable { delResp ->
                                     if (delResp.isSuccessful || delResp.code == 404) {
                                         removed++
                                     }
@@ -849,7 +880,7 @@ class OpenCodeClient(
                 .post("{}".toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             try {
-                client.newCall(req).execute().use { resp ->
+                client.newCall(req).executeCancellable { resp ->
                     val contentType = resp.header("Content-Type").orEmpty()
                     val body = resp.body?.string().orEmpty()
                     val looksLikeHtml = contentType.contains("text/html", ignoreCase = true) ||
@@ -918,7 +949,7 @@ class OpenCodeClient(
                 .get()
                 .build()
             try {
-                client.newCall(req).execute().use { resp ->
+                client.newCall(req).executeCancellable { resp ->
                     lastHttpCode = resp.code
                     val contentType = resp.header("Content-Type").orEmpty()
                     val body = resp.body?.string().orEmpty()
@@ -1030,7 +1061,7 @@ class OpenCodeClient(
                     .get()
                     .build()
                 try {
-                    client.newCall(req).execute().use { resp ->
+                    client.newCall(req).executeCancellable { resp ->
                         lastHttpCode = resp.code
                         val contentType = resp.header("Content-Type").orEmpty()
                         val body = resp.body?.string().orEmpty()
@@ -1134,7 +1165,7 @@ class OpenCodeClient(
                 .readTimeout(15, TimeUnit.SECONDS)
                 .build()
             try {
-                remoteClient.newCall(req).execute().use { resp ->
+                remoteClient.newCall(req).executeCancellable { resp ->
                     val contentType = resp.header("Content-Type").orEmpty()
                     val body = resp.body?.string().orEmpty()
                     val looksLikeHtml = contentType.contains("text/html", ignoreCase = true) ||
@@ -1788,7 +1819,7 @@ class OpenCodeClient(
         applyProviderAuthHeaders(reqBuilder, providerType, apiKey)
 
         try {
-            client.newCall(reqBuilder.build()).execute().use { resp ->
+            client.newCall(reqBuilder.build()).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 when {
                     resp.code == 401 || resp.code == 403 -> ModelValidationResult.Unauthorized(
@@ -1877,7 +1908,7 @@ class OpenCodeClient(
                 .header("Accept", "application/json")
                 .get()
             applyProviderAuthHeaders(reqBuilder, type, apiKey)
-            client.newCall(reqBuilder.build()).execute().use { response ->
+            client.newCall(reqBuilder.build()).executeCancellable { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw IllegalStateException(
@@ -1911,7 +1942,7 @@ class OpenCodeClient(
             "DELETE" -> builder.delete()
             else -> builder.get()
         }
-        client.newCall(builder.build()).execute().use { resp ->
+        client.newCall(builder.build()).executeCancellable { resp ->
             resp.code to resp.body?.string().orEmpty()
         }
     }
@@ -2099,7 +2130,7 @@ class OpenCodeClient(
                     .withOpenCodeAuth(username, password)
                     .get()
                     .build()
-                client.newCall(req).execute().use { resp ->
+                client.newCall(req).executeCancellable { resp ->
                     val outcome = when {
                         resp.isSuccessful -> "OK"
                         resp.code == 404 -> "HTTP 404 (missing)"
@@ -2204,9 +2235,9 @@ class OpenCodeClient(
         )
     }
 
-    private fun executeModelsProbe(request: Request): Triple<Boolean, Int?, String> {
+    private suspend fun executeModelsProbe(request: Request): Triple<Boolean, Int?, String> {
         return try {
-            client.newCall(request).execute().use { resp ->
+            client.newCall(request).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                     val count = countModelsInResponse(body)
@@ -2217,6 +2248,8 @@ class OpenCodeClient(
                     Triple(false, resp.code, "HTTP ${resp.code}: ${cleanErr.take(180)}")
                 }
             }
+        } catch (t: kotlinx.coroutines.CancellationException) {
+            throw t
         } catch (t: Throwable) {
             Triple(false, null, "Network error: ${t.message ?: t.javaClass.simpleName}")
         }
@@ -2266,7 +2299,7 @@ class OpenCodeClient(
             .build()
 
         try {
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     return@withContext OpenCodeSessionResult(
@@ -2335,7 +2368,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .patch(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException(
@@ -2359,7 +2392,7 @@ class OpenCodeClient(
             .build()
 
         try {
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 when {
                     resp.code == 404 -> OpenCodeSessionLookup.Missing(sessionId)
@@ -2402,7 +2435,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .patch(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful && resp.code != 404) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException("HTTP ${resp.code}: ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2432,7 +2465,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException("Switch model failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2453,7 +2486,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .delete()
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful && resp.code != 404) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException("Delete session failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2474,7 +2507,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .post("{}".toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw IOException("Interrupt failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2507,7 +2540,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful && resp.code != 404) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException("Permission reply failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2533,7 +2566,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .delete()
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful && resp.code != 404) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException("Form cancel failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2561,7 +2594,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 if (!resp.isSuccessful && resp.code != 404 && resp.code != 409) {
                     val body = resp.body?.string().orEmpty()
                     throw IOException("Form reply failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2588,7 +2621,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .get()
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw IOException("List permissions failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2615,7 +2648,7 @@ class OpenCodeClient(
                 .withOpenCodeAuth(username, password)
                 .get()
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).executeCancellable { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw IOException("List session messages failed (HTTP ${resp.code}): ${extractErrorMessage(body).ifBlank { resp.message }}")
@@ -2719,7 +2752,7 @@ class OpenCodeClient(
                     .withOpenCodeAuth(username, password)
                     .get()
                     .build()
-                client.newCall(req).execute().use { resp ->
+                client.newCall(req).executeCancellable { resp ->
                     val ct = resp.header("Content-Type").orEmpty()
                     val body = resp.body?.string().orEmpty()
                     val isHtml = ct.contains("text/html", ignoreCase = true) ||
@@ -2789,7 +2822,7 @@ class OpenCodeClient(
                     .withOpenCodeAuth(username, password)
                     .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                     .build()
-                client.newCall(req).execute().use { resp ->
+                client.newCall(req).executeCancellable { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) {
                         return@runCatching body
@@ -2821,7 +2854,7 @@ class OpenCodeClient(
                 .get()
                 .build()
             val found = runCatching {
-                client.newCall(req).execute().use { resp ->
+                client.newCall(req).executeCancellable { resp ->
                     if (!resp.isSuccessful) return@use null
                     val body = resp.body?.string().orEmpty().trim()
                     if (body.isEmpty() || body.startsWith("<")) return@use null

@@ -59,7 +59,10 @@ class InstallPreferencesRepository(
         val ACTIVE_PROJECT_ID = stringPreferencesKey("active_project_id")
         val APPROVED_ANDROID_FOLDERS = stringPreferencesKey("approved_android_folders_json")
         val RUNTIME_DESIRED_RUNNING = booleanPreferencesKey("runtime_desired_running")
-        val CUSTOM_ENV_VARS = stringPreferencesKey("custom_env_vars_json")
+        /** Legacy plaintext key retained ONLY for one-time migration to [CUSTOM_ENV_VARS_ENCRYPTED]. */
+        val CUSTOM_ENV_VARS_LEGACY_PLAINTEXT = stringPreferencesKey("custom_env_vars_json")
+        /** Android Keystore AES-256-GCM encrypted custom env vars JSON (values are often API keys). */
+        val CUSTOM_ENV_VARS_ENCRYPTED = stringPreferencesKey("custom_env_vars_encrypted")
         val DEFAULT_CATALOG_PROVIDER_ID = stringPreferencesKey("default_catalog_provider_id")
         val DEFAULT_CATALOG_MODEL_ID = stringPreferencesKey("default_catalog_model_id")
         val EDITOR_FONT_SIZE_SP = intPreferencesKey("editor_font_size_sp")
@@ -122,7 +125,7 @@ class InstallPreferencesRepository(
             activeProjectId = prefs[Keys.ACTIVE_PROJECT_ID].orEmpty(),
             approvedAndroidFolders = folders,
             runtimeDesiredRunning = prefs[Keys.RUNTIME_DESIRED_RUNNING] ?: false,
-            customEnvVars = parseEnvVarsJson(prefs[Keys.CUSTOM_ENV_VARS].orEmpty()),
+            customEnvVars = resolveCustomEnvVars(prefs),
             defaultCatalogProviderId = prefs[Keys.DEFAULT_CATALOG_PROVIDER_ID].orEmpty(),
             defaultCatalogModelId = prefs[Keys.DEFAULT_CATALOG_MODEL_ID].orEmpty(),
             editorFontSizeSp = (prefs[Keys.EDITOR_FONT_SIZE_SP] ?: 14).coerceIn(10, 24),
@@ -154,7 +157,58 @@ class InstallPreferencesRepository(
         )
     }
 
-    suspend fun getSnapshot(): PersistedInstallState = stateFlow.first()
+    suspend fun getSnapshot(): PersistedInstallState {
+        // Non-fatal: if Keystore is momentarily unavailable the legacy values are still
+        // readable for this snapshot and migration retries on the next one. Explicit
+        // set/remove below fail closed instead of ever writing plaintext again.
+        runCatching { migrateLegacyCustomEnvVarsIfNeeded() }
+        return stateFlow.first()
+    }
+
+    /**
+     * One-time migration of legacy plaintext custom env vars to Keystore-encrypted
+     * storage, mirroring the server-password migration. Env values are frequently
+     * provider API keys, so they must not sit in plaintext DataStore. Runs lazily on
+     * the first snapshot read after upgrade; a no-op once migrated.
+     */
+    private suspend fun migrateLegacyCustomEnvVarsIfNeeded() {
+        val rawPrefs = context.installDataStore.data.first()
+        val legacyPlaintext = rawPrefs[Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT].orEmpty()
+        if (legacyPlaintext.isBlank()) return
+        val encryptedExisting = rawPrefs[Keys.CUSTOM_ENV_VARS_ENCRYPTED].orEmpty()
+        val encryptedUsable = encryptedExisting.isNotBlank() &&
+            runCatching { secretStore.decrypt(encryptedExisting) }.isSuccess
+        context.installDataStore.edit { prefs ->
+            if (!encryptedUsable) {
+                prefs[Keys.CUSTOM_ENV_VARS_ENCRYPTED] =
+                    secretStore.encrypt(encodeEnvVarsJson(parseEnvVarsJson(legacyPlaintext)))
+            }
+            prefs.remove(Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT)
+        }
+    }
+
+    private fun resolveCustomEnvVars(prefs: Preferences): Map<String, String> {
+        val encrypted = prefs[Keys.CUSTOM_ENV_VARS_ENCRYPTED].orEmpty()
+        if (encrypted.isNotBlank()) {
+            val decrypted = runCatching { secretStore.decrypt(encrypted) }.getOrNull()
+            if (decrypted != null) return parseEnvVarsJson(decrypted)
+        }
+        return parseEnvVarsJson(prefs[Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT].orEmpty())
+    }
+
+    /** Test & verification helper: inspects raw stored custom-env-var fields. */
+    internal suspend fun readRawStoredCustomEnvVarFields(): Pair<String?, String?> {
+        val prefs = context.installDataStore.data.first()
+        return prefs[Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT] to prefs[Keys.CUSTOM_ENV_VARS_ENCRYPTED]
+    }
+
+    /** Test helper: seeds legacy plaintext custom env vars to verify upgrade migration. */
+    internal suspend fun seedLegacyPlaintextCustomEnvVarsForTest(json: String) {
+        context.installDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT] = json
+            prefs.remove(Keys.CUSTOM_ENV_VARS_ENCRYPTED)
+        }
+    }
 
     /**
      * Returns the OpenCode loopback server password, stored strictly encrypted via Android Keystore
@@ -354,17 +408,19 @@ class InstallPreferencesRepository(
 
     suspend fun setCustomEnvVar(key: String, value: String) {
         context.installDataStore.edit { prefs ->
-            val current = parseEnvVarsJson(prefs[Keys.CUSTOM_ENV_VARS].orEmpty()).toMutableMap()
+            val current = resolveCustomEnvVars(prefs).toMutableMap()
             current[key] = value
-            prefs[Keys.CUSTOM_ENV_VARS] = encodeEnvVarsJson(current)
+            prefs[Keys.CUSTOM_ENV_VARS_ENCRYPTED] = secretStore.encrypt(encodeEnvVarsJson(current))
+            prefs.remove(Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT)
         }
     }
 
     suspend fun removeCustomEnvVar(key: String) {
         context.installDataStore.edit { prefs ->
-            val current = parseEnvVarsJson(prefs[Keys.CUSTOM_ENV_VARS].orEmpty()).toMutableMap()
+            val current = resolveCustomEnvVars(prefs).toMutableMap()
             current.remove(key)
-            prefs[Keys.CUSTOM_ENV_VARS] = encodeEnvVarsJson(current)
+            prefs[Keys.CUSTOM_ENV_VARS_ENCRYPTED] = secretStore.encrypt(encodeEnvVarsJson(current))
+            prefs.remove(Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT)
         }
     }
 
@@ -565,7 +621,8 @@ class InstallPreferencesRepository(
             it[Keys.ACTIVE_CHAT_LOCAL_ID] = ""
             it[Keys.DEFAULT_CATALOG_PROVIDER_ID] = ""
             it[Keys.DEFAULT_CATALOG_MODEL_ID] = ""
-            it[Keys.CUSTOM_ENV_VARS] = "{}"
+            it.remove(Keys.CUSTOM_ENV_VARS_LEGACY_PLAINTEXT)
+            it.remove(Keys.CUSTOM_ENV_VARS_ENCRYPTED)
             it[Keys.CHAT_AGENT_MODE] = "agent"
             it[Keys.CHAT_PERMISSION_POLICY] = "approve_for_me"
             it[Keys.CHAT_CUSTOM_AGENT_ID] = ""

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.StatFs
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
@@ -103,7 +104,21 @@ class ResumableDownloader(
         .retryOnConnectionFailure(true)
         .build(),
     private val maxNetworkRetries: Int = 3,
+    private val maxDownloadBytes: Long = MAX_DOWNLOAD_BYTES,
 ) {
+
+    companion object {
+        /** Hard ceiling for one archive download (rootfs/OpenCode archives are far smaller). */
+        const val MAX_DOWNLOAD_BYTES: Long = 1L shl 30 // 1 GiB
+
+        /** Ceiling for [fetchText] payloads (release metadata JSON). */
+        const val MAX_TEXT_BYTES: Long = 4L shl 20 // 4 MiB
+
+        /** Ceiling for upstream checksum files. */
+        const val MAX_CHECKSUM_BYTES: Long = 1L shl 20 // 1 MiB
+
+        private val CONTENT_RANGE_REGEX = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)")
+    }
 
     data class DownloadResult(
         val file: File,
@@ -114,6 +129,8 @@ class ResumableDownloader(
     private data class ResumeMeta(
         val etagOrLastMod: String,
         val totalBytes: Long,
+        /** SHA-256 of the URL the .part file belongs to; blank in legacy meta files. */
+        val urlHash: String = "",
     )
 
     suspend fun downloadResumable(
@@ -219,8 +236,26 @@ class ResumableDownloader(
         onProgress: (DownloadProgress) -> Unit,
         onLog: (String) -> Unit,
     ): DownloadResult {
-        val existingBytes = if (partFile.exists()) partFile.length() else 0L
-        val savedMeta = readMeta(metaFile)
+        var existingBytes = if (partFile.exists()) partFile.length() else 0L
+        var savedMeta = readMeta(metaFile)
+        if (existingBytes > 0L && savedMeta != null && savedMeta.urlHash.isNotBlank() &&
+            savedMeta.urlHash != urlHash(url)
+        ) {
+            // The .part file is a prefix of a different URL's payload (e.g. the pinned
+            // version changed); resuming it against this URL would splice two archives.
+            onLog("Discarding partial download from a different URL; restarting from byte 0.")
+            partFile.delete()
+            metaFile.delete()
+            existingBytes = 0L
+            savedMeta = null
+        }
+        if (existingBytes > maxDownloadBytes) {
+            onLog("Discarding oversized partial download; restarting from byte 0.")
+            partFile.delete()
+            metaFile.delete()
+            existingBytes = 0L
+            savedMeta = null
+        }
 
         val reqBuilder = Request.Builder()
             .url(url)
@@ -239,12 +274,14 @@ class ResumableDownloader(
 
         val call = client.newCall(reqBuilder.build())
         try {
-            call.execute().use { response ->
+            call.executeCancellable { response ->
                 currentCoroutineContext().ensureActive()
 
                 if (response.code == 416 && existingBytes > 0L) {
                     // Already complete or stale range — reset partial state cleanly.
-                    if (savedMeta != null && savedMeta.totalBytes > 0L && existingBytes == savedMeta.totalBytes) {
+                    if (savedMeta != null && savedMeta.totalBytes > 0L &&
+                        existingBytes == savedMeta.totalBytes && existingBytes <= maxDownloadBytes
+                    ) {
                         if (destination.exists()) destination.delete()
                         if (partFile.renameTo(destination)) {
                             metaFile.delete()
@@ -266,13 +303,53 @@ class ResumableDownloader(
                     )
                 }
 
-                val isPartial = response.code == 206 && existingBytes > 0L
                 val body = response.body ?: throw IOException("Server returned an empty response body.")
                 val contentLength = body.contentLength()
+                val contentRange = parseContentRange(response.header("Content-Range"))
+                if (response.code == 206) {
+                    // A 206 is only safe to append when its Content-Range starts exactly
+                    // where our .part file ends and agrees with the recorded total.
+                    // Anything else would silently splice mismatched byte ranges.
+                    val rangeValid = existingBytes > 0L && contentRange != null &&
+                        contentRange.start == existingBytes &&
+                        contentRange.end >= contentRange.start &&
+                        (contentRange.total == null || contentRange.total > contentRange.end) &&
+                        (contentLength < 0L ||
+                            contentLength == contentRange.end - contentRange.start + 1L) &&
+                        (savedMeta == null || savedMeta.totalBytes <= 0L ||
+                            contentRange.total == null || savedMeta.totalBytes == contentRange.total)
+                    if (!rangeValid) {
+                        if (existingBytes > 0L) {
+                            partFile.delete()
+                            metaFile.delete()
+                            onLog("Server returned a mismatched Content-Range for resume; restarting clean transfer from byte 0.")
+                            return executeSingleAttempt(url, destination, partFile, metaFile, attempt, onProgress, onLog)
+                        }
+                        throw DownloadException(
+                            reason = DownloadFailureReason.HTTP_ERROR,
+                            message = "Server returned HTTP 206 without a valid Content-Range for $url",
+                            bytesSaved = 0L,
+                        )
+                    }
+                }
+                val isPartial = response.code == 206
                 val totalBytes = when {
-                    contentLength <= 0L -> parseTotalFromContentRange(response.header("Content-Range")) ?: -1L
-                    isPartial -> existingBytes + contentLength
-                    else -> contentLength
+                    isPartial && contentRange?.total != null -> contentRange.total
+                    isPartial && contentLength > 0L -> existingBytes + contentLength
+                    isPartial && contentRange != null ->
+                        existingBytes + (contentRange.end - contentRange.start + 1L)
+                    contentLength > 0L -> contentLength
+                    else -> -1L
+                }
+                if (totalBytes > maxDownloadBytes) {
+                    partFile.delete()
+                    metaFile.delete()
+                    throw DownloadException(
+                        reason = DownloadFailureReason.IO_ERROR,
+                        message = "Download from $url is ${DevicePreflightChecker.formatBytes(totalBytes)}, " +
+                            "larger than the ${DevicePreflightChecker.formatBytes(maxDownloadBytes)} safety limit; aborting.",
+                        bytesSaved = 0L,
+                    )
                 }
 
                 // Verify free disk space before writing remaining bytes.
@@ -290,7 +367,7 @@ class ResumableDownloader(
                 }
 
                 val validator = response.header("ETag") ?: response.header("Last-Modified") ?: ""
-                writeMeta(metaFile, ResumeMeta(validator, totalBytes))
+                writeMeta(metaFile, ResumeMeta(validator, totalBytes, urlHash(url)))
 
                 if (!isPartial && existingBytes > 0L) {
                     onLog("Server sent HTTP 200 (full file or updated ETag); restarting from byte 0.")
@@ -310,6 +387,23 @@ class ResumableDownloader(
                             currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
+                            // Bound the transfer even when the server sent no (or a lying)
+                            // Content-Length: never write past the declared total or the
+                            // hard size cap, so a hostile/broken endpoint cannot fill disk.
+                            val byteLimit = if (totalBytes > 0L) {
+                                minOf(totalBytes, maxDownloadBytes)
+                            } else {
+                                maxDownloadBytes
+                            }
+                            if (downloaded + read > byteLimit) {
+                                partFile.delete()
+                                metaFile.delete()
+                                throw DownloadException(
+                                    reason = DownloadFailureReason.IO_ERROR,
+                                    message = "Download from $url exceeded its declared size / safety limit; aborting and discarding the partial file.",
+                                    bytesSaved = 0L,
+                                )
+                            }
                             out.write(buffer, 0, read)
                             downloaded += read
                             sessionBytes += read
@@ -391,14 +485,15 @@ class ResumableDownloader(
             .build()
 
         val checksumText = try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).executeCancellable { response ->
                 if (!response.isSuccessful) {
                     throw DownloadException(
                         reason = DownloadFailureReason.HTTP_ERROR,
                         message = "Failed to fetch official checksums (HTTP ${response.code}): ${response.message}",
                     )
                 }
-                response.body?.string() ?: throw IOException("Empty checksum response from $checksumUrl")
+                response.body?.let { readTextCapped(it, MAX_CHECKSUM_BYTES, checksumUrl) }
+                    ?: throw IOException("Empty checksum response from $checksumUrl")
             }
         } catch (e: DownloadException) {
             throw e
@@ -454,14 +549,14 @@ class ResumableDownloader(
             .header("User-Agent", "InfinityCode-Android/1.0")
             .build()
         return try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).executeCancellable { response ->
                 if (!response.isSuccessful) {
                     throw DownloadException(
                         reason = DownloadFailureReason.HTTP_ERROR,
                         message = "HTTP ${response.code} fetching $url",
                     )
                 }
-                response.body?.string().orEmpty()
+                response.body?.let { readTextCapped(it, MAX_TEXT_BYTES, url) }.orEmpty()
             }
         } catch (e: DownloadException) {
             throw e
@@ -500,13 +595,51 @@ class ResumableDownloader(
         return null
     }
 
-    internal fun parseTotalFromContentRange(header: String?): Long? {
+    internal data class ParsedContentRange(
+        val start: Long,
+        val end: Long,
+        /** Null when the server sent a star total (unknown total). */
+        val total: Long?,
+    )
+
+    internal fun parseContentRange(header: String?): ParsedContentRange? {
         if (header.isNullOrBlank()) return null
-        // Format: bytes 100-499/12345
-        val slash = header.lastIndexOf('/')
-        if (slash == -1 || slash == header.lastIndex) return null
-        return header.substring(slash + 1).trim().toLongOrNull()
+        // Format: bytes 100-499/12345  (total may be *)
+        val match = CONTENT_RANGE_REGEX.matchEntire(header.trim()) ?: return null
+        val start = match.groupValues[1].toLongOrNull() ?: return null
+        val end = match.groupValues[2].toLongOrNull() ?: return null
+        val total = match.groupValues[3].takeIf { it != "*" }?.toLongOrNull()
+        if (match.groupValues[3] != "*" && total == null) return null
+        return ParsedContentRange(start = start, end = end, total = total)
     }
+
+    internal fun parseTotalFromContentRange(header: String?): Long? =
+        parseContentRange(header)?.total
+
+    private fun readTextCapped(body: okhttp3.ResponseBody, maxBytes: Long, url: String): String {
+        val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+        val out = ByteArrayOutputStream()
+        body.byteStream().use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                if (out.size().toLong() + read > maxBytes) {
+                    throw DownloadException(
+                        reason = DownloadFailureReason.IO_ERROR,
+                        message = "Response from $url exceeded the ${DevicePreflightChecker.formatBytes(maxBytes)} safety limit; aborting.",
+                    )
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toString(charset.name())
+    }
+
+    private fun urlHash(url: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     suspend fun computeFileSha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -528,13 +661,14 @@ class ResumableDownloader(
             val lines = metaFile.readLines()
             val etag = lines.getOrNull(0)?.trim().orEmpty()
             val total = lines.getOrNull(1)?.trim()?.toLongOrNull() ?: -1L
-            ResumeMeta(etag, total)
+            val hash = lines.getOrNull(2)?.trim().orEmpty()
+            ResumeMeta(etag, total, hash)
         }.getOrNull()
     }
 
     private fun writeMeta(metaFile: File, meta: ResumeMeta) {
         runCatching {
-            metaFile.writeText("${meta.etagOrLastMod}\n${meta.totalBytes}\n")
+            metaFile.writeText("${meta.etagOrLastMod}\n${meta.totalBytes}\n${meta.urlHash}\n")
         }
     }
 

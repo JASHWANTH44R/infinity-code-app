@@ -162,35 +162,29 @@ internal class Milestone0DiagnosticsRunner(
                         onProcessStarted = onActiveProcessChanged,
                     )
                     if (dep.exitCode != 0) throw IOException("Dependencies install exited ${dep.exitCode}: ${dep.output.takeLast(240)}")
-                    val (release, _) = installCoordinator.downloadAndVerifyPinnedOpenCodeArchive(
-                        rootfs = rootfs,
+                    val (release, archive) = installCoordinator.downloadAndVerifyPinnedOpenCodeArchive(
                         openCodeArch = "arm64",
                         libc = "glibc",
                         onProgress = { },
                         onLog = { EnvironmentCoordinator.appendLog("DIAG-6", it) },
                     )
-                    val extractRes = prootRunner.runCommand(
+                    installCoordinator.installVerifiedOpenCodeArchive(
+                        archiveFile = archive,
+                        rootfs = rootfs,
+                        onLog = { EnvironmentCoordinator.appendLog("DIAG-6", it) },
+                    )
+                    val linkRes = prootRunner.runCommand(
                         distro = distro,
                         guestCommand = listOf(
-                            "/bin/bash",
+                            "/bin/sh",
                             "-c",
-                            """
-                            set -e
-                            mkdir -p /root/.opencode/bin /tmp/opencode-extract
-                            tar -xzf /tmp/opencode-dl/${release.assetName} -C /tmp/opencode-extract
-                            BIN_PATH=${'$'}(find /tmp/opencode-extract -type f -name opencode | head -n 1)
-                            if [ -z "${'$'}BIN_PATH" ]; then echo "opencode binary missing in archive" >&2; exit 1; fi
-                            cp "${'$'}BIN_PATH" /root/.opencode/bin/opencode
-                            chmod 755 /root/.opencode/bin/opencode
-                            ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode
-                            rm -rf /tmp/opencode-extract /tmp/opencode-dl/${release.assetName}
-                            """.trimIndent(),
+                            "ln -sf /root/.opencode/bin/opencode /usr/local/bin/opencode",
                         ),
-                        timeoutSeconds = 180L,
+                        timeoutSeconds = 60L,
                         onLine = { EnvironmentCoordinator.appendLog("DIAG-6", it) },
                         onProcessStarted = onActiveProcessChanged,
                     )
-                    if (extractRes.exitCode != 0) throw IOException("OpenCode extract failed: ${extractRes.output.takeLast(240)}")
+                    if (linkRes.exitCode != 0) throw IOException("OpenCode link failed: ${linkRes.output.takeLast(240)}")
                     val ver = prootRunner.runCommand(
                         distro = distro,
                         guestCommand = listOf("/bin/sh", "-c", "/root/.opencode/bin/opencode --version"),
