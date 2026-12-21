@@ -41,6 +41,15 @@ internal suspend inline fun <T> Call.executeCancellable(block: (Response) -> T):
     }
     try {
         return awaitResponse().use(block)
+    } catch (t: Throwable) {
+        // Cancelling the call mid-body-read unblocks the read with an
+        // IOException("Canceled"), not a CancellationException. Translate it
+        // back so caller timeouts (withTimeoutOrNull etc.) see proper
+        // coroutine cancellation instead of a spurious IO failure.
+        if (t !is CancellationException && job?.isCancelled == true) {
+            throw CancellationException("Call cancelled").apply { initCause(t) }
+        }
+        throw t
     } finally {
         handle?.dispose()
     }
