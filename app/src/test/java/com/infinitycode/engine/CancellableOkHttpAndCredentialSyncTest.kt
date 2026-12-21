@@ -93,6 +93,10 @@ class CancellableOkHttpAndCredentialSyncTest {
         requests: MutableList<String>,
         createStatus: Int,
     ): HttpServer = startServer { exchange ->
+        // Consume the request body before responding: replying with unread POST
+        // data in the socket makes HttpServer reset the connection, and the
+        // client can lose the response (flaky/failed sync in CI).
+        runCatching { exchange.requestBody.readBytes() }
         val entry = "${exchange.requestMethod} ${exchange.requestURI.path}"
         synchronized(requests) { requests.add(entry) }
         val (status, body) = when {
@@ -112,19 +116,23 @@ class CancellableOkHttpAndCredentialSyncTest {
         exchange.responseBody.use { it.write(bytes) }
     }
 
+    // Plain OkHttpClient injected (as in OpenCodeIntegrationClientTest): the default
+    // OpenCodeClient client carries OpenCodeHttpTracker, which calls
+    // SystemClock.elapsedRealtime() and throws in plain JVM unit tests before
+    // any request is sent.
     @Test
     fun syncProviderCredential_failedCreateKeepsPreviousCredential() = runBlocking {
         val requests = Collections.synchronizedList(mutableListOf<String>())
         val server = credentialServer(requests, createStatus = 500)
         try {
-            val result = OpenCodeClient().syncProviderCredential(
+            val result = OpenCodeClient(client = OkHttpClient()).syncProviderCredential(
                 openCodeProviderId = "prov",
                 label = "prov",
                 apiKey = "test-key",
                 port = server.address.port,
                 password = "",
             )
-            assertTrue(result.isFailure)
+            assertTrue("expected failure, got $result", result.isFailure)
             assertEquals(
                 listOf("GET /api/credential", "POST /api/credential"),
                 synchronized(requests) { requests.toList() },
@@ -139,14 +147,14 @@ class CancellableOkHttpAndCredentialSyncTest {
         val requests = Collections.synchronizedList(mutableListOf<String>())
         val server = credentialServer(requests, createStatus = 200)
         try {
-            val result = OpenCodeClient().syncProviderCredential(
+            val result = OpenCodeClient(client = OkHttpClient()).syncProviderCredential(
                 openCodeProviderId = "prov",
                 label = "prov",
                 apiKey = "test-key",
                 port = server.address.port,
                 password = "",
             )
-            assertTrue(result.isSuccess)
+            assertTrue("expected success, got ${result.exceptionOrNull()}", result.isSuccess)
             assertEquals(
                 listOf(
                     "GET /api/credential",
