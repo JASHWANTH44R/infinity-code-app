@@ -8,8 +8,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -89,32 +94,39 @@ class CancellableOkHttpAndCredentialSyncTest {
         }
     }
 
-    private fun credentialServer(
+    /**
+     * Fake credential endpoint as an OkHttp interceptor instead of a real
+     * HttpServer: deterministic in CI (no sockets, no connection-reset races
+     * from unread request bodies) while exercising the exact request order.
+     */
+    private fun credentialClient(
         requests: MutableList<String>,
         createStatus: Int,
-    ): HttpServer = startServer { exchange ->
-        // Consume the request body before responding: replying with unread POST
-        // data in the socket makes HttpServer reset the connection, and the
-        // client can lose the response (flaky/failed sync in CI).
-        runCatching { exchange.requestBody.readBytes() }
-        val entry = "${exchange.requestMethod} ${exchange.requestURI.path}"
-        synchronized(requests) { requests.add(entry) }
-        val (status, body) = when {
-            exchange.requestMethod == "GET" ->
-                200 to """{"data":[{"id":"old1","integrationID":"prov"}]}"""
-            exchange.requestMethod == "POST" ->
-                createStatus to if (createStatus in 200..299) {
-                    """{"data":{"id":"new1","integrationID":"prov"}}"""
-                } else {
-                    """{"error":"boom"}"""
-                }
-            else -> 200 to "{}"
-        }
-        val bytes = body.toByteArray()
-        exchange.responseHeaders.add("Content-Type", "application/json")
-        exchange.sendResponseHeaders(status, bytes.size.toLong())
-        exchange.responseBody.use { it.write(bytes) }
-    }
+    ): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(Interceptor { chain ->
+            val request = chain.request()
+            synchronized(requests) { requests.add("${request.method} ${request.url.encodedPath}") }
+            val (status, body) = when {
+                request.method == "GET" ->
+                    200 to """{"data":[{"id":"old1","integrationID":"prov"}]}"""
+                request.method == "POST" ->
+                    createStatus to if (createStatus in 200..299) {
+                        """{"data":{"id":"new1","integrationID":"prov"}}"""
+                    } else {
+                        """{"error":"boom"}"""
+                    }
+                else -> 200 to "{}"
+            }
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(status)
+                .message("fake")
+                .header("Content-Type", "application/json")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        })
+        .build()
 
     // Plain OkHttpClient injected (as in OpenCodeIntegrationClientTest): the default
     // OpenCodeClient client carries OpenCodeHttpTracker, which calls
@@ -123,13 +135,12 @@ class CancellableOkHttpAndCredentialSyncTest {
     @Test
     fun syncProviderCredential_failedCreateKeepsPreviousCredential() = runBlocking {
         val requests = Collections.synchronizedList(mutableListOf<String>())
-        val server = credentialServer(requests, createStatus = 500)
-        try {
-            val result = OpenCodeClient(client = OkHttpClient()).syncProviderCredential(
+        run {
+            val result = OpenCodeClient(client = credentialClient(requests, createStatus = 500)).syncProviderCredential(
                 openCodeProviderId = "prov",
                 label = "prov",
                 apiKey = "test-key",
-                port = server.address.port,
+                port = 4096,
                 password = "",
             )
             assertTrue("expected failure, got $result", result.isFailure)
@@ -137,21 +148,18 @@ class CancellableOkHttpAndCredentialSyncTest {
                 listOf("GET /api/credential", "POST /api/credential"),
                 synchronized(requests) { requests.toList() },
             )
-        } finally {
-            server.stop(0)
         }
     }
 
     @Test
     fun syncProviderCredential_deletesPreviousOnlyAfterSuccessfulCreate() = runBlocking {
         val requests = Collections.synchronizedList(mutableListOf<String>())
-        val server = credentialServer(requests, createStatus = 200)
-        try {
-            val result = OpenCodeClient(client = OkHttpClient()).syncProviderCredential(
+        run {
+            val result = OpenCodeClient(client = credentialClient(requests, createStatus = 200)).syncProviderCredential(
                 openCodeProviderId = "prov",
                 label = "prov",
                 apiKey = "test-key",
-                port = server.address.port,
+                port = 4096,
                 password = "",
             )
             assertTrue("expected success, got ${result.exceptionOrNull()}", result.isSuccess)
@@ -163,8 +171,6 @@ class CancellableOkHttpAndCredentialSyncTest {
                 ),
                 synchronized(requests) { requests.toList() },
             )
-        } finally {
-            server.stop(0)
         }
     }
 }
