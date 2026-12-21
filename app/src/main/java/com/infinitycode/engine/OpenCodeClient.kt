@@ -999,7 +999,7 @@ class OpenCodeClient(
                                 error = err,
                             )
                         )
-                        return@use
+                        return@executeCancellable
                     }
 
                     val parsed = parseProviderCatalogJson(body, endpoint, resp.code)
@@ -2855,19 +2855,19 @@ class OpenCodeClient(
                 .build()
             val found = runCatching {
                 client.newCall(req).executeCancellable { resp ->
-                    if (!resp.isSuccessful) return@use null
+                    if (!resp.isSuccessful) return@executeCancellable null
                     val body = resp.body?.string().orEmpty().trim()
-                    if (body.isEmpty() || body.startsWith("<")) return@use null
+                    if (body.isEmpty() || body.startsWith("<")) return@executeCancellable null
                     val ids = when {
                         body.startsWith("[") -> JSONArray(body)
                         body.startsWith("{") -> JSONObject(body).optJSONArray("data")
                             ?: JSONObject(body).optJSONArray("tools")
                         else -> null
-                    } ?: return@use false
+                    } ?: return@executeCancellable false
                     for (i in 0 until ids.length()) {
                         val id = ids.optString(i, "").lowercase()
                         if (id == "websearch" || id == "web_search" || id.contains("websearch") || id.contains("web_search")) {
-                            return@use true
+                            return@executeCancellable true
                         }
                     }
                     false
