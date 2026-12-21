@@ -24,6 +24,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Infinity Code"
+rootProject.name = "Infinity ICS"
 
 include(":app")

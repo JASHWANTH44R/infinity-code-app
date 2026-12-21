@@ -30,11 +30,11 @@ android {
   compileSdk { version = release(37) }
 
   defaultConfig {
-    applicationId = "com.infinitycode"
+    applicationId = "com.infinityics.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 40
-    versionName = "1.0.40"
+    versionCode = 1
+    versionName = "1.0.0"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
     buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrlValue))

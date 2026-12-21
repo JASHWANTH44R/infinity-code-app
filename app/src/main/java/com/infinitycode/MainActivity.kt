@@ -38,6 +38,8 @@ import com.infinitycode.engine.DevicePreflightChecker
 import com.infinitycode.model.AppThemeMode
 import com.infinitycode.model.SettingsHubStatus
 import com.infinitycode.floatingchat.FloatingChatBridge
+import com.infinitycode.ics.ui.IcsCallbacks
+import com.infinitycode.ics.ui.IcsRoot
 import com.infinitycode.floatingchat.FloatingChatBubbleController
 import com.infinitycode.service.EnvironmentCoordinator
 import com.infinitycode.service.ExitSafetyRegistry
@@ -95,6 +97,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 object Routes {
+    const val ICS = "ics"
     const val SPLASH = "splash"
     const val PERMISSIONS = "permissions"
     const val CHOOSE_LINUX = "choose_linux"
@@ -495,8 +498,50 @@ fun InfinityCodeApp(
 
     NavHost(
         navController = navController,
-        startDestination = Routes.SPLASH,
+        startDestination = Routes.ICS,
     ) {
+        composable(Routes.ICS) {
+            val projectsState by projectsViewModel.uiState.collectAsStateWithLifecycle()
+            IcsRoot(
+                projectsState = projectsState,
+                persistedState = persistedState,
+                themeMode = persistedState.themeMode,
+                onSetThemeMode = onSetThemeMode,
+                callbacks = IcsCallbacks(
+                    onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
+                    onOpenEditor = { project ->
+                        projectsViewModel.openProject(project)
+                        editorViewModel.bindProject(project)
+                        navController.navigate(Routes.EDITOR)
+                    },
+                    onOpenFiles = { project ->
+                        projectsViewModel.openProject(project)
+                        fileManagerViewModel.bindProject(project)
+                        navController.navigate(Routes.FILE_MANAGER)
+                    },
+                    onCreateProject = { name, template, onCreated ->
+                        projectsViewModel.createProject(name, template, onCreated)
+                    },
+                    onImportProject = { uri, onImported ->
+                        projectsViewModel.importFromSaf(uri, onImported)
+                    },
+                    onOpenProject = projectsViewModel::openProject,
+                    onRenameProject = projectsViewModel::renameProject,
+                    onDuplicateProject = projectsViewModel::duplicateProject,
+                    onDeleteProject = projectsViewModel::deleteProject,
+                    onExportProject = projectsViewModel::exportProjectToSaf,
+                    onSearchQuery = projectsViewModel::setSearchQuery,
+                    onSortOrder = projectsViewModel::setSortOrder,
+                    onClearBanner = projectsViewModel::clearBanner,
+                    onSendAiPrompt = { prompt ->
+                        chatViewModel.updateComposerText(prompt)
+                        chatViewModel.sendMessage()
+                        navController.navigate(Routes.HOME) { launchSingleTop = true }
+                    },
+                ),
+            )
+        }
+
         composable(Routes.SPLASH) {
             SplashScreen(
                 persistedState = persistedState,

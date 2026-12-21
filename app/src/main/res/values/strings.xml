@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Infinity Code</string>
+    <string name="app_name">Infinity ICS</string>
     <string name="home_suggestion_label">Try asking</string>
     <string name="linux_only_title">Linux is ready</string>
     <string name="linux_only_body">OpenCode and AI chat require a 64-bit ARM (ARM64) device. On this 32-bit ARM phone you can use the terminal, editor, files, Git and Linux package management as usual.</string>
