@@ -1,5 +1,10 @@
 # Infinity Code — End-to-End QA & Release Readiness Report (Fix Pack 3)
 
+> ⚠️ STALE (marked 2026-12-21): this report describes v1.0 / template app ID
+> and its device matrix was NOT RUN. Current app is v1.0.40
+> (`com.infinitycode`). Do not use this file as release evidence; re-run QA
+> on a real ARM64 device and replace it.
+
 **App Version**: `1.0` (`versionCode = 1`)  
 **Application ID**: `com.aistudio.infinitycode.qxmvkr` (template ID — see Blocker #3)  
 **Target / Compile / Min SDK**: `36 / 36 / 24`  

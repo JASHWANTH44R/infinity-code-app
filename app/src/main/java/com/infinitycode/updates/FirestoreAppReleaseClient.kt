@@ -102,7 +102,7 @@ class FirestoreAppReleaseClient(
                 .readTimeout(15, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
                 .followRedirects(true)
-                .followSslRedirects(true)
+                .followSslRedirects(false) // never downgrade https -> http
                 .addNetworkInterceptor { chain ->
                     val clean = chain.request().newBuilder()
                         .removeHeader("Authorization")

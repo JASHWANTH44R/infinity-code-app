@@ -1,5 +1,6 @@
 package com.infinitycode.engine
 
+import com.infinitycode.BuildConfig
 import com.infinitycode.data.db.McpPermissionPolicy
 import com.infinitycode.data.db.McpServerEntity
 import com.infinitycode.data.db.McpTransport
@@ -239,7 +240,7 @@ class McpEngine(
                         JSONObject().apply {
                             put("protocolVersion", PROTOCOL_VERSION)
                             put("capabilities", JSONObject())
-                            put("clientInfo", JSONObject().put("name", "infinity-code").put("version", "1.0"))
+                            put("clientInfo", JSONObject().put("name", "infinity-code").put("version", BuildConfig.VERSION_NAME))
                         },
                     )
                 }
@@ -320,7 +321,7 @@ class McpEngine(
                         JSONObject().apply {
                             put("protocolVersion", PROTOCOL_VERSION)
                             put("capabilities", JSONObject())
-                            put("clientInfo", JSONObject().put("name", "infinity-code").put("version", "1.0"))
+                            put("clientInfo", JSONObject().put("name", "infinity-code").put("version", BuildConfig.VERSION_NAME))
                         },
                     )
                 }

@@ -81,6 +81,11 @@ object SafeTarGzExtractor {
             hoistSingleRootDirectory(stagingDir, onLog)
             // Write completion marker BEFORE atomic rename so rootfs and marker appear together.
             val markerFile = File(stagingDir, EXTRACT_COMPLETE_MARKER)
+            // A planted archive symlink with the marker name must not redirect
+            // this write outside the rootfs: remove any existing entry first.
+            if (java.nio.file.Files.isSymbolicLink(markerFile.toPath()) || markerFile.exists()) {
+                markerFile.delete()
+            }
             markerFile.writeText(
                 "job_id=$jobId\nentries=${result.entriesExtracted}\ncompleted_at=${System.currentTimeMillis()}\n"
             )

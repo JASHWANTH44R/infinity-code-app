@@ -32,7 +32,7 @@ object AppUpdateDownloader {
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false) // never downgrade https -> http
             .addNetworkInterceptor { chain ->
                 val clean = chain.request().newBuilder()
                     .removeHeader("Authorization")

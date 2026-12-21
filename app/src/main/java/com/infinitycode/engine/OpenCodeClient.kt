@@ -19,10 +19,13 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
@@ -2857,8 +2860,9 @@ class OpenCodeClient(
         password: String = "",
     ): Flow<OpenCodeStreamEvent> = callbackFlow {
         val sseConnected = CompletableDeferred<Boolean>()
-        var sseCall: Call? = null
-        var promptCall: Call? = null
+        // AtomicReference: written on IO threads, read/cancelled from awaitClose.
+        val sseCall = AtomicReference<Call?>(null)
+        val promptCall = AtomicReference<Call?>(null)
 
         val sseJob = launch(Dispatchers.IO) {
             // Reconnecting subscription (pattern follows AntiGem's OpenCode bridge client):
@@ -2868,8 +2872,10 @@ class OpenCodeClient(
             var backoffMs = 1_000L
             var terminalSeen = false
             var lastFailure = "OpenCode event stream disconnected."
-            val reconnectDeadlineMs = System.currentTimeMillis() + SSE_RECONNECT_TOTAL_MS
-            while (!terminalSeen && !isClosedForSend && attempt <= MAX_SSE_RECONNECTS &&
+            // Deadline starts at first disconnect (set below), not at subscription:
+            // a long healthy turn must not consume the reconnect budget.
+            var reconnectDeadlineMs = Long.MAX_VALUE
+            while (!terminalSeen && !isClosedForSend && attempt < MAX_SSE_RECONNECTS &&
                 System.currentTimeMillis() < reconnectDeadlineMs
             ) {
                 attempt++
@@ -2883,7 +2889,7 @@ class OpenCodeClient(
                         sseReqBuilder.header("Authorization", Credentials.basic(username, password))
                     }
                     val call = streamingClient.newCall(sseReqBuilder.build())
-                    sseCall = call
+                    sseCall.set(call)
                     call.execute().use { response ->
                         if (!response.isSuccessful) {
                             val errBody = response.body?.string().orEmpty()
@@ -2896,6 +2902,7 @@ class OpenCodeClient(
                             return@use
                         }
                         backoffMs = 1_000L
+                        reconnectDeadlineMs = Long.MAX_VALUE
                         BufferedReader(InputStreamReader(bodyStream, Charsets.UTF_8)).use { reader ->
                             val dataBuffer = StringBuilder()
                             var line: String?
@@ -2926,6 +2933,24 @@ class OpenCodeClient(
                                     dataBuffer.append(chunk)
                                 }
                             }
+                            // EOF: flush a final event that arrived without a trailing
+                            // blank line, otherwise a terminal event is lost.
+                            if (!terminalSeen && dataBuffer.isNotEmpty()) {
+                                val parsed = parseSseEventJson(dataBuffer.toString().trim(), sessionId)
+                                dataBuffer.setLength(0)
+                                if (parsed != null) {
+                                    if (parsed is OpenCodeStreamEvent.Connected) {
+                                        sseConnected.complete(true)
+                                    }
+                                    trySend(parsed)
+                                    if (parsed is OpenCodeStreamEvent.Completed ||
+                                        parsed is OpenCodeStreamEvent.Interrupted ||
+                                        parsed is OpenCodeStreamEvent.Failed
+                                    ) {
+                                        terminalSeen = true
+                                    }
+                                }
+                            }
                         }
                         if (!terminalSeen) {
                             lastFailure = "OpenCode event stream ended before the turn finished."
@@ -2936,7 +2961,10 @@ class OpenCodeClient(
                     lastFailure = "OpenCode event stream disconnected: ${t.message ?: t.javaClass.simpleName}"
                 }
                 if (terminalSeen || isClosedForSend) break
-                if (attempt > MAX_SSE_RECONNECTS) break
+                if (attempt >= MAX_SSE_RECONNECTS) break
+                if (reconnectDeadlineMs == Long.MAX_VALUE) {
+                    reconnectDeadlineMs = System.currentTimeMillis() + SSE_RECONNECT_TOTAL_MS
+                }
                 val remaining = reconnectDeadlineMs - System.currentTimeMillis()
                 if (remaining <= 0L) break
                 delay(backoffMs.coerceAtMost(remaining))
@@ -2988,7 +3016,7 @@ class OpenCodeClient(
                 .build()
 
             val call = client.newCall(promptReq)
-            promptCall = call
+            promptCall.set(call)
             try {
                 call.execute().use { resp ->
                     if (!resp.isSuccessful) {
@@ -3001,7 +3029,7 @@ class OpenCodeClient(
                                 sessionNotFound = resp.code == 404,
                             )
                         )
-                        sseCall?.cancel()
+                        sseCall.get()?.cancel()
                         close()
                     }
                 }
@@ -3012,19 +3040,19 @@ class OpenCodeClient(
                             message = "Failed to send prompt to OpenCode: ${t.message ?: t.javaClass.simpleName}"
                         )
                     )
-                    sseCall?.cancel()
+                    sseCall.get()?.cancel()
                     close()
                 }
             }
         }
 
         awaitClose {
-            promptCall?.cancel()
-            sseCall?.cancel()
+            promptCall.get()?.cancel()
+            sseCall.get()?.cancel()
             promptJob.cancel()
             sseJob.cancel()
         }
-    }.flowOn(Dispatchers.IO)
+    }.buffer(Channel.UNLIMITED).flowOn(Dispatchers.IO)
 
     // -------------------------------------------------------------------------
     // JSON Parsers (internal for unit testing)
@@ -3061,7 +3089,9 @@ class OpenCodeClient(
                     val text = data.optString("text", "")
                     val messageId = data.optString("assistantMessageID", "")
                     val ordinal = data.optInt("ordinal", 0)
-                    OpenCodeStreamEvent.TextEnded(text, messageId, ordinal)
+                    // Blank ended-text must not wipe text accumulated from deltas.
+                    if (text.isEmpty()) null
+                    else OpenCodeStreamEvent.TextEnded(text, messageId, ordinal)
                 }
                 "session.reasoning.started" -> {
                     val messageId = data.optString("assistantMessageID", "")

@@ -3,11 +3,21 @@
 All notable changes to **Infinity Code (Android)** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.40] - 2026-12-20
+
+> Note: entries for 1.0.18–1.0.39 were not recorded here; see git history and
+> the `TEST_REPORT_*.md` files for that period. This entry only marks the
+> current version so the changelog no longer appears to end at 1.0.17.
+
+### Fixed
+- Chat no-reply / draft-turn identity regressions (see
+  `TEST_REPORT_CHAT_NO_REPLY_FIX.md`).
+
 ## [1.0.17] - 2026-12-14
 
 ### Added
 - Split release APK publishing for ARM64 and armeabi-v7a, each with a SHA-256 checksum.
-- Bundled the official Termux ARMv7 PRoot, loader, talloc and android-shmem binaries. The ARMv7 APK is explicitly marked unsupported for Linux setup/OpenCode.
+- Bundled the official Termux ARMv7 PRoot, loader, talloc and android-shmem binaries. The ARMv7 APK supports Linux setup/terminal/editor; OpenCode is unsupported on ARMv7 (no 32-bit runtime). (Corrected 2026-12-21 to match README/code.)
 
 ### Changed
 - Bumped Android `versionCode`/`versionName` to `17`/`1.0.17`.

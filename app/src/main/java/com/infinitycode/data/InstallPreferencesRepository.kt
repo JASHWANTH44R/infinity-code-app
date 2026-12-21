@@ -22,6 +22,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -33,6 +35,9 @@ class InstallPreferencesRepository(
     private val context: Context,
     private val secretStore: SecretStore = KeystoreSecretStore(),
 ) {
+    // Serializes ensureServerPassword() so concurrent first calls cannot
+    // generate different passwords (last-write-wins auth failures).
+    private val serverPasswordMutex = Mutex()
 
     private object Keys {
         val SETUP_COMPLETE = booleanPreferencesKey("setup_complete")
@@ -161,7 +166,7 @@ class InstallPreferencesRepository(
      *   so an already-running OpenCode server continues authenticating seamlessly without restart.
      * - Registers the password with [LogRedactor] so it can never appear in logs or exports.
      */
-    suspend fun ensureServerPassword(): String {
+    suspend fun ensureServerPassword(): String = serverPasswordMutex.withLock {
         val rawPrefs = context.installDataStore.data.first()
         val encryptedExisting = rawPrefs[Keys.SERVER_PASSWORD_ENCRYPTED].orEmpty()
         val legacyPlaintext = rawPrefs[Keys.SERVER_PASSWORD_LEGACY_PLAINTEXT].orEmpty()
