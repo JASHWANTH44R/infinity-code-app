@@ -186,7 +186,7 @@ sha256sum app/build/outputs/apk/release/app-release.apk > InfinityCode-v1.0.0-si
   - `KEYSTORE_BASE64`: Base64-encoded `.jks`/`.p12` keystore containing key alias `upload` (`base64 -w 0 my-upload-key.jks`)
   - `STORE_PASSWORD`: Keystore password
   - `KEY_PASSWORD`: `upload` key password
-  - *(If these secrets are not yet configured, the workflow signs with an ephemeral CI keystore and labels the artifact `*-ci-signed.apk` so manual builds still succeed out of the box.)*
+  - *(All three secrets are required: if any is missing, the release workflow fails instead of signing with a debug or ephemeral keystore. Signing material must live only in GitHub Actions secrets — never commit a keystore, base64-encoded or otherwise, to the repository.)*
 
 
 

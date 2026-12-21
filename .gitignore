@@ -19,3 +19,7 @@ debug.keystore
 *.jks
 keystore.properties
 tokenharbor-accounts.md
+*.keystore
+*.keystore.base64
+*.p12
+my-upload-key.jks
