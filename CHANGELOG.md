@@ -3,6 +3,21 @@
 All notable changes to **Infinity Code (Android)** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.41] - 2026-12-22
+
+### Security
+- Hardened sandbox and rootfs path containment, plugin network/SSRF protections, and in-app HTML preview isolation.
+- Protected exit confirmation and notification actions, and restricted external links to http/https.
+- Hardened Firebase security rules and Supabase backend functions (health, chat-proxy, admin-models, JWT handling).
+
+### Fixed
+- OpenCode installs and updates always use SHA-256 verified archives extracted host-side (no reuse of unverified guest binaries).
+- Chat: queued prompts no longer interrupt an active draft reply; recovered permission prompts survive process restarts; large attachments are streamed with size caps.
+- Editor and terminal: safer concurrent saves/external reloads, serialized terminal input, and fixed leaked terminal sessions and cursor callbacks.
+- Downloads validate resumed ranges strictly and custom environment variables are encrypted on-device.
+- Provider, MCP and OAuth flows: stale async results are ignored, MCP test settings and pending reloads are preserved.
+- UI and Compose fixes across Home, Projects, Settings, Diagnostics, and provider/model screens (scrolling, pinch-zoom, saveable state, crash guards).
+
 ## [1.0.40] - 2026-12-20
 
 > Note: entries for 1.0.18–1.0.39 were not recorded here; see git history and
