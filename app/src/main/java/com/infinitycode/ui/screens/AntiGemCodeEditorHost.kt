@@ -113,6 +113,8 @@ fun AntiGemCodeEditorHost(
     val latestOnCursorChanged by rememberUpdatedState(onCursorChanged)
     val latestOnSearchStatsChanged by rememberUpdatedState(onSearchStatsChanged)
     val latestOnPinchFontSizeChanged by rememberUpdatedState(onPinchFontSizeChanged)
+    val latestCappedFontScale by rememberUpdatedState(cappedFontScale)
+    val latestOnEditorReady by rememberUpdatedState(onEditorReady)
     val tracker = remember { EditorHostTracker() }
 
     val jetbrainsTypeface = remember(context) {
@@ -134,7 +136,7 @@ fun AntiGemCodeEditorHost(
 
     DisposableEffect(Unit) {
         onDispose {
-            onEditorReady(null)
+            latestOnEditorReady(null)
             runCatching { hostEditor?.release() }
         }
     }
@@ -213,10 +215,11 @@ fun AntiGemCodeEditorHost(
                     val action = motionEvent.actionMasked
                     if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
                         val spPerPx = ctx.resources.displayMetrics.scaledDensity.coerceAtLeast(1f)
-                        val currentSp = textSizePx / spPerPx / cappedFontScale
-                        if (abs(currentSp - tracker.lastFontSizeSp) >= 0.5f) {
-                            tracker.lastFontSizeSp = currentSp
-                            latestOnPinchFontSizeChanged(currentSp)
+                        val scale = latestCappedFontScale.coerceAtLeast(0.5f)
+                        val currentUnscaledSp = (textSizePx / spPerPx) / scale
+                        if (abs(currentUnscaledSp - tracker.lastFontSizeSp) >= 0.5f) {
+                            tracker.lastFontSizeSp = currentUnscaledSp
+                            latestOnPinchFontSizeChanged(currentUnscaledSp)
                         }
                     }
                     false
@@ -234,7 +237,10 @@ fun AntiGemCodeEditorHost(
             }
         },
         update = { editor ->
-            onEditorReady(editor)
+            if (hostEditor !== editor) {
+                hostEditor = editor
+                latestOnEditorReady(editor)
+            }
 
             if (tracker.lastTheme != themePreset || tracker.lastExtension != latestTab.extension) {
                 applyAntiGemThemeAndLanguage(
@@ -257,9 +263,9 @@ fun AntiGemCodeEditorHost(
                 tracker.lastFontFamily = fontFamily
             }
 
-            if (abs(tracker.lastFontSizeSp - effectiveFontSp) >= 0.1f) {
+            if (abs(tracker.lastFontSizeSp - fontSizeSp) >= 0.1f) {
                 editor.setTextSize(effectiveFontSp)
-                tracker.lastFontSizeSp = effectiveFontSp
+                tracker.lastFontSizeSp = fontSizeSp
             }
 
             if (tracker.lastTabWidth != tabWidth) {

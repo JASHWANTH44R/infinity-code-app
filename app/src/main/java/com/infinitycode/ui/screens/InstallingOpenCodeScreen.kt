@@ -96,8 +96,14 @@ fun InstallingOpenCodeScreen(
         }
     }
 
-    val allDone = sessionState.openCodeStages.all { it.status == StageStatus.DONE }
-    LaunchedEffect(persistedState.openCodeInstalled, allDone, sessionState.isOpenCodeInstalling) {
+    val allDone = sessionState.openCodeStages.isNotEmpty() &&
+        sessionState.openCodeStages.all { it.status == StageStatus.DONE }
+    LaunchedEffect(
+        persistedState.openCodeInstalled,
+        allDone,
+        sessionState.isOpenCodeInstalling,
+        sessionState.openCodeError,
+    ) {
         if (persistedState.openCodeInstalled && allDone && !sessionState.isOpenCodeInstalling && sessionState.openCodeError == null) {
             onOpenCodeComplete()
         }

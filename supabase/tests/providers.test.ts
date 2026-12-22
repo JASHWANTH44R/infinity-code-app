@@ -68,12 +68,49 @@ test("Custom base URL rejects http, localhost, private IPs and credentials", () 
     "https://127.0.0.1/v1",
     "https://192.168.1.5/v1",
     "https://10.0.0.2/v1",
+    "https://[::1]/v1",
+    "https://[0:0:0:0:0:0:0:1]/v1",
+    "https://[fc00::1]/v1",
+    "https://[fd12:3456::1]/v1",
+    "https://[fe80::1]/v1",
+    "https://[::ffff:127.0.0.1]/v1",
+    "https://100.64.0.1/v1",
     "https://user:pass@api.example.com/v1",
     "not-a-url",
   ]) {
     assert.throws(() => normaliseCustomBaseUrl(bad), `expected reject: ${bad}`);
   }
   assert.throws(() => buildUpstreamRequest("custom", "m", "k", { messages: [] }, false, ""), /Base URL/);
+});
+
+test("Anthropic request merges consecutive tool messages into a single user turn", () => {
+  const req = buildUpstreamRequest(
+    "anthropic",
+    "claude-sonnet-4-5",
+    "sk-ant-test",
+    {
+      messages: [
+        { role: "user", content: "Check files" },
+        {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            { id: "t1", type: "function", function: { name: "a", arguments: "{}" } },
+            { id: "t2", type: "function", function: { name: "b", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "t1", content: "res1" },
+        { role: "tool", tool_call_id: "t2", content: "res2" },
+      ],
+    },
+    false,
+  );
+  const messages = req.body.messages as Array<{ role: string; content: Array<{ type: string; tool_use_id?: string }> }>;
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].role, "user");
+  assert.equal(messages[2].content.length, 2);
+  assert.equal(messages[2].content[0].tool_use_id, "t1");
+  assert.equal(messages[2].content[1].tool_use_id, "t2");
 });
 
 test("validateProviderKey validates a custom provider through its base URL", async () => {

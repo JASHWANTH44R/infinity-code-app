@@ -106,8 +106,14 @@ fun InstallingLinuxScreen(
     }
 
     // Automatically advance to OpenCode installation only when Linux genuinely succeeded.
-    val allStagesDone = sessionState.linuxStages.all { it.status == StageStatus.DONE }
-    LaunchedEffect(persistedState.linuxInstalled, allStagesDone, sessionState.isLinuxInstalling) {
+    val allStagesDone = sessionState.linuxStages.isNotEmpty() &&
+        sessionState.linuxStages.all { it.status == StageStatus.DONE }
+    LaunchedEffect(
+        persistedState.linuxInstalled,
+        allStagesDone,
+        sessionState.isLinuxInstalling,
+        sessionState.linuxError,
+    ) {
         if (persistedState.linuxInstalled && allStagesDone && !sessionState.isLinuxInstalling && sessionState.linuxError == null) {
             onLinuxReadyNavigateNext()
         }

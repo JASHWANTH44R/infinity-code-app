@@ -103,7 +103,7 @@ fun DiagnosticsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var showHelp by remember { mutableStateOf(false) }
     var showOverlayRationale by remember { mutableStateOf(false) }
-    var awaitingOverlayPermissionReturn by remember { mutableStateOf(false) }
+    var awaitingOverlayPermissionReturn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     val liveTelemetry by StartupDiagnosticsStore.state.collectAsStateWithLifecycle()
     val liveLogs by EnvironmentCoordinator.logsFlow.collectAsStateWithLifecycle()

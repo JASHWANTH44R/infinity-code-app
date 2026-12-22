@@ -181,8 +181,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureExitConfirmationIntent(intent: Intent) {
+        val validNonce = LinuxEnvironmentService.isValidExitIntentNonce(
+            intent.getStringExtra(LinuxEnvironmentService.EXTRA_EXIT_NONCE),
+        )
         if (intent.getBooleanExtra(LinuxEnvironmentService.EXTRA_EXIT_FROM_NOTIFICATION, false)) {
             intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_FROM_NOTIFICATION)
+            intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_NONCE)
+            if (!validNonce) return
             val reasons = currentExitRiskReasons()
             if (reasons.isEmpty()) {
                 LinuxEnvironmentService.requestConfirmedExit(this)
@@ -192,12 +197,15 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!intent.getBooleanExtra(LinuxEnvironmentService.EXTRA_EXIT_CONFIRM_REQUEST, false)) return
-        exitConfirmReasons.value = intent.getStringArrayListExtra(LinuxEnvironmentService.EXTRA_EXIT_REASONS)
+        val requestedReasons = intent.getStringArrayListExtra(LinuxEnvironmentService.EXTRA_EXIT_REASONS)
             ?.toList()
             .orEmpty()
         // Do not re-show the same dialog after a configuration change.
         intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_CONFIRM_REQUEST)
         intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_REASONS)
+        intent.removeExtra(LinuxEnvironmentService.EXTRA_EXIT_NONCE)
+        if (!validNonce) return
+        exitConfirmReasons.value = requestedReasons
     }
 
     private fun currentExitRiskReasons(): List<String> {
@@ -760,10 +768,14 @@ fun InfinityCodeApp(
                 onOpenSettingsConsumed = { pendingOpenSettings = false },
                 onOpenExternalUrl = { url ->
                     runCatching {
-                        appContext.startActivity(
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
+                        val parsed = android.net.Uri.parse(url.trim())
+                        val scheme = parsed.scheme?.lowercase()
+                        if (scheme == "https" || scheme == "http") {
+                            appContext.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, parsed)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
                     }
                 },
                 openCodeSupported = DevicePreflightChecker.currentArch().isOpenCodeSupported,

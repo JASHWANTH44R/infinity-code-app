@@ -286,7 +286,7 @@ fun HomeChatScreen(
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showCustomAgentDialog by remember { mutableStateOf(false) }
     var editingCustomAgent by remember { mutableStateOf<CustomAgentConfig?>(null) }
-    var pendingCameraCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraCaptureUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     var showUsageDetailsDialog by remember { mutableStateOf(false) }
     var showSlashPaletteDialog by remember { mutableStateOf(false) }
     var showFullModelDialog by remember { mutableStateOf(false) }
@@ -417,7 +417,12 @@ fun HomeChatScreen(
         if (isConversationActive && (chatState.isStreaming || isImeVisible)) {
             val total = chatState.messages.size + if (chatState.isStreaming) 1 else 0
             if (total > 0) {
-                listState.scrollToItem(total - 1)
+                val layoutInfo = listState.layoutInfo
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: (total - 1)
+                val nearBottom = lastVisible >= (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
+                if (isImeVisible || nearBottom) {
+                    listState.scrollToItem(total - 1)
+                }
             }
         }
     }
@@ -811,7 +816,7 @@ fun HomeChatScreen(
                 onRemoveAttachment = onRemoveAttachment,
                 onOpenProjectTagDialog = { showProjectTagDialog = true },
                 onOpenModelPicker = { showModelPickerDialog = true },
-                onLaunchVoice = { voiceLauncher.launch(speechIntent) },
+                onLaunchVoice = { runCatching { voiceLauncher.launch(speechIntent) } },
                 onSend = onSend,
                 onStop = onStop,
                 activeModelVariants = chatState.activeModelVariants,

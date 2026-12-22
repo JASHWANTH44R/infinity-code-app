@@ -33,7 +33,7 @@ class InfinityFirebaseMessagingService : FirebaseMessagingService() {
             runBlocking {
                 InstallPreferencesRepository(applicationContext).getSnapshot().pushAnnouncementsEnabled
             }
-        }.getOrDefault(true)
+        }.getOrDefault(false)
 
         val title = (
             remoteMessage.notification?.title

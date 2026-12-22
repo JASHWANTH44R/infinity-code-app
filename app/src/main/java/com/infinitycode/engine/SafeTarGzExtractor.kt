@@ -27,6 +27,7 @@ import org.tukaani.xz.XZInputStream
 object SafeTarGzExtractor {
 
     private const val BLOCK_SIZE = 512
+    private const val MAX_METADATA_BYTES = 16L * 1024L * 1024L
 
     const val EXTRACT_COMPLETE_MARKER = ".infinity_stage_extract.done"
 
@@ -83,7 +84,7 @@ object SafeTarGzExtractor {
             val markerFile = File(stagingDir, EXTRACT_COMPLETE_MARKER)
             // A planted archive symlink with the marker name must not redirect
             // this write outside the rootfs: remove any existing entry first.
-            if (java.nio.file.Files.isSymbolicLink(markerFile.toPath()) || markerFile.exists()) {
+            if (isSymlink(markerFile) || markerFile.exists()) {
                 markerFile.delete()
             }
             markerFile.writeText(
@@ -153,28 +154,44 @@ object SafeTarGzExtractor {
                 val rawName = readHeaderName(header)
                 val rawLinkName = readNullTerminatedString(header, 157, 100)
                 val rawSize = parseOctalOrBase256(header, 124, 12)
+                if (rawSize < 0L) {
+                    throw SecurityException("Blocked tar entry with negative size: $rawSize")
+                }
                 val mode = parseOctalOrBase256(header, 100, 8).toInt() and 0x1FF
 
                 when (typeFlag) {
                     'L' -> { // GNU LongName
+                        if (rawSize > MAX_METADATA_BYTES) {
+                            throw SecurityException("Blocked oversized GNU LongName header: $rawSize")
+                        }
                         val payload = readExactBytes(gzIn, rawSize)
                         skipPadding(gzIn, rawSize)
                         pendingLongName = payload.toString(StandardCharsets.UTF_8).trimEnd('\u0000')
                         continue
                     }
                     'K' -> { // GNU LongLink
+                        if (rawSize > MAX_METADATA_BYTES) {
+                            throw SecurityException("Blocked oversized GNU LongLink header: $rawSize")
+                        }
                         val payload = readExactBytes(gzIn, rawSize)
                         skipPadding(gzIn, rawSize)
                         pendingLongLink = payload.toString(StandardCharsets.UTF_8).trimEnd('\u0000')
                         continue
                     }
                     'x' -> { // PAX extended header for next entry
+                        if (rawSize > MAX_METADATA_BYTES) {
+                            throw SecurityException("Blocked oversized PAX header: $rawSize")
+                        }
                         val payload = readExactBytes(gzIn, rawSize)
                         skipPadding(gzIn, rawSize)
-                        val attrs = parsePaxHeaders(payload.toString(StandardCharsets.UTF_8))
+                        val attrs = parsePaxHeaders(payload)
                         paxPath = attrs["path"]
                         paxLinkPath = attrs["linkpath"]
-                        paxSize = attrs["size"]?.toLongOrNull()
+                        val parsedPaxSize = attrs["size"]?.toLongOrNull()
+                        if (parsedPaxSize != null && parsedPaxSize < 0L) {
+                            throw SecurityException("Blocked PAX entry with negative size: $parsedPaxSize")
+                        }
+                        paxSize = parsedPaxSize
                         continue
                     }
                     'g' -> { // PAX global header
@@ -286,7 +303,15 @@ object SafeTarGzExtractor {
             try {
                 Os.link(targetFile.absolutePath, linkFile.absolutePath)
             } catch (_: Throwable) {
-                targetFile.copyTo(linkFile, overwrite = true)
+                if (!isSymlink(targetFile) && targetFile.isFile) {
+                    val rootPath = canonicalRoot.path
+                    val targetCanonical = runCatching { targetFile.canonicalFile.path }.getOrNull()
+                    if (targetCanonical != null &&
+                        (targetCanonical == rootPath || targetCanonical.startsWith("$rootPath${File.separator}"))
+                    ) {
+                        targetFile.copyTo(linkFile, overwrite = true)
+                    }
+                }
             }
         }
 
@@ -378,9 +403,28 @@ object SafeTarGzExtractor {
         }
     }
 
+    private fun normalizeLexicalPath(file: File): String {
+        val raw = file.absolutePath
+        val isAbsolute = raw.startsWith(File.separator)
+        val stack = ArrayDeque<String>()
+        for (segment in raw.split(File.separatorChar)) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (stack.isNotEmpty() && stack.last() != "..") {
+                    stack.removeLast()
+                } else if (!isAbsolute) {
+                    stack.addLast("..")
+                }
+                else -> stack.addLast(segment)
+            }
+        }
+        val joined = stack.joinToString(File.separator)
+        return if (isAbsolute) "${File.separator}$joined" else joined
+    }
+
     private fun validateNoHostEscape(canonicalRoot: File, candidate: File) {
         val rootPath = canonicalRoot.path
-        val normalizedPath = candidate.toPath().normalize().toString()
+        val normalizedPath = normalizeLexicalPath(candidate)
         if (normalizedPath != rootPath && !normalizedPath.startsWith("$rootPath${File.separator}")) {
             throw SecurityException("Blocked extraction path outside rootfs: $normalizedPath")
         }
@@ -388,7 +432,7 @@ object SafeTarGzExtractor {
 
     private fun ensureSafeParentDirs(canonicalRoot: File, parentDir: File?) {
         if (parentDir == null) return
-        val rel = parentDir.toPath().normalize().toString()
+        val rel = normalizeLexicalPath(parentDir)
             .removePrefix(canonicalRoot.path)
             .trimStart(File.separatorChar)
         if (rel.isEmpty()) return
@@ -447,8 +491,13 @@ object SafeTarGzExtractor {
 
     private fun parseOctalOrBase256(buf: ByteArray, offset: Int, length: Int): Long {
         if ((buf[offset].toInt() and 0x80) != 0) {
+            if ((buf[offset].toInt() and 0x40) != 0) {
+                // Negative base-256 value is invalid for tar sizes/modes.
+                return -1L
+            }
             var value = (buf[offset].toInt() and 0x7F).toLong()
             for (i in 1 until length) {
+                if (value > (Long.MAX_VALUE ushr 8)) return -1L
                 value = (value shl 8) or (buf[offset + i].toInt() and 0xFF).toLong()
             }
             return value
@@ -458,16 +507,25 @@ object SafeTarGzExtractor {
         return str.toLongOrNull(8) ?: 0L
     }
 
-    private fun parsePaxHeaders(text: String): Map<String, String> {
+    private fun parsePaxHeaders(bytes: ByteArray): Map<String, String> {
         val map = mutableMapOf<String, String>()
         var index = 0
-        while (index < text.length) {
-            val spaceIdx = text.indexOf(' ', index)
-            if (spaceIdx == -1) break
-            val recLen = text.substring(index, spaceIdx).toIntOrNull() ?: break
-            if (recLen <= 0) break
-            val end = (index + recLen).coerceAtMost(text.length)
-            val record = text.substring(spaceIdx + 1, end).trimEnd('\n')
+        while (index < bytes.size) {
+            var spaceIdx = index
+            while (spaceIdx < bytes.size && bytes[spaceIdx] != ' '.code.toByte()) {
+                spaceIdx++
+            }
+            if (spaceIdx >= bytes.size) break
+            val recLen = String(bytes, index, spaceIdx - index, StandardCharsets.US_ASCII)
+                .toIntOrNull() ?: break
+            if (recLen <= (spaceIdx - index + 1)) break
+            val end = (index + recLen).coerceAtMost(bytes.size)
+            val contentEnd = if (end > spaceIdx + 1 && bytes[end - 1] == '\n'.code.toByte()) {
+                end - 1
+            } else {
+                end
+            }
+            val record = String(bytes, spaceIdx + 1, contentEnd - (spaceIdx + 1), StandardCharsets.UTF_8)
             val eqIdx = record.indexOf('=')
             if (eqIdx > 0) {
                 map[record.substring(0, eqIdx)] = record.substring(eqIdx + 1)
@@ -497,6 +555,9 @@ object SafeTarGzExtractor {
     }
 
     private fun readExactBytes(input: InputStream, size: Long): ByteArray {
+        if (size < 0L || size > MAX_METADATA_BYTES) {
+            throw SecurityException("Invalid tar metadata size: $size")
+        }
         val result = ByteArray(size.toInt())
         var offset = 0
         while (offset < result.size) {

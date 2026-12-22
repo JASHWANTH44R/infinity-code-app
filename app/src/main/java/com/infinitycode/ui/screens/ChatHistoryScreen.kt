@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -555,15 +556,18 @@ private fun ChatHistoryRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val latestOnArchiveToggle by rememberUpdatedState(onArchiveToggle)
+    val latestOnDeleteRequest by rememberUpdatedState(onDeleteRequest)
+
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { target ->
             when (target) {
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    onArchiveToggle()
+                    latestOnArchiveToggle()
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
-                    onDeleteRequest()
+                    latestOnDeleteRequest()
                     false
                 }
                 SwipeToDismissBoxValue.Settled -> false

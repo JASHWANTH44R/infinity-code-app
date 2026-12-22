@@ -1703,6 +1703,12 @@ public final class TerminalView extends View {
             getViewTreeObserver().removeOnTouchModeChangeListener(mTextSelectionCursorController);
             mTextSelectionCursorController.onDetached();
         }
+        stopTerminalCursorBlinker();
+        if (mCurrentFlingRunnable != null) {
+            removeCallbacks(mCurrentFlingRunnable);
+            mCurrentFlingRunnable = null;
+        }
+        removeCallbacks(mScrollBarFadeRunnable);
     }
 
 

@@ -1070,18 +1070,50 @@ private fun IdeNewProjectDialog(
 
 @Composable
 private fun HtmlPreview(file: File) {
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+    val targetUrl = remember(file.absolutePath) { Uri.fromFile(file).toString() }
+    val fileStamp = if (file.exists()) file.lastModified() else 0L
+    val lastLoadedStamp = remember(file.absolutePath) { mutableStateOf(-1L) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef.value?.let { web ->
+                runCatching { web.stopLoading() }
+                runCatching { web.destroy() }
+            }
+            webViewRef.value = null
+        }
+    }
+
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
-                webViewClient = WebViewClient()
                 settings.allowFileAccess = true
+                settings.allowContentAccess = false
+                @Suppress("DEPRECATION")
+                settings.allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                settings.allowUniversalAccessFromFileURLs = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
+                settings.domStorageEnabled = false
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                    ): Boolean {
+                        val reqUrl = request?.url?.toString().orEmpty()
+                        return reqUrl != targetUrl
+                    }
+                }
+                webViewRef.value = this
             }
         },
         update = { web ->
-            val url = Uri.fromFile(file).toString()
-            if (web.url != url) web.loadUrl(url)
+            if (web.url != targetUrl || lastLoadedStamp.value != fileStamp) {
+                lastLoadedStamp.value = fileStamp
+                web.loadUrl(targetUrl)
+            }
         },
         modifier = Modifier.fillMaxSize(),
     )

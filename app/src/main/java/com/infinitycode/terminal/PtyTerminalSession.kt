@@ -259,9 +259,12 @@ class PtyTerminalSession(
     private val processFactory: TerminalProcessFactory,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var reportedChildExitCode: Int? = null
     private val stdoutDecoder = Utf8StreamDecoder()
     private val stderrDecoder = Utf8StreamDecoder()
+    private val rawSinkLock = Any()
+    private var drainingWrites = false
 
     /**
      * Optional raw-byte tap used by the Termux-emulator terminal UI. The old canvas renderer keeps
@@ -383,8 +386,11 @@ class PtyTerminalSession(
                 // screen-buffer parser ever chokes on an unusual sequence. Each consumer is
                 // isolated so one failure can never kill the pump (the old silent catch here
                 // left terminals frozen at their banner while the shell stayed alive).
-                runCatching { rawSink?.invoke(buf, n) }
-                    .onFailure { logPumpFailure("rawSink failed; continuing pump", it) }
+                runCatching {
+                    synchronized(rawSinkLock) {
+                        rawSink?.invoke(buf, n)
+                    }
+                }.onFailure { logPumpFailure("rawSink failed; continuing pump", it) }
                 val decoder = if (isStderr) stderrDecoder else stdoutDecoder
                 val text = runCatching { decoder.decode(buf, n) }
                     .getOrElse { String(buf, 0, n, Charsets.UTF_8) }
@@ -400,18 +406,32 @@ class PtyTerminalSession(
     }
 
     fun sendBytes(bytes: ByteArray) {
+        val shouldDrain: Boolean
+        synchronized(writeLock) {
+            if (pendingWrites.size < 512) {
+                pendingWrites.addLast(bytes)
+            }
+            shouldDrain = !drainingWrites
+            if (shouldDrain) drainingWrites = true
+        }
+        if (!shouldDrain) return
         scope.launch {
-            synchronized(writeLock) {
-                val out = stdinStream
-                if (out == null) {
-                    if (pendingWrites.size < 256) {
-                        pendingWrites.addLast(bytes)
+            while (true) {
+                val next: ByteArray?
+                val out: java.io.OutputStream?
+                synchronized(writeLock) {
+                    out = stdinStream
+                    if (out == null || pendingWrites.isEmpty()) {
+                        drainingWrites = false
+                        next = null
+                    } else {
+                        next = pendingWrites.removeFirst()
                     }
-                } else {
-                    runCatching {
-                        out.write(bytes)
-                        out.flush()
-                    }
+                }
+                if (next == null || out == null) break
+                runCatching {
+                    out.write(next)
+                    out.flush()
                 }
             }
         }

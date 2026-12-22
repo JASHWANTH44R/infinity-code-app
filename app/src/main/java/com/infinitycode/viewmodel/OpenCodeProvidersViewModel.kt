@@ -335,10 +335,12 @@ class OpenCodeProvidersViewModel(application: Application) : AndroidViewModel(ap
             ?: (_uiState.value.signIn as? SignInState.WaitingForBrowser)?.attemptId
             ?: return
         val integrationId = _uiState.value.signInLabel
+        val generation = signInGeneration
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 client.completeOAuth(integrationId, attemptId, clean, port = port(), password = password())
             }
+            if (generation != signInGeneration) return@launch
             result.onFailure { e ->
                 _uiState.update { it.copy(signIn = OpenCodeProvidersLogic.onFailure(errorMessageOf(e))) }
             }
@@ -355,6 +357,7 @@ class OpenCodeProvidersViewModel(application: Application) : AndroidViewModel(ap
                 val status = withContext(Dispatchers.IO) {
                     client.oauthStatus(integrationId, attemptId, port = port(), password = password())
                 }
+                if (generation != signInGeneration) return@launch
                 when (val resolved = status.getOrNull()) {
                     is OpenCodeClient.OpenCodeOAuthStatus.Complete -> {
                         _uiState.update {

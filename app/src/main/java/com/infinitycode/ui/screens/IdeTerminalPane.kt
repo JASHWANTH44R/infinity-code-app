@@ -155,6 +155,11 @@ fun IdeTerminalPane(
 
     val activeTab = state.activeTab
     val activeBridge = emulatorFor(state.activeTabId)
+    val openTabIds = state.tabs.map { it.id }
+    LaunchedEffect(openTabIds) {
+        val activeBridges = openTabIds.mapNotNull { emulatorFor(it) }.toSet()
+        sessionAdapters.keys.retainAll { it in activeBridges }
+    }
     val bridgeRevision = activeBridge?.revision?.collectAsStateWithLifecycle(0L)?.value ?: 0L
     val clampedFontSp = fontSizeSp.coerceIn(9f, 20f)
     var detectedServerUrl by remember(activeTab?.id) { mutableStateOf<String?>(null) }

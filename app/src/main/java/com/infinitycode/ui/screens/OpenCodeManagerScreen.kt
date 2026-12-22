@@ -400,7 +400,7 @@ fun OpenCodeManagerScreen(
                         CheckItemRow(
                             "Loopback Security",
                             "127.0.0.1:${health.port} · Basic Auth ${if (insp?.basicAuthEnabled != false) "Active" else "Pending"}",
-                            true,
+                            insp?.basicAuthEnabled != false,
                         )
 
                         HorizontalDivider()

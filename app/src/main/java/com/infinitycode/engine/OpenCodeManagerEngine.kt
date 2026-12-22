@@ -262,19 +262,24 @@ object OpenCodeManagerEngine {
 
         val actions = mutableListOf<String>()
         val binary = File(rootfs, "root/.opencode/bin/opencode")
-        if (!binary.exists() || binary.length() == 0L) {
-            throw IOException("OpenCode binary (/root/.opencode/bin/opencode) is missing. Use Reinstall OpenCode.")
+        if (WorkspacePathGuard.isSymlink(binary) || !binary.exists() || binary.length() == 0L) {
+            throw IOException("OpenCode binary (/root/.opencode/bin/opencode) is missing or unsafe. Use Reinstall OpenCode.")
         }
+        WorkspacePathGuard.requireInside(rootfs, binary)
         binary.setExecutable(true, false)
         runCatching { Os.chmod(binary.absolutePath, 0b111_101_101) } // 0755
         actions.add("Verified executable permissions (0755) on /root/.opencode/bin/opencode")
 
-        val configDir = File(rootfs, "root/.config/opencode").apply { mkdirs() }
+        val configDir = File(rootfs, "root/.config/opencode")
+        if (WorkspacePathGuard.isSymlink(configDir)) configDir.delete()
+        configDir.mkdirs()
+        WorkspacePathGuard.requireInside(rootfs, configDir)
         runCatching { Os.chmod(configDir.absolutePath, 0b111_000_000) } // 0700
         actions.add("Enforced 0700 permissions on /root/.config/opencode")
 
         val configFile = File(configDir, "opencode.json")
-        if (configFile.exists()) {
+        if (configFile.exists() && !WorkspacePathGuard.isSymlink(configFile)) {
+            WorkspacePathGuard.requireInside(rootfs, configFile)
             runCatching { Os.chmod(configFile.absolutePath, 0b110_000_000) } // 0600
             actions.add("Enforced 0600 permissions on opencode.json")
         }
@@ -283,6 +288,10 @@ object OpenCodeManagerEngine {
         val pathLine = """export PATH="/root/.opencode/bin:${'$'}PATH""""
         for (rcName in listOf(".bashrc", ".profile")) {
             val rcFile = File(rootHome, rcName)
+            if (WorkspacePathGuard.isSymlink(rcFile)) {
+                rcFile.delete()
+            }
+            WorkspacePathGuard.requireInside(rootfs, rcFile)
             val content = if (rcFile.exists()) rcFile.readText() else ""
             if (!content.contains(".opencode/bin")) {
                 rcFile.appendText((if (content.isNotEmpty() && !content.endsWith("\n")) "\n" else "") + pathLine + "\n")

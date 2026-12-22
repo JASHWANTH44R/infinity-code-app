@@ -466,14 +466,22 @@ class InstallStateMachine(
         return when (pipeline) {
             InstallPipeline.LINUX -> when (stage) {
                 LinuxStage.DOWNLOAD.name -> {
-                    val archive = File(filesDir, "downloads/${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}")
+                    val archiveName = distro.archiveFileNameFor(DevicePreflightChecker.currentArch())
+                    val cacheArchive = File(filesDir.parentFile ?: filesDir, "cache/downloads/$archiveName")
+                    val legacyArchive = File(filesDir, "downloads/$archiveName")
+                    val archiveReady = (cacheArchive.exists() && cacheArchive.length() > 0L) ||
+                        (legacyArchive.exists() && legacyArchive.length() > 0L)
                     val alreadyExtracted = File(rootfs, SafeTarGzExtractor.EXTRACT_COMPLETE_MARKER).exists()
-                    markerExists && (archive.exists() && archive.length() > 0L || alreadyExtracted)
+                    markerExists && (archiveReady || alreadyExtracted)
                 }
                 LinuxStage.VERIFY_CHECKSUM.name -> {
-                    val archive = File(filesDir, "downloads/${distro.archiveFileNameFor(DevicePreflightChecker.currentArch())}")
+                    val archiveName = distro.archiveFileNameFor(DevicePreflightChecker.currentArch())
+                    val cacheArchive = File(filesDir.parentFile ?: filesDir, "cache/downloads/$archiveName")
+                    val legacyArchive = File(filesDir, "downloads/$archiveName")
+                    val archiveReady = (cacheArchive.exists() && cacheArchive.length() > 0L) ||
+                        (legacyArchive.exists() && legacyArchive.length() > 0L)
                     val alreadyExtracted = File(rootfs, SafeTarGzExtractor.EXTRACT_COMPLETE_MARKER).exists()
-                    markerExists && (archive.exists() && archive.length() > 0L || alreadyExtracted)
+                    markerExists && (archiveReady || alreadyExtracted)
                 }
                 LinuxStage.EXTRACT.name -> {
                     (markerExists || File(rootfs, SafeTarGzExtractor.EXTRACT_COMPLETE_MARKER).exists()) &&

@@ -189,11 +189,14 @@ object LinuxEnvironmentManager {
         val actions = mutableListOf<String>()
         val etcDir = File(rootfs, "etc").apply { mkdirs() }
         val resolv = File(etcDir, "resolv.conf")
-        if (resolv.exists()) resolv.delete()
+        if (WorkspacePathGuard.isSymlink(resolv) || resolv.exists()) resolv.delete()
+        WorkspacePathGuard.requireInside(rootfs, resolv)
         resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\nnameserver 9.9.9.9\n")
         actions.add("Restored /etc/resolv.conf DNS resolvers")
 
         val hosts = File(etcDir, "hosts")
+        if (WorkspacePathGuard.isSymlink(hosts)) hosts.delete()
+        WorkspacePathGuard.requireInside(rootfs, hosts)
         hosts.writeText("127.0.0.1 localhost\n::1 localhost\n")
         actions.add("Verified /etc/hosts loopback entries")
 
@@ -214,7 +217,10 @@ object LinuxEnvironmentManager {
             File(rootfs, "var/lib/apt/lists/partial").mkdirs()
             File(rootfs, "var/cache/apt/archives/partial").mkdirs()
             val aptConfDir = File(etcDir, "apt/apt.conf.d").apply { mkdirs() }
-            File(aptConfDir, "99infinity-proot.conf").writeText(
+            val aptConf = File(aptConfDir, "99infinity-proot.conf")
+            if (WorkspacePathGuard.isSymlink(aptConf)) aptConf.delete()
+            WorkspacePathGuard.requireInside(rootfs, aptConf)
+            aptConf.writeText(
                 "APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n"
             )
             actions.add("Restored ${distro.displayName} PRoot apt sandbox config")

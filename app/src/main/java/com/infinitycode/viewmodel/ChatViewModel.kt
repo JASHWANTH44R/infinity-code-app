@@ -1774,6 +1774,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // when a different chat still has a background turn running.
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
         val activeChatStreaming = activeUiState.isCreatingSession ||
+            (activeChatId == null && activeUiState.isStreaming) ||
             (activeChatId != null && activeChatId in activeUiState.runningChatIds)
         if (!shouldDrainQueuedPrompt(
                 queuedChatLocalId = next.chatLocalId,
@@ -3194,7 +3195,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         // The turn is paused on the server until someone replies. Never leave
                         // it unanswered: auto-reply for the hands-off modes, otherwise surface
                         // Allow/Deny in chat (replyToPendingPermission) instead of spinning forever.
-                        when (chatSnapshot.permissionPolicy) {
+                        when (_chatUiState.value.permissionPolicy) {
                             ChatPermissionPolicy.AUTO_APPROVE -> {
                                 updateChatTurnUi(capturedLocalId) { it.copy(streamingStatus = "Approved: ${event.action}…") }
                                 viewModelScope.launch {

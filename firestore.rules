@@ -126,11 +126,6 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Opt-in usage records (merged from firestore.rules.with-usage): the app may
-    // create a record and keep updating the same document for the same device,
-    // but cannot change device identity or creation time. No public read;
-    // admins read/delete for the Overview/Users tabs. Rate limiting needs App Check.
-
     // Admin-published Android app releases (APK metadata only; the APK lives in Cloud Storage).
     // Public reads are limited to active == true; all writes are admin-only.
     match /appReleases/{releaseId} {
@@ -142,20 +137,32 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Opt-in usage records (merged from firestore.rules.with-usage): the app may
+    // create a record and keep updating the same document for the same device/day,
+    // but cannot change device identity, day, creation time, or lower token counts.
+    // No public read; admins read/delete for the Overview/Users tabs.
+    // Rate limiting requires App Check.
     match /usage/{recordId} {
-      allow create: if validUsage(request.resource.data);
+      allow create: if validUsage(request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'optIn', 'deviceId', 'day', 'tokens', 'appVersion', 'platform', 'lastSeen', 'createdAt'
+        ]);
       allow update: if validUsage(request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'optIn', 'deviceId', 'day', 'tokens', 'appVersion', 'platform', 'lastSeen', 'createdAt'
+        ])
         && request.resource.data.deviceId == resource.data.deviceId
+        && request.resource.data.day == resource.data.day
+        && request.resource.data.tokens >= resource.data.tokens
         && request.resource.data.createdAt == resource.data.createdAt;
       allow read, delete: if isAdmin();
     }
 
-    // App user sync data (mandatory Google sign-in in the Android app):
-    // owner-only access to the signed-in user's own subtree. These paths are
-    // completely separate from announcements above — app users (non-admins)
-    // can never touch announcements, and admins gain no access to user data
-    // through these rules (use the Firebase console for support access).
-    match /users/{uid}/settings {
+    // App user sync data: owner-only access to the signed-in user's own subtree.
+    // These paths are completely separate from announcements above — app users
+    // (non-admins) can never touch announcements, and admins gain no access to
+    // user data through these rules (use the Firebase console for support access).
+    match /users/{uid}/settings/{settingId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 

@@ -124,14 +124,17 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 function clientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for") || "";
-  if (forwarded.trim()) return forwarded.split(",")[0].trim();
-  return (
+  const trusted =
     req.headers.get("cf-connecting-ip") ||
-    req.headers.get("x-real-ip") ||
     req.headers.get("true-client-ip") ||
-    "unknown"
-  );
+    req.headers.get("x-real-ip");
+  if (trusted && trusted.trim()) return trusted.trim();
+  const forwarded = req.headers.get("x-forwarded-for") || "";
+  if (forwarded.trim()) {
+    const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return "unknown";
 }
 
 async function getAdminModel(id: string): Promise<AdminModelRow | null> {
@@ -203,6 +206,7 @@ export function createMonitoredSseStream(
     modelId: string;
     promptTokens: number;
     recheckIntervalMs: number;
+    secretToRedact?: string;
     isStillEnabled: (modelId: string) => Promise<boolean>;
     onFinalize: (usage: TokenUsage) => Promise<void>;
   },
@@ -259,9 +263,14 @@ export function createMonitoredSseStream(
           if (!choice || typeof choice !== "object") continue;
           const delta = (choice as Record<string, unknown>).delta;
           if (delta && typeof delta === "object") {
-            const content = (delta as Record<string, unknown>).content;
+            const deltaRec = delta as Record<string, unknown>;
+            const content = deltaRec.content;
             if (typeof content === "string") completionText += content;
-            const toolCalls = (delta as Record<string, unknown>).tool_calls;
+            const reasoningContent = deltaRec.reasoning_content;
+            if (typeof reasoningContent === "string") completionText += reasoningContent;
+            const reasoning = deltaRec.reasoning;
+            if (typeof reasoning === "string") completionText += reasoning;
+            const toolCalls = deltaRec.tool_calls;
             if (Array.isArray(toolCalls)) {
               for (const call of toolCalls) {
                 if (call && typeof call === "object") {
@@ -325,7 +334,10 @@ export function createMonitoredSseStream(
         }
       } catch (error) {
         if (!disabledAbort) {
-          const message = error instanceof Error ? error.message : "Upstream stream failed.";
+          const rawMessage = error instanceof Error ? error.message : "Upstream stream failed.";
+          const message = options.secretToRedact
+            ? redactSecret(rawMessage, options.secretToRedact)
+            : rawMessage;
           const errorFrame = {
             error: {
               message: `Upstream provider stream failed: ${message}`,
@@ -699,13 +711,19 @@ export async function handleChatProxy(req: Request): Promise<Response> {
 
     if (upstreamRequest.kind === "anthropic") {
       const state = { usage: emptyUsage(), text: "" };
-      upstreamBody = createAnthropicToOpenAiStream(upstreamBody, model.id, state);
+      upstreamBody = createAnthropicToOpenAiStream(
+        upstreamBody,
+        model.id,
+        state,
+        secret.realApiKey,
+      );
     }
 
     const monitored = createMonitoredSseStream(upstreamBody, {
       modelId: model.id,
       promptTokens,
       recheckIntervalMs: Number.isFinite(recheckIntervalMs) ? recheckIntervalMs : 2000,
+      secretToRedact: secret.realApiKey,
       isStillEnabled: (id) => isModelEnabled(id),
       onFinalize: (usage) => finalizeUsage(usage.totalTokens),
     });

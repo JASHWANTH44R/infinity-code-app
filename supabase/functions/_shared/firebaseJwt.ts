@@ -143,8 +143,13 @@ export async function verifyFirebaseIdToken(
     throw new FirebaseTokenError("invalid_auth_time", "Token auth time is invalid.");
   }
 
-  const keys = options.jwks ?? (await fetchFirebaseJwks(options.fetchImpl));
-  const jwk = keys.find((key) => key.kid === kid);
+  let keys = options.jwks ?? (await fetchFirebaseJwks(options.fetchImpl));
+  let jwk = keys.find((key) => key.kid === kid);
+  if (!jwk && !options.jwks) {
+    clearFirebaseJwksCache();
+    keys = await fetchFirebaseJwks(options.fetchImpl);
+    jwk = keys.find((key) => key.kid === kid);
+  }
   if (!jwk) {
     throw new FirebaseTokenError("unknown_key", "Token signing key is not known.");
   }
@@ -163,13 +168,23 @@ export async function verifyFirebaseIdToken(
   }
 
   const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
-  const signature = base64UrlDecode(signatureB64);
-  const valid = await crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    cryptoKey,
-    signature,
-    signingInput,
-  );
+  let signature: Uint8Array;
+  try {
+    signature = base64UrlDecode(signatureB64);
+  } catch {
+    throw new FirebaseTokenError("invalid_signature", "Malformed token signature.");
+  }
+  let valid = false;
+  try {
+    valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      cryptoKey,
+      signature,
+      signingInput,
+    );
+  } catch {
+    throw new FirebaseTokenError("invalid_signature", "Token signature verification failed.");
+  }
   if (!valid) {
     throw new FirebaseTokenError("invalid_signature", "Token signature verification failed.");
   }

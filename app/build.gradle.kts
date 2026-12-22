@@ -242,7 +242,13 @@ afterEvaluate {
     }
 
     // Resolved as a Provider so the task stays configuration-cache friendly.
-    val termuxArtifactFiles = configurations.named("debugRuntimeClasspath").flatMap { configuration ->
+    val runtimeConfigName = when {
+        configurations.names.contains("debugRuntimeClasspath") -> "debugRuntimeClasspath"
+        else -> configurations.names.firstOrNull {
+            it.endsWith("DebugRuntimeClasspath")
+        } ?: "debugRuntimeClasspath"
+    }
+    val termuxArtifactFiles = configurations.named(runtimeConfigName).flatMap { configuration ->
         configuration.incoming.artifactView { }.artifacts.resolvedArtifacts.map { artifacts ->
             artifacts.map { it.file }.toSet()
         }

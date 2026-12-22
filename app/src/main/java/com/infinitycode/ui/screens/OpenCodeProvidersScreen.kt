@@ -767,7 +767,12 @@ private fun ProviderSignInSheet(
                         pastedCode = pastedCode,
                         onPastedCodeChange = onPastedCodeChange,
                         onSubmitCode = onSubmitCode,
-                        onOpenUrl = { uriHandler.openUri(state.url) },
+                        onOpenUrl = {
+                            val u = state.url.trim()
+                            if (u.startsWith("https://", ignoreCase = true) || u.startsWith("http://", ignoreCase = true)) {
+                                runCatching { uriHandler.openUri(u) }
+                            }
+                        },
                         clipboardCode = state.code,
                     )
                     WaitingRow(expiresAtMs = state.expiresAtMs)
@@ -788,7 +793,12 @@ private fun ProviderSignInSheet(
                         pastedCode = pastedCode,
                         onPastedCodeChange = onPastedCodeChange,
                         onSubmitCode = onSubmitCode,
-                        onOpenUrl = { uriHandler.openUri(state.url) },
+                        onOpenUrl = {
+                            val u = state.url.trim()
+                            if (u.startsWith("https://", ignoreCase = true) || u.startsWith("http://", ignoreCase = true)) {
+                                runCatching { uriHandler.openUri(u) }
+                            }
+                        },
                         clipboardCode = null,
                     )
                     WaitingRow(expiresAtMs = state.expiresAtMs)

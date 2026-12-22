@@ -214,7 +214,7 @@ class ProviderMcpPluginTest {
 
     @Test
     fun pluginManager_validatesManifestEnforcesSha256AndPermissionsAndInstallsUpdatesUninstalls() = runTest {
-        val engine = PluginManagerEngine()
+        val engine = PluginManagerEngine(allowLoopbackHttp = true)
 
         // 1. Bad manifest rejected (missing sha256, unsafe entryPoint)
         assertTrue(PluginManagerEngine.validateManifestJson("""{"id":"bad"}""") is ManifestValidationResult.Invalid)
@@ -248,7 +248,8 @@ class ProviderMcpPluginTest {
             val base = "http://127.0.0.1:${server.address.port}"
 
             val validV1 = (PluginManagerEngine.validateManifestJson(
-                """{"id":"acme.formatter","name":"Acme Formatter","publisher":"Acme","version":"1.0.0","downloadUrl":"$base/plugin-v1.js","sha256":"$shaV1","permissions":["workspace:read"]}"""
+                """{"id":"acme.formatter","name":"Acme Formatter","publisher":"Acme","version":"1.0.0","downloadUrl":"$base/plugin-v1.js","sha256":"$shaV1","permissions":["workspace:read"]}""",
+                allowLoopbackHttp = true,
             ) as ManifestValidationResult.Valid).manifest
 
             val pluginsDir = File(tempRoot, "plugins")

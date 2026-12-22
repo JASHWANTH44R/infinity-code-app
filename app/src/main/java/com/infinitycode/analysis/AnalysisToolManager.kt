@@ -43,6 +43,7 @@ class AnalysisToolManager(private val context: Context) {
         private val HTTP: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -196,6 +197,20 @@ class AnalysisToolManager(private val context: Context) {
         }
     }
 
+    private fun shQuote(value: String): String =
+        "'" + value.replace("'", "'\"'\"'") + "'"
+
+    private fun isSafeHostFile(rootfs: File, target: File): Boolean =
+        try {
+            if (WorkspacePathGuard.isSymlink(target)) false
+            else {
+                WorkspacePathGuard.requireInside(rootfs, target)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+
     private suspend fun decompileJava(
         distro: com.infinitycode.model.LinuxDistro,
         guestPath: String,
@@ -205,9 +220,13 @@ class AnalysisToolManager(private val context: Context) {
         val name = safeName(guestRel)
         val outDir = "${AnalysisToolCatalog.OUTPUT_GUEST_DIR}/$name/jadx"
         val deobf = if (deobfuscate) "--deobf " else ""
-        val script = "set -e; mkdir -p ${AnalysisToolCatalog.OUTPUT_GUEST_DIR}; rm -rf '$outDir'; " +
-            "/opt/infinity-analysis/jadx/bin/jadx -d '$outDir' $deobf '$guestPath' 2>&1 | tail -20; " +
-            "echo '---'; find '$outDir' -type f | wc -l"
+        val qOutDir = shQuote(outDir)
+        val qGuestPath = shQuote(guestPath)
+        val qToolsOut = shQuote(AnalysisToolCatalog.OUTPUT_GUEST_DIR)
+        val script = "set -e; mkdir -p $qToolsOut; rm -rf $qOutDir; " +
+            "OUT_LOG=\$(mktemp); trap 'rm -f \"\$OUT_LOG\"' EXIT; " +
+            "/opt/infinity-analysis/jadx/bin/jadx -d $qOutDir $deobf $qGuestPath >\"\$OUT_LOG\" 2>&1; " +
+            "tail -20 \"\$OUT_LOG\"; echo '---'; find $qOutDir -type f | wc -l"
         val result = runGuest(distro, script, timeoutSeconds = 900)
         if (result.exitCode != 0) return fail("JADX failed (exit ${result.exitCode}): ${result.output.takeLast(400)}")
         val files = result.output.substringAfterLast("---").trim()
@@ -227,14 +246,21 @@ class AnalysisToolManager(private val context: Context) {
     ): McpToolCallResult {
         val name = safeName(guestRel)
         val outDir = "${AnalysisToolCatalog.OUTPUT_GUEST_DIR}/$name/apktool"
-        val script = "set -e; mkdir -p ${AnalysisToolCatalog.OUTPUT_GUEST_DIR}; rm -rf '$outDir'; " +
-            "java -jar ${AnalysisToolCatalog.TOOLS_GUEST_DIR}/$APKTOOL_JAR d -f -s -o '$outDir' '$guestPath' 2>&1 | tail -8; " +
-            "echo OK"
+        val qOutDir = shQuote(outDir)
+        val qGuestPath = shQuote(guestPath)
+        val qToolsOut = shQuote(AnalysisToolCatalog.OUTPUT_GUEST_DIR)
+        val qApktool = shQuote("${AnalysisToolCatalog.TOOLS_GUEST_DIR}/$APKTOOL_JAR")
+        val script = "set -e; mkdir -p $qToolsOut; rm -rf $qOutDir; " +
+            "OUT_LOG=\$(mktemp); trap 'rm -f \"\$OUT_LOG\"' EXIT; " +
+            "java -jar $qApktool d -f -s -o $qOutDir $qGuestPath >\"\$OUT_LOG\" 2>&1; " +
+            "tail -8 \"\$OUT_LOG\"; echo OK"
         val result = runGuest(distro, script, timeoutSeconds = 600)
         if (result.exitCode != 0) return fail("apktool failed (exit ${result.exitCode}): ${result.output.takeLast(400)}")
 
         val manifestHost = File(rootfs, "root/workspace/.infinity-analysis/$name/apktool/AndroidManifest.xml")
-        if (!manifestHost.isFile) return fail("Manifest not found after apktool decode.")
+        if (!isSafeHostFile(rootfs, manifestHost) || !manifestHost.isFile) {
+            return fail("Manifest not found or unsafe after apktool decode.")
+        }
         val xml = manifestHost.readText()
 
         fun matchAll(regex: Regex): List<String> =
@@ -249,16 +275,21 @@ class AnalysisToolManager(private val context: Context) {
 
         val report = JSONObject().apply {
             put("package", packageName)
-            put("permissions", permissions)
-            put("activities", activities)
-            put("services", services)
-            put("receivers", receivers)
-            put("providers", providers)
+            put("permissions", org.json.JSONArray(permissions))
+            put("activities", org.json.JSONArray(activities))
+            put("services", org.json.JSONArray(services))
+            put("receivers", org.json.JSONArray(receivers))
+            put("providers", org.json.JSONArray(providers))
             put("decoded_dir", outDir)
         }
         val reportHost = File(rootfs, "root/workspace/.infinity-analysis/$name/manifest-report.json")
-        reportHost.parentFile?.mkdirs()
-        reportHost.writeText(report.toString(2))
+        if (WorkspacePathGuard.isSymlink(reportHost)) {
+            reportHost.delete()
+        }
+        if (isSafeHostFile(rootfs, reportHost)) {
+            reportHost.parentFile?.mkdirs()
+            reportHost.writeText(report.toString(2))
+        }
 
         return ok(
             "Manifest decoded (static analysis, APK not executed).\n" +
@@ -274,10 +305,11 @@ class AnalysisToolManager(private val context: Context) {
         distro: com.infinitycode.model.LinuxDistro,
         guestPath: String,
     ): McpToolCallResult {
+        val qGuestPath = shQuote(guestPath)
         val script = "command -v objdump >/dev/null 2>&1 || { echo 'objdump not available'; exit 2; }; " +
-            "echo '== objdump -f =='; objdump -f '$guestPath'; " +
-            "echo '== objdump -h (sections) =='; objdump -h '$guestPath' | head -30; " +
-            "echo '== dynamic symbols (first 60) =='; (objdump -T '$guestPath' 2>/dev/null || nm -D '$guestPath' 2>/dev/null) | head -60"
+            "echo '== objdump -f =='; objdump -f $qGuestPath; " +
+            "echo '== objdump -h (sections) =='; objdump -h $qGuestPath | head -30; " +
+            "echo '== dynamic symbols (first 60) =='; (objdump -T $qGuestPath 2>/dev/null || nm -D $qGuestPath 2>/dev/null) | head -60"
         val result = runGuest(distro, script, timeoutSeconds = 180)
         if (result.exitCode != 0) return fail("Native inspection failed (exit ${result.exitCode}): ${result.output.takeLast(300)}")
         return ok("Native library static info:\n${result.output.take(4000)}")

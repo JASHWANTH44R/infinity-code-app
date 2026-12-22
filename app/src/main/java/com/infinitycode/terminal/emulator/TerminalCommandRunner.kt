@@ -49,7 +49,8 @@ class TerminalCommandRunner(
             if (index >= 0) {
                 val after = transcript.substring(index + token.length).trimStart()
                 val code = after.takeWhile { it.isDigit() || it == '-' }.toIntOrNull()
-                val body = transcript.substring(before.length, index).let(::stripEcho)
+                val startOffset = before.length.coerceAtMost(index)
+                val body = transcript.substring(startOffset, index).let(::stripEcho)
                 return CommandOutcome(exitCode = code, output = body.trim(), timedOut = false)
             }
             if (pollMs > 0) sleep(pollMs)

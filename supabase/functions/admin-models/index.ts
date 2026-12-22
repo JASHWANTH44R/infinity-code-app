@@ -20,7 +20,7 @@ import {
   verifyFirebaseIdToken,
   type FirebaseClaims,
 } from "../_shared/firebaseJwt.ts";
-import { redactSecret } from "../_shared/http.ts";
+import { HttpError, readJsonBody, redactSecret } from "../_shared/http.ts";
 import {
   deleteRows,
   insertRow,
@@ -539,13 +539,22 @@ async function createManyModels(input: Record<string, unknown>): Promise<{ model
       });
       const model = Array.isArray(inserted) ? inserted[0] : (inserted as unknown as ModelRow);
       if (!model || !model.id) throw new Error("Could not create the model row.");
-      await insertRow("adminModelSecrets", {
-        modelId: model.id,
-        realProvider,
-        realModelId: modelId,
-        realApiKey,
-        realBaseUrl,
-      });
+      try {
+        await insertRow("adminModelSecrets", {
+          modelId: model.id,
+          realProvider,
+          realModelId: modelId,
+          realApiKey,
+          realBaseUrl,
+        });
+      } catch (secretError) {
+        try {
+          await deleteRows(`adminModels?id=eq.${encodeURIComponent(model.id)}`);
+        } catch {
+          // ignore rollback failure
+        }
+        throw secretError;
+      }
       created.push(model);
     }
   } catch (error) {
@@ -788,9 +797,12 @@ export async function handleAdminModels(req: Request): Promise<Response> {
 
   let body: Record<string, unknown>;
   try {
-    const parsed = await req.json();
+    const parsed = await readJsonBody(req, 2_000_000);
     body = asRecord(parsed);
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) {
+      return errorResponse(req, error.status, error.code, error.message);
+    }
     return errorResponse(req, 400, "invalid_json", "Request body must be valid JSON.");
   }
   const action = typeof body.action === "string" ? body.action : "";
@@ -866,7 +878,7 @@ export async function handleAdminModels(req: Request): Promise<Response> {
     }
     const rawMessage = error instanceof Error ? error.message : String(error);
     // Never leak provider keys or service credentials in logs/responses.
-    const safeMessage = redactSecret(rawMessage, DenoOrProcessEnv("SUPABASE_SERVICE_ROLE_KEY"));
+    const safeMessage = redactSecret(rawMessage, serviceRoleKey());
     console.error("admin-models: action failed", {
       action,
       error: safeMessage.slice(0, 300),

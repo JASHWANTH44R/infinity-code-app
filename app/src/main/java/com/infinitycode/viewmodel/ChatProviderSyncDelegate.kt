@@ -519,8 +519,12 @@ internal class ChatProviderSyncDelegate(
                     else "OpenCode restart requested for included model changes.",
                     isError = !restarted,
                 )
+                if (restarted) {
+                    lastSyncedIncludedConfigSignature = signature
+                }
+            } else {
+                lastSyncedIncludedConfigSignature = signature
             }
-            lastSyncedIncludedConfigSignature = signature
         }
     }
 
@@ -559,24 +563,43 @@ internal class ChatProviderSyncDelegate(
         withContext(Dispatchers.IO) {
             val maxImageBytes = 2_500_000
             val maxNonImageBytes = 4 * 1024 * 1024
+            val maxRawImageReadBytes = 16 * 1024 * 1024
             items.mapNotNull { item ->
                 runCatching {
                     val uri = Uri.parse(item.uriString)
                     val resolvedMime = (application.contentResolver.getType(uri) ?: item.mimeType)
                         .trim()
                         .ifBlank { "application/octet-stream" }
+                    val isImage = resolvedMime.startsWith("image/", ignoreCase = true)
+                    val readCap = if (isImage) maxRawImageReadBytes else maxNonImageBytes
+                    var truncated = false
                     val raw = application.contentResolver.openInputStream(uri)?.use { stream ->
-                        stream.readBytes()
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            val remaining = readCap - total
+                            if (remaining <= 0) {
+                                truncated = true
+                                break
+                            }
+                            val toWrite = minOf(n, remaining)
+                            out.write(buf, 0, toWrite)
+                            total += toWrite
+                            if (n > remaining) {
+                                truncated = true
+                                break
+                            }
+                        }
+                        out.toByteArray()
                     } ?: return@mapNotNull null
 
-                    val (finalBytes, finalMime) = if (
-                        resolvedMime.startsWith("image/", ignoreCase = true) &&
-                        raw.size > maxImageBytes
-                    ) {
+                    val (finalBytes, finalMime) = if (isImage && (truncated || raw.size > maxImageBytes)) {
+                        if (truncated) return@mapNotNull null
                         shrinkImageBytesIfNeeded(raw, maxImageBytes)?.let { it to "image/jpeg" }
-                            ?: (raw.take(maxNonImageBytes).toByteArray() to resolvedMime)
-                    } else if (raw.size > maxNonImageBytes) {
-                        raw.copyOf(maxNonImageBytes) to resolvedMime
+                            ?: return@mapNotNull null
                     } else {
                         raw to resolvedMime
                     }

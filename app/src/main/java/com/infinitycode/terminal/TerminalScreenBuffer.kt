@@ -482,7 +482,8 @@ class TerminalScreenBuffer(
                 return
             }
         }
-        grid[cursorRow][cursorCol] = TerminalCell(text, currentStyle, 0)
+        val targetCol = cursorCol.coerceIn(0, (cols - 1).coerceAtLeast(0))
+        grid[cursorRow][targetCol] = TerminalCell(text, currentStyle, 0)
     }
 
     private fun lineFeed() {
