@@ -115,6 +115,7 @@ fun ModelSettingsScreen(
     onOpenProviders: () -> Unit,
     onBack: () -> Unit,
     onOpenProviderSetupForModel: (providerId: String, providerName: String) -> Unit = { _, _ -> onOpenProviders() },
+    directChatMode: Boolean = false,
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ModelCatalogFilter.ALL) }
@@ -270,7 +271,11 @@ fun ModelSettingsScreen(
                                         uiState = uiState,
                                         savedProviders = savedProviders,
                                     )
-                                } ?: "Automatic (OpenCode free model if available)"
+                                } ?: if (directChatMode) {
+                                    "Automatic (Infinity Models free model if available)"
+                                } else {
+                                    "Automatic (OpenCode free model if available)"
+                                }
                             }
                             Text(
                                 text = "Global default: $globalDefaultLabel",
@@ -381,7 +386,11 @@ fun ModelSettingsScreen(
                                 .testTag("model_settings_no_free_models"),
                         ) {
                             Text(
-                                text = "No free models currently available — add a provider key to use BYOK models, or ask the admin to add OpenCode free models to the allowlist.",
+                                text = if (directChatMode) {
+                                    "No free models currently available — add a provider key to use BYOK models, or ask the admin to add Infinity Models free models to the allowlist."
+                                } else {
+                                    "No free models currently available — add a provider key to use BYOK models, or ask the admin to add OpenCode free models to the allowlist."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(12.dp),
@@ -404,7 +413,11 @@ fun ModelSettingsScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Validates the model against OpenCode's live catalog or provider API before saving. Retired or unauthorized models are rejected.",
+                                text = if (directChatMode) {
+                                    "Validates the model against the provider API before saving. Retired or unauthorized models are rejected."
+                                } else {
+                                    "Validates the model against OpenCode's live catalog or provider API before saving. Retired or unauthorized models are rejected."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -554,7 +567,11 @@ fun ModelSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = "Only OpenCode free models are shown. Enter a provider API key in Providers to view and use models from other providers.",
+                                        text = if (directChatMode) {
+                                            "Infinity Models free models and your saved providers are shown. Enter a provider API key in Providers to connect another provider."
+                                        } else {
+                                            "Only OpenCode free models are shown. Enter a provider API key in Providers to view and use models from other providers."
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f),
@@ -591,9 +608,17 @@ fun ModelSettingsScreen(
                                 Text(
                                     text = if (visibleModels.isEmpty()) {
                                         if (uiState.models.isNotEmpty()) {
-                                            "No OpenCode free models are currently available. Enter a provider API key in Providers to unlock its models."
+                                            if (directChatMode) {
+                                                "No Infinity Models free models are currently available. Enter a provider API key in Providers to use its models."
+                                            } else {
+                                                "No OpenCode free models are currently available. Enter a provider API key in Providers to unlock its models."
+                                            }
                                         } else {
-                                            uiState.emptyReason ?: "No models returned by OpenCode."
+                                            uiState.emptyReason ?: if (directChatMode) {
+                                                "No models loaded yet. Use an Infinity Models model or connect an AI provider key in Providers."
+                                            } else {
+                                                "No models returned by OpenCode."
+                                            }
                                         }
                                     } else {
                                         "No models match your current filter."

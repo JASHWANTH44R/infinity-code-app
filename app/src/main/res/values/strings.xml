@@ -2,10 +2,12 @@
     <string name="app_name">Infinity Code</string>
     <string name="home_suggestion_label">Try asking</string>
     <string name="linux_only_title">Linux is ready</string>
-    <string name="linux_only_body">OpenCode and AI chat require a 64-bit ARM (ARM64) device. On this 32-bit ARM phone you can use the terminal, editor, files, Git and Linux package management as usual.</string>
+    <string name="linux_only_body">OpenCode\'s local agent requires a 64-bit ARM (ARM64) device, but AI chat works on this 32-bit ARM phone in direct chat mode with Infinity Models and BYOK providers. The terminal, editor, files, Git and Linux package management also work as usual.</string>
     <string name="linux_only_open_terminal">Open terminal</string>
-    <string name="linux_only_settings_status">Linux-only mode · OpenCode unavailable on 32-bit ARM</string>
-    <string name="linux_only_settings_note">AI features need an ARM64 device. Terminal, editor, files, Git, projects and package management work normally.</string>
+    <string name="linux_only_settings_status">Direct AI chat mode · OpenCode local agent needs 64-bit ARM</string>
+    <string name="linux_only_settings_note">AI chat works here with Infinity Models and OpenAI/Anthropic-compatible providers. OpenCode Manager, MCP servers, REA and Plugin Manager are only available on 64-bit ARM devices. Terminal, editor, files, Git, projects and package management work normally.</string>
+    <string name="linux_only_needs_64bit">64-bit only</string>
+    <string name="linux_only_needs_64bit_subtitle">Requires the OpenCode local agent, available only on 64-bit ARM devices.</string>
     <string name="home_suggestion_build">Build a feature</string>
     <string name="home_suggestion_build_prompt">Build a new feature in this project. Inspect the code first, propose a short plan, then implement it.</string>
     <string name="home_suggestion_explain">Explain this project</string>

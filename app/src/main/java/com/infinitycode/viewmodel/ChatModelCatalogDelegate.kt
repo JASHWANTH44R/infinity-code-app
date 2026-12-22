@@ -1,5 +1,6 @@
 package com.infinitycode.viewmodel
 
+import android.os.Build
 import com.infinitycode.data.ActiveModelTarget
 import com.infinitycode.data.ChatRepository
 import com.infinitycode.data.InstallPreferencesRepository
@@ -13,6 +14,7 @@ import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
 import com.infinitycode.included.OpenCodeFreeModels
 import com.infinitycode.included.OpenCodeFreeModelsManager
+import com.infinitycode.model.DeviceArch
 import com.infinitycode.model.ReasoningVariantLabels
 import com.infinitycode.service.EnvironmentCoordinator
 import kotlinx.coroutines.Dispatchers
@@ -148,6 +150,7 @@ internal class ChatModelCatalogDelegate(
         runCatching { refreshConnectivity() }
         modelCatalogUiState.update { it.copy(connectedProviderIds = connectedOpenCodeProviderIds()) }
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
+        val directMode = !DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported
         val hadCached = modelCatalogUiState.value.models.isNotEmpty()
         modelCatalogUiState.update {
             it.copy(
@@ -161,9 +164,26 @@ internal class ChatModelCatalogDelegate(
                         isServerAlive = health.isServerAlive,
                         lastCatalogError = null,
                         isRefreshing = true,
+                        directChatMode = directMode,
                     )
                 } else null,
             )
+        }
+        // 32-bit ARM phones have no local OpenCode server. Infinity Models and saved providers
+        // are already merged into the picker; never surface OpenCode lifecycle errors here.
+        if (directMode) {
+            modelCatalogUiState.update {
+                it.copy(
+                    isRefreshing = false,
+                    isShowingCached = false,
+                    catalogError = null,
+                    emptyReason = if (it.models.isEmpty()) {
+                        "No models loaded yet. Use an Infinity Models model or connect an AI provider key in Providers."
+                    } else null,
+                )
+            }
+            recomputeActiveModelBadge()
+            return@withContext
         }
         if (!health.isServerAlive) {
             val reason = ModelCatalogRepository.emptyCatalogReason(

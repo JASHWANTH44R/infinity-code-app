@@ -143,18 +143,21 @@ jobs:
             fi
           fi
 
-      - name: Assemble Signed ABI APKs
+      - name: Assemble Signed ABI & Universal APKs
         run: ./gradlew :app:assembleRelease -PabiSplits=true -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --stacktrace
 
-      - name: Verify Signed ABI APKs & native libraries
+      - name: Verify Signed APKs, signing cert, versions & native libraries
         id: verify
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           APK_DIR="app/build/outputs/apk/release"
           ARM64_APK="$APK_DIR/app-arm64-v8a-release.apk"
           ARMV7_APK="$APK_DIR/app-armeabi-v7a-release.apk"
-          for apk in "$ARM64_APK" "$ARMV7_APK"; do
+          UNIVERSAL_APK="$APK_DIR/app-universal-release.apk"
+          for apk in "$ARM64_APK" "$ARMV7_APK" "$UNIVERSAL_APK"; do
             if [ ! -f "$apk" ]; then
-              echo "::error::Expected ABI release APK not found: $apk"
+              echo "::error::Expected release APK not found: $apk"
               find "$APK_DIR" -maxdepth 2 -type f -name '*.apk' -print || true
               exit 1
             fi
@@ -166,9 +169,39 @@ jobs:
             echo "::error::apksigner binary not found under $SDK_DIR/build-tools"
             exit 1
           fi
+          AAPT_BIN="$(find "$SDK_DIR/build-tools" -type f -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$AAPT_BIN" ] || [ ! -x "$AAPT_BIN" ]; then
+            AAPT_BIN="$(find "$SDK_DIR/build-tools" -type f -name aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$AAPT_BIN" ] || [ ! -x "$AAPT_BIN" ]; then
+            echo "::error::aapt/aapt2 binary not found under $SDK_DIR/build-tools"
+            exit 1
+          fi
 
-          for apk in "$ARM64_APK" "$ARMV7_APK"; do
+          EXPECTED_CODE="$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | head -n 1 | awk '{print $3}')"
+          EXPECTED_NAME="$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)"/\1/')"
+          EXPECTED_CERT_SHA256="10379d9927e85cbd654f82b0b9f380253bc230021085fc074385d49970ee1e2c"
+          echo "Expected version: $EXPECTED_NAME ($EXPECTED_CODE); signing mode: ${SIGNING_MODE:-unknown}"
+
+          for apk in "$ARM64_APK" "$ARMV7_APK" "$UNIVERSAL_APK"; do
             "$APKSIGNER" verify --verbose "$apk"
+            CERT_SHA256="$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1 | tr -d '[:space:]' | tr 'A-F' 'a-f')"
+            if [ -z "$CERT_SHA256" ]; then
+              echo "::error::Could not read signing certificate SHA-256 from $apk"
+              exit 1
+            fi
+            if [ "$SIGNING_MODE" = "production" ] && [ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::APK $apk is signed with unexpected certificate $CERT_SHA256 (expected $EXPECTED_CERT_SHA256)"
+              exit 1
+            fi
+            BADGING="$("$AAPT_BIN" dump badging "$apk")"
+            APK_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)"
+            APK_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+            if [ "$APK_CODE" != "$EXPECTED_CODE" ] || [ "$APK_NAME" != "$EXPECTED_NAME" ]; then
+              echo "::error::APK $apk has version $APK_NAME ($APK_CODE), expected $EXPECTED_NAME ($EXPECTED_CODE)"
+              exit 1
+            fi
+            echo "$apk -> version $APK_NAME ($APK_CODE), cert SHA-256 $CERT_SHA256"
           done
 
           for spec in \
@@ -194,14 +227,39 @@ jobs:
             fi
           done
 
-          echo "arm64_apk=$ARM64_APK" >> "$GITHUB_OUTPUT"
-          echo "armv7_apk=$ARMV7_APK" >> "$GITHUB_OUTPUT"
+          # Universal APK must carry both ARM architectures and no other ABI.
+          UNIVERSAL_ZIP="$(unzip -l "$UNIVERSAL_APK")"
+          for abi in arm64-v8a armeabi-v7a; do
+            for library in libproot.so libproot-loader.so libproot-loader32.so libtalloc.so libandroid-shmem.so; do
+              required_lib="lib/$abi/$library"
+              if ! grep -F "$required_lib" <<< "$UNIVERSAL_ZIP" >/dev/null; then
+                echo "::error::Universal APK missing native library: $required_lib"
+                exit 1
+              fi
+            done
+          done
+          UNIVERSAL_ABIS="$(printf '%s\n' "$UNIVERSAL_ZIP" | awk '{print $4}' | grep -oE '^lib/[^/]+/' | sort -u || true)"
+          EXTRA_ABIS="$(printf '%s\n' "$UNIVERSAL_ABIS" | grep -vE '^lib/(arm64-v8a|armeabi-v7a)/$' | grep -v '^$' || true)"
+          if [ -n "$EXTRA_ABIS" ]; then
+            echo "::error::Universal APK contains unexpected native ABIs: $EXTRA_ABIS"
+            exit 1
+          fi
+          echo "Universal APK native ABIs: $(printf '%s' "$UNIVERSAL_ABIS" | tr '\n' ' ')"
 
-      - name: Package ABI APKs & SHA-256 checksums
+          {
+            echo "arm64_apk=$ARM64_APK"
+            echo "armv7_apk=$ARMV7_APK"
+            echo "universal_apk=$UNIVERSAL_APK"
+            echo "version_code=$EXPECTED_CODE"
+            echo "version_name=$EXPECTED_NAME"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Package ABI & Universal APKs with SHA-256 checksums
         id: package
         env:
           ARM64_APK: ${{ steps.verify.outputs.arm64_apk }}
           ARMV7_APK: ${{ steps.verify.outputs.armv7_apk }}
+          UNIVERSAL_APK: ${{ steps.verify.outputs.universal_apk }}
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
@@ -250,25 +308,42 @@ jobs:
           rm -rf "$OUT_DIR"
           mkdir -p "$OUT_DIR"
 
+          UNIVERSAL_NAME="InfinityCode-${SAFE_LABEL}-universal-release.apk"
           ARM64_NAME="InfinityCode-${SAFE_LABEL}-arm64-v8a-release.apk"
           ARMV7_NAME="InfinityCode-${SAFE_LABEL}-armeabi-v7a-release.apk"
-          LATEST_ARM64_NAME="InfinityCode-release.apk"
-          LATEST_LEGACY_ARM64_NAME="InfinityCode-latest-release.apk"
+          # Generic download names resolve to the universal APK so 32-bit and 64-bit devices
+          # get the same build from one link.
+          LATEST_UNIVERSAL_NAME="InfinityCode-release.apk"
+          LATEST_LEGACY_UNIVERSAL_NAME="InfinityCode-latest-release.apk"
+          UNIVERSAL_ALIAS_NAME="InfinityCode-universal-release.apk"
+          # Split APKs keep explicit ABI names for smaller per-architecture downloads.
+          LATEST_ARM64_NAME="InfinityCode-latest-arm64-v8a-release.apk"
+          ARM64_ALIAS_NAME="InfinityCode-arm64-v8a-release.apk"
           LATEST_ARMV7_NAME="InfinityCode-armeabi-v7a-release.apk"
+          LATEST_LEGACY_ARMV7_NAME="InfinityCode-latest-armeabi-v7a-release.apk"
+          cp "$UNIVERSAL_APK" "$OUT_DIR/$UNIVERSAL_NAME"
           cp "$ARM64_APK" "$OUT_DIR/$ARM64_NAME"
           cp "$ARMV7_APK" "$OUT_DIR/$ARMV7_NAME"
+          cp "$UNIVERSAL_APK" "$OUT_DIR/$LATEST_UNIVERSAL_NAME"
+          cp "$UNIVERSAL_APK" "$OUT_DIR/$LATEST_LEGACY_UNIVERSAL_NAME"
+          cp "$UNIVERSAL_APK" "$OUT_DIR/$UNIVERSAL_ALIAS_NAME"
           cp "$ARM64_APK" "$OUT_DIR/$LATEST_ARM64_NAME"
-          cp "$ARM64_APK" "$OUT_DIR/$LATEST_LEGACY_ARM64_NAME"
+          cp "$ARM64_APK" "$OUT_DIR/$ARM64_ALIAS_NAME"
           cp "$ARMV7_APK" "$OUT_DIR/$LATEST_ARMV7_NAME"
+          cp "$ARMV7_APK" "$OUT_DIR/$LATEST_LEGACY_ARMV7_NAME"
           (
             cd "$OUT_DIR"
-            sha256sum "$ARM64_NAME" > "${ARM64_NAME}.sha256"
-            sha256sum "$ARMV7_NAME" > "${ARMV7_NAME}.sha256"
-            sha256sum "$LATEST_ARM64_NAME" > "${LATEST_ARM64_NAME}.sha256"
-            sha256sum "$LATEST_LEGACY_ARM64_NAME" > "${LATEST_LEGACY_ARM64_NAME}.sha256"
-            sha256sum "$LATEST_ARMV7_NAME" > "${LATEST_ARMV7_NAME}.sha256"
+            for apk_name in \
+              "$UNIVERSAL_NAME" "$ARM64_NAME" "$ARMV7_NAME" \
+              "$LATEST_UNIVERSAL_NAME" "$LATEST_LEGACY_UNIVERSAL_NAME" "$UNIVERSAL_ALIAS_NAME" \
+              "$LATEST_ARM64_NAME" "$ARM64_ALIAS_NAME" \
+              "$LATEST_ARMV7_NAME" "$LATEST_LEGACY_ARMV7_NAME"; do
+              sha256sum "$apk_name" > "${apk_name}.sha256"
+            done
           )
 
+          UNIVERSAL_BYTES="$(wc -c < "$OUT_DIR/$UNIVERSAL_NAME" | tr -d ' ')"
+          UNIVERSAL_SHA256="$(awk '{print $1}' "$OUT_DIR/${UNIVERSAL_NAME}.sha256")"
           ARM64_BYTES="$(wc -c < "$OUT_DIR/$ARM64_NAME" | tr -d ' ')"
           ARM64_SHA256="$(awk '{print $1}' "$OUT_DIR/${ARM64_NAME}.sha256")"
           ARMV7_BYTES="$(wc -c < "$OUT_DIR/$ARMV7_NAME" | tr -d ' ')"
@@ -276,18 +351,31 @@ jobs:
 
           {
             echo "out_dir=$OUT_DIR"
+            echo "universal_path=$OUT_DIR/$UNIVERSAL_NAME"
+            echo "universal_sha_path=$OUT_DIR/${UNIVERSAL_NAME}.sha256"
             echo "arm64_path=$OUT_DIR/$ARM64_NAME"
             echo "arm64_sha_path=$OUT_DIR/${ARM64_NAME}.sha256"
             echo "armv7_path=$OUT_DIR/$ARMV7_NAME"
             echo "armv7_sha_path=$OUT_DIR/${ARMV7_NAME}.sha256"
+            echo "latest_universal_path=$OUT_DIR/$LATEST_UNIVERSAL_NAME"
+            echo "latest_universal_sha_path=$OUT_DIR/${LATEST_UNIVERSAL_NAME}.sha256"
+            echo "latest_legacy_universal_path=$OUT_DIR/$LATEST_LEGACY_UNIVERSAL_NAME"
+            echo "latest_legacy_universal_sha_path=$OUT_DIR/${LATEST_LEGACY_UNIVERSAL_NAME}.sha256"
+            echo "universal_alias_path=$OUT_DIR/$UNIVERSAL_ALIAS_NAME"
+            echo "universal_alias_sha_path=$OUT_DIR/${UNIVERSAL_ALIAS_NAME}.sha256"
             echo "latest_arm64_path=$OUT_DIR/$LATEST_ARM64_NAME"
             echo "latest_arm64_sha_path=$OUT_DIR/${LATEST_ARM64_NAME}.sha256"
-            echo "latest_legacy_arm64_path=$OUT_DIR/$LATEST_LEGACY_ARM64_NAME"
-            echo "latest_legacy_arm64_sha_path=$OUT_DIR/${LATEST_LEGACY_ARM64_NAME}.sha256"
+            echo "arm64_alias_path=$OUT_DIR/$ARM64_ALIAS_NAME"
+            echo "arm64_alias_sha_path=$OUT_DIR/${ARM64_ALIAS_NAME}.sha256"
             echo "latest_armv7_path=$OUT_DIR/$LATEST_ARMV7_NAME"
             echo "latest_armv7_sha_path=$OUT_DIR/${LATEST_ARMV7_NAME}.sha256"
+            echo "latest_legacy_armv7_path=$OUT_DIR/$LATEST_LEGACY_ARMV7_NAME"
+            echo "latest_legacy_armv7_sha_path=$OUT_DIR/${LATEST_LEGACY_ARMV7_NAME}.sha256"
+            echo "universal_name=$UNIVERSAL_NAME"
             echo "arm64_name=$ARM64_NAME"
             echo "armv7_name=$ARMV7_NAME"
+            echo "universal_bytes=$UNIVERSAL_BYTES"
+            echo "universal_sha256=$UNIVERSAL_SHA256"
             echo "arm64_bytes=$ARM64_BYTES"
             echo "armv7_bytes=$ARMV7_BYTES"
             echo "arm64_sha256=$ARM64_SHA256"
@@ -309,17 +397,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: InfinityCode-Release-APK
-          path: |
-            ${{ steps.package.outputs.arm64_path }}
-            ${{ steps.package.outputs.arm64_sha_path }}
-            ${{ steps.package.outputs.armv7_path }}
-            ${{ steps.package.outputs.armv7_sha_path }}
-            ${{ steps.package.outputs.latest_arm64_path }}
-            ${{ steps.package.outputs.latest_arm64_sha_path }}
-            ${{ steps.package.outputs.latest_legacy_arm64_path }}
-            ${{ steps.package.outputs.latest_legacy_arm64_sha_path }}
-            ${{ steps.package.outputs.latest_armv7_path }}
-            ${{ steps.package.outputs.latest_armv7_sha_path }}
+          path: ${{ steps.package.outputs.out_dir }}/*
           if-no-files-found: error
           retention-days: 30
 
@@ -330,18 +408,30 @@ jobs:
           TAG: ${{ steps.package.outputs.release_tag }}
           IS_ROLLING_LATEST: ${{ steps.package.outputs.is_rolling_latest }}
           IS_PRERELEASE: ${{ steps.package.outputs.is_prerelease }}
+          UNIVERSAL_PATH: ${{ steps.package.outputs.universal_path }}
+          UNIVERSAL_SHA_PATH: ${{ steps.package.outputs.universal_sha_path }}
           ARM64_PATH: ${{ steps.package.outputs.arm64_path }}
           ARM64_SHA_PATH: ${{ steps.package.outputs.arm64_sha_path }}
           ARMV7_PATH: ${{ steps.package.outputs.armv7_path }}
           ARMV7_SHA_PATH: ${{ steps.package.outputs.armv7_sha_path }}
+          LATEST_UNIVERSAL_PATH: ${{ steps.package.outputs.latest_universal_path }}
+          LATEST_UNIVERSAL_SHA_PATH: ${{ steps.package.outputs.latest_universal_sha_path }}
+          LATEST_LEGACY_UNIVERSAL_PATH: ${{ steps.package.outputs.latest_legacy_universal_path }}
+          LATEST_LEGACY_UNIVERSAL_SHA_PATH: ${{ steps.package.outputs.latest_legacy_universal_sha_path }}
+          UNIVERSAL_ALIAS_PATH: ${{ steps.package.outputs.universal_alias_path }}
+          UNIVERSAL_ALIAS_SHA_PATH: ${{ steps.package.outputs.universal_alias_sha_path }}
           LATEST_ARM64_PATH: ${{ steps.package.outputs.latest_arm64_path }}
           LATEST_ARM64_SHA_PATH: ${{ steps.package.outputs.latest_arm64_sha_path }}
-          LATEST_LEGACY_ARM64_PATH: ${{ steps.package.outputs.latest_legacy_arm64_path }}
-          LATEST_LEGACY_ARM64_SHA_PATH: ${{ steps.package.outputs.latest_legacy_arm64_sha_path }}
+          ARM64_ALIAS_PATH: ${{ steps.package.outputs.arm64_alias_path }}
+          ARM64_ALIAS_SHA_PATH: ${{ steps.package.outputs.arm64_alias_sha_path }}
           LATEST_ARMV7_PATH: ${{ steps.package.outputs.latest_armv7_path }}
           LATEST_ARMV7_SHA_PATH: ${{ steps.package.outputs.latest_armv7_sha_path }}
+          LATEST_LEGACY_ARMV7_PATH: ${{ steps.package.outputs.latest_legacy_armv7_path }}
+          LATEST_LEGACY_ARMV7_SHA_PATH: ${{ steps.package.outputs.latest_legacy_armv7_sha_path }}
+          UNIVERSAL_NAME: ${{ steps.package.outputs.universal_name }}
           ARM64_NAME: ${{ steps.package.outputs.arm64_name }}
           ARMV7_NAME: ${{ steps.package.outputs.armv7_name }}
+          UNIVERSAL_SHA256: ${{ steps.package.outputs.universal_sha256 }}
           ARM64_SHA256: ${{ steps.package.outputs.arm64_sha256 }}
           ARMV7_SHA256: ${{ steps.package.outputs.armv7_sha256 }}
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
@@ -357,9 +447,11 @@ jobs:
           NOTES_FILE="${{ runner.temp }}/release-notes.md"
           {
             printf 'Android Release APKs for **Infinity Code** (`com.infinitycode`, `%s`, commit `%s`).\n\n' "$TAG" "${GITHUB_SHA::7}"
-            printf -- '- **arm64-v8a APK**: `%s` (supported; R8 minified & resource-shrunk)\n' "$ARM64_NAME"
-            printf -- '- **armeabi-v7a APK**: `%s` (supported for Linux: Ubuntu armhf, Debian armhf and Alpine armv7 rootfs; terminal, editor and files work. The OpenCode agent is unavailable because OpenCode publishes no 32-bit ARM build.)\n' "$ARMV7_NAME"
+            printf -- '- **Universal APK (recommended — 64-bit & 32-bit)**: `%s` — installs and updates on both `arm64-v8a` and `armeabi-v7a` phones from one download. Generic aliases `InfinityCode-release.apk`, `InfinityCode-latest-release.apk` and `InfinityCode-universal-release.apk` point to this same universal build.\n' "$UNIVERSAL_NAME"
+            printf -- '- **arm64-v8a split APK**: `%s` (smaller download for 64-bit devices; full OpenCode local agent)\n' "$ARM64_NAME"
+            printf -- '- **armeabi-v7a split APK**: `%s` (smaller download for 32-bit devices; Linux + direct AI chat with Infinity Models, OpenAI-compatible and Anthropic-compatible BYOK providers, readable text attachments, image inputs, modes and custom agents. The OpenCode local agent remains 64-bit only.)\n' "$ARMV7_NAME"
             printf -- '- **Signing**: %s\n' "$SIGN_NOTE"
+            printf -- '- **Universal SHA-256**: `%s` (verify with `sha256sum -c %s.sha256`)\n' "$UNIVERSAL_SHA256" "$UNIVERSAL_NAME"
             printf -- '- **arm64-v8a SHA-256**: `%s` (verify with `sha256sum -c %s.sha256`)\n' "$ARM64_SHA256" "$ARM64_NAME"
             printf -- '- **armeabi-v7a SHA-256**: `%s` (verify with `sha256sum -c %s.sha256`)\n' "$ARMV7_SHA256" "$ARMV7_NAME"
           } > "$NOTES_FILE"
@@ -375,23 +467,26 @@ jobs:
             PRERELEASE_FLAG="--prerelease"
           fi
 
+          ASSETS=(
+            "$UNIVERSAL_PATH" "$UNIVERSAL_SHA_PATH" "$ARM64_PATH" "$ARM64_SHA_PATH" "$ARMV7_PATH" "$ARMV7_SHA_PATH"
+            "$LATEST_UNIVERSAL_PATH" "$LATEST_UNIVERSAL_SHA_PATH"
+            "$LATEST_LEGACY_UNIVERSAL_PATH" "$LATEST_LEGACY_UNIVERSAL_SHA_PATH"
+            "$UNIVERSAL_ALIAS_PATH" "$UNIVERSAL_ALIAS_SHA_PATH"
+            "$LATEST_ARM64_PATH" "$LATEST_ARM64_SHA_PATH"
+            "$ARM64_ALIAS_PATH" "$ARM64_ALIAS_SHA_PATH"
+            "$LATEST_ARMV7_PATH" "$LATEST_ARMV7_SHA_PATH"
+            "$LATEST_LEGACY_ARMV7_PATH" "$LATEST_LEGACY_ARMV7_SHA_PATH"
+          )
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             if [ "$IS_ROLLING_LATEST" = "true" ]; then
               git tag -f "$TAG" "$GITHUB_SHA"
               git push -f origin "refs/tags/$TAG" || echo "::warning::Could not force-update tag $TAG; uploading assets to existing release."
             fi
-            gh release upload "$TAG" \
-              "$ARM64_PATH" "$ARM64_SHA_PATH" "$ARMV7_PATH" "$ARMV7_SHA_PATH" \
-              "$LATEST_ARM64_PATH" "$LATEST_ARM64_SHA_PATH" \
-              "$LATEST_LEGACY_ARM64_PATH" "$LATEST_LEGACY_ARM64_SHA_PATH" \
-              "$LATEST_ARMV7_PATH" "$LATEST_ARMV7_SHA_PATH" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" $PRERELEASE_FLAG
           else
-            gh release create "$TAG" \
-              "$ARM64_PATH" "$ARM64_SHA_PATH" "$ARMV7_PATH" "$ARMV7_SHA_PATH" \
-              "$LATEST_ARM64_PATH" "$LATEST_ARM64_SHA_PATH" \
-              "$LATEST_LEGACY_ARM64_PATH" "$LATEST_LEGACY_ARM64_SHA_PATH" \
-              "$LATEST_ARMV7_PATH" "$LATEST_ARMV7_SHA_PATH" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --target "$GITHUB_SHA" \
               --title "$TITLE" \
               --notes-file "$NOTES_FILE" \
@@ -401,12 +496,17 @@ jobs:
       - name: Write workflow summary
         if: always()
         env:
+          UNIVERSAL_NAME: ${{ steps.package.outputs.universal_name }}
+          UNIVERSAL_BYTES: ${{ steps.package.outputs.universal_bytes }}
+          UNIVERSAL_SHA256: ${{ steps.package.outputs.universal_sha256 }}
           ARM64_NAME: ${{ steps.package.outputs.arm64_name }}
           ARM64_BYTES: ${{ steps.package.outputs.arm64_bytes }}
           ARM64_SHA256: ${{ steps.package.outputs.arm64_sha256 }}
           ARMV7_NAME: ${{ steps.package.outputs.armv7_name }}
           ARMV7_BYTES: ${{ steps.package.outputs.armv7_bytes }}
           ARMV7_SHA256: ${{ steps.package.outputs.armv7_sha256 }}
+          VERSION_NAME: ${{ steps.verify.outputs.version_name }}
+          VERSION_CODE: ${{ steps.verify.outputs.version_code }}
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
           SHOULD_PUBLISH: ${{ steps.package.outputs.should_publish }}
@@ -416,8 +516,10 @@ jobs:
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
-            echo "| **arm64 APK** | \`${ARM64_NAME:-build failed}\` (\`${ARM64_BYTES:-n/a}\` bytes, SHA-256 \`${ARM64_SHA256:-n/a}\`) |"
-            echo "| **armeabi-v7a APK** | \`${ARMV7_NAME:-build failed}\` (\`${ARMV7_BYTES:-n/a}\` bytes, SHA-256 \`${ARMV7_SHA256:-n/a}\`; Linux supported, OpenCode agent unavailable) |"
+            echo "| **Version** | \`${VERSION_NAME:-n/a}\` (\`${VERSION_CODE:-n/a}\`) |"
+            echo "| **Universal APK (64-bit + 32-bit)** | \`${UNIVERSAL_NAME:-build failed}\` (\`${UNIVERSAL_BYTES:-n/a}\` bytes, SHA-256 \`${UNIVERSAL_SHA256:-n/a}\`) |"
+            echo "| **arm64-v8a APK** | \`${ARM64_NAME:-build failed}\` (\`${ARM64_BYTES:-n/a}\` bytes, SHA-256 \`${ARM64_SHA256:-n/a}\`) |"
+            echo "| **armeabi-v7a APK** | \`${ARMV7_NAME:-build failed}\` (\`${ARMV7_BYTES:-n/a}\` bytes, SHA-256 \`${ARMV7_SHA256:-n/a}\`; Linux + direct AI chat, OpenCode agent 64-bit only) |"
             echo "| **Signing Mode** | \`${SIGNING_MODE:-n/a}\` |"
             echo "| **GitHub Release** | \`${SHOULD_PUBLISH:-false}\` (tag: \`${RELEASE_TAG:-n/a}\`) |"
           } >> "$GITHUB_STEP_SUMMARY"

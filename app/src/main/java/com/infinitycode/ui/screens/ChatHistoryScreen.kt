@@ -185,6 +185,7 @@ fun ChatHistoryScreen(
     onStartOpenCodeServer: () -> Unit,
     onOpenProviderSetup: () -> Unit,
     onForkChat: (sourceLocalId: String, customTitle: String) -> Unit = { _, _ -> },
+    directChatMode: Boolean = false,
 ) {
     var chatToRename by remember { mutableStateOf<ChatSearchHit?>(null) }
     var chatToFork by remember { mutableStateOf<ChatSearchHit?>(null) }
@@ -204,10 +205,15 @@ fun ChatHistoryScreen(
     chatToFork?.let { target ->
         ForkChatDialog(
             defaultTitle = ChatRepository.defaultForkTitle(target.title),
-            subtitle = if (target.isArchived) {
-                "Creates a new active chat copied from this archived conversation with a fresh OpenCode session. The original archived chat stays untouched."
-            } else {
-                "Creates a new independent chat copied from the latest message with a fresh OpenCode session. The original chat stays untouched."
+            subtitle = when {
+                target.isArchived && directChatMode ->
+                    "Creates a new active chat copied from this archived conversation. The original archived chat stays untouched."
+                target.isArchived ->
+                    "Creates a new active chat copied from this archived conversation with a fresh OpenCode session. The original archived chat stays untouched."
+                directChatMode ->
+                    "Creates a new independent chat copied from the latest message. The original chat stays untouched."
+                else ->
+                    "Creates a new independent chat copied from the latest message with a fresh OpenCode session. The original chat stays untouched."
             },
             onDismiss = { chatToFork = null },
             onConfirm = { editedTitle ->
@@ -223,7 +229,11 @@ fun ChatHistoryScreen(
             title = { Text("Delete chat?") },
             text = {
                 Text(
-                    "\"${target.title}\" and its local messages will be permanently deleted, and its OpenCode session will be removed."
+                    if (directChatMode) {
+                        "\"${target.title}\" and its local messages will be permanently deleted."
+                    } else {
+                        "\"${target.title}\" and its local messages will be permanently deleted, and its OpenCode session will be removed."
+                    }
                 )
             },
             confirmButton = {
@@ -390,8 +400,9 @@ fun ChatHistoryScreen(
                     }
                 }
 
-                // Contextual runtime banners (OpenCode stopped / No provider configured)
-                if (!runtimeHealth.isServerAlive) {
+                // Contextual runtime banners (OpenCode stopped / No provider configured).
+                // 32-bit direct chat mode does not depend on the local OpenCode server.
+                if (!directChatMode && !runtimeHealth.isServerAlive) {
                     Spacer(modifier = Modifier.height(8.dp))
                     HistoryStatusBanner(
                         text = "OpenCode server is stopped. You can read saved chats now or start OpenCode to continue messaging.",
@@ -487,6 +498,8 @@ fun ChatHistoryScreen(
                                 Text(
                                     text = if (isSearching) {
                                         "Try another keyword from a chat title or message."
+                                    } else if (directChatMode) {
+                                        "Start a new AI chat and your conversation will appear here."
                                     } else {
                                         "Start a new chat with OpenCode and your conversation will appear here."
                                     },
@@ -865,7 +878,7 @@ private fun RenameChatDialog(
 @Composable
 internal fun ForkChatDialog(
     defaultTitle: String,
-    subtitle: String = "Creates a new independent chat with a fresh OpenCode session. The original chat stays untouched.",
+    subtitle: String = "Creates a new independent chat. The original chat stays untouched.",
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {

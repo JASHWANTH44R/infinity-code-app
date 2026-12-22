@@ -234,7 +234,7 @@ internal fun ComposerAttachmentBottomSheet(
 
                         if (customAgents.isEmpty()) {
                             Text(
-                                text = "Create reusable OpenCode personas with custom instructions.",
+                                text = "Create reusable personas with custom instructions.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),

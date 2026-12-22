@@ -3,6 +3,19 @@
 All notable changes to **Infinity Code (Android)** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.42] - 2026-12-22
+
+### Added
+- Universal production-signed APK containing both `arm64-v8a` and `armeabi-v7a` native libraries, so one download from the admin panel updates both 64-bit and 32-bit ARM phones.
+- 32-bit direct AI chat now reads attached text files, sends images to vision-capable models, honours Mode / Custom Agents / permission preferences as a system prompt, supports Anthropic-compatible providers, and enforces the configured model response timeout.
+- Release workflow now verifies the production signing certificate, version code/name, and both ABIs in the universal and split APKs.
+
+### Fixed
+- 32-bit phones no longer lose local-only features: New chat, Chats/History, chat overflow actions (Fork, Rename, Share, Export, Plan mode, Delete), response timeout, floating chat bubble and Model Settings are available again.
+- Opening a saved chat on 32-bit no longer shows a false "OpenCode session missing" banner, and history/fork/delete copy no longer mentions OpenCode in direct-chat mode.
+- OpenCode-only tools (OpenCode Manager, MCP Servers, REA, Plugin Manager, server slash commands) stay visible on 32-bit as disabled rows with a clear "64-bit only" badge instead of silently disappearing.
+- Provider connection testing and saving no longer wait for or mention the unavailable local OpenCode server on 32-bit devices.
+
 ## [1.0.41] - 2026-12-22
 
 ### Security

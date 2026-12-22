@@ -293,8 +293,8 @@ fun HomeChatScreen(
     var selectTextMessage by remember { mutableStateOf<ChatMessageEntity?>(null) }
     var messageToFork by remember { mutableStateOf<ChatMessageEntity?>(null) }
 
-    LaunchedEffect(openCommandsNonce) {
-        if (openCommandsNonce > 0) {
+    LaunchedEffect(openCommandsNonce, directChatMode) {
+        if (openCommandsNonce > 0 && !directChatMode) {
             showSlashPaletteDialog = true
             if (chatState.availableCommands.isEmpty() && !chatState.isLoadingCommands) {
                 onRefreshSlashCommands()
@@ -516,7 +516,7 @@ fun HomeChatScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "The local OpenCode agent needs a 64-bit ARM device. AI chat still works here with Infinity Models (admin-provided) and OpenAI-compatible BYOK providers; terminal, editor, files and Git remain available.",
+                            text = "The local OpenCode agent needs a 64-bit ARM device. AI chat still works here with Infinity Models, OpenAI-compatible and Anthropic-compatible BYOK providers — including readable text files, images, modes and custom agents. Terminal, editor, files and Git remain available.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -573,7 +573,11 @@ fun HomeChatScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Describe an idea, write code, debug a project,\nor ask the agent to build something.",
+                        text = if (directChatMode) {
+                            "Describe an idea, write code, or debug a project.\nAttach text files and images for deeper answers."
+                        } else {
+                            "Describe an idea, write code, debug a project,\nor ask the agent to build something."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -643,7 +647,11 @@ fun HomeChatScreen(
                         item(key = "session_missing_banner") {
                             SessionMissingBanner(
                                 message = chatState.missingSessionMessage
-                                    ?: "OpenCode session is no longer available on the server.",
+                                    ?: if (directChatMode) {
+                                        "This chat's session is no longer available."
+                                    } else {
+                                        "OpenCode session is no longer available on the server."
+                                    },
                                 isBusy = chatState.isCreatingSession,
                                 onContinueInNewSession = onContinueInNewSession,
                             )
@@ -853,7 +861,7 @@ fun HomeChatScreen(
         )
     }
 
-    if (showSlashPaletteDialog) {
+    if (showSlashPaletteDialog && !directChatMode) {
         SlashCommandPaletteDialog(
             commands = chatState.availableCommands,
             isLoading = chatState.isLoadingCommands,
@@ -893,7 +901,11 @@ fun HomeChatScreen(
             defaultTitle = com.infinitycode.data.ChatRepository.defaultForkTitle(
                 chatState.activeSession?.title ?: "New chat"
             ),
-            subtitle = "Copies messages up to this point into a new chat with a fresh OpenCode session. The original chat stays untouched.",
+            subtitle = if (directChatMode) {
+                "Copies messages up to this point into a new chat. The original chat stays untouched."
+            } else {
+                "Copies messages up to this point into a new chat with a fresh OpenCode session. The original chat stays untouched."
+            },
             onDismiss = { messageToFork = null },
             onConfirm = { editedTitle ->
                 messageToFork = null

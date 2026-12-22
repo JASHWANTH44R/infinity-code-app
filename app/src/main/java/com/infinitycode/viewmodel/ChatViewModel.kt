@@ -31,7 +31,9 @@ import com.infinitycode.data.db.ProviderType
 import com.infinitycode.engine.DirectChatClient
 import com.infinitycode.engine.DirectChatEndpoint
 import com.infinitycode.engine.DirectChatEvent
+import com.infinitycode.engine.DirectChatImage
 import com.infinitycode.engine.DirectChatMessage
+import com.infinitycode.engine.OpenCodeAttachment
 import com.infinitycode.engine.OpenCodeClient
 import com.infinitycode.engine.OpenCodeSessionLookup
 import com.infinitycode.engine.OpenCodeSessionResult
@@ -64,6 +66,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,6 +83,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -632,6 +636,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 isServerAlive = h.isServerAlive,
                                 lastCatalogError = state.catalogError,
                                 isRefreshing = state.isRefreshing,
+                                directChatMode = !DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported,
                             )
                         } else null,
                     )
@@ -745,6 +750,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             isServerAlive = health.isServerAlive,
                             lastCatalogError = st.catalogError,
                             isRefreshing = st.isRefreshing,
+                            directChatMode = !DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported,
                         )
                         if (nextReason == st.emptyReason) st else st.copy(emptyReason = nextReason)
                     }
@@ -1347,6 +1353,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun executeSlashCommand(command: com.infinitycode.engine.OpenCodeCommand, arguments: String = "") {
+        if (isDirectChatMode()) {
+            _chatUiState.update {
+                it.copy(errorMessage = "Server slash commands require the OpenCode local agent (64-bit ARM only).")
+            }
+            return
+        }
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
         if (!health.isServerAlive) {
             _chatUiState.update {
@@ -1522,7 +1534,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepo.setActiveChatLocalId("")
             if (eagerCreateRemoteSession) {
                 val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
-                if (health.isServerAlive) {
+                if (!isDirectChatMode() && health.isServerAlive) {
                     val provider = resolveSelectedProvider()
                     val password = prefsRepo.ensureServerPassword()
                     if (provider != null) {
@@ -1614,6 +1626,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 } else state
             }
             recomputeActiveModelBadge()
+            // 32-bit direct chat keeps every message locally and has no OpenCode remote session,
+            // so there is nothing to verify or mark as missing on the server.
+            if (isDirectChatMode()) {
+                updateChatTurnUi(localId) {
+                    it.copy(isSessionMissingOnServer = false, missingSessionMessage = null)
+                }
+                if (_activeChatId.value == localId && !_chatUiState.value.isStreaming) drainQueuedPrompt()
+                return@launch
+            }
             val remoteId = session.openCodeSessionId
             val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
             if (remoteId.isNullOrBlank()) {
@@ -1662,6 +1683,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val chatSnapshot = _chatUiState.value
         val currentSession = chatSnapshot.activeSession ?: return
         viewModelScope.launch {
+            if (isDirectChatMode()) {
+                updateChatTurnUi(currentSession.localId) {
+                    it.copy(
+                        isSessionMissingOnServer = false,
+                        missingSessionMessage = null,
+                        isCreatingSession = false,
+                    )
+                }
+                if (_activeChatId.value == currentSession.localId && !_chatUiState.value.isStreaming) {
+                    drainQueuedPrompt()
+                }
+                return@launch
+            }
             val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
             if (!health.isServerAlive) {
                 _chatUiState.update { state ->
@@ -1811,10 +1845,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val projectDirectoryAtDispatch = chatSnapshot.activeSession?.projectPath ?: activeProjectDirectory
         refreshConnectivity()
+        val directMode = isDirectChatMode()
         if (!_chatUiState.value.isOnline) {
             _chatUiState.update {
                 it.copy(
-                    errorMessage = "Device is offline. Reconnect to the internet so OpenCode can reach your AI provider.",
+                    errorMessage = if (directMode) {
+                        "Device is offline. Reconnect to the internet to chat with your AI provider."
+                    } else {
+                        "Device is offline. Reconnect to the internet so OpenCode can reach your AI provider."
+                    },
                     canRetryLastPrompt = false,
                 )
             }
@@ -1822,7 +1861,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
-        val directMode = isDirectChatMode()
         if (!directMode && !health.isServerAlive) {
             _chatUiState.update {
                 it.copy(
@@ -1857,7 +1895,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         launchTurn(chatSnapshot) {
             val target = resolveActiveModelTarget(chatSnapshot)
             if (target == null) {
-                val error = "No model selected yet. Pick a free OpenCode model or connect an AI provider key."
+                val error = if (directMode) {
+                    "No model selected yet. Pick an Infinity Models model or connect an AI provider key in Model Settings."
+                } else {
+                    "No model selected yet. Pick a free OpenCode model or connect an AI provider key."
+                }
                 updateUiForChatSnapshot(chatSnapshot) {
                     it.copy(isStreaming = false, streamingStatus = "", errorMessage = error, canRetryLastPrompt = false)
                 }
@@ -1888,7 +1930,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 canRetryLastPrompt = false,
                 isStreaming = true,
                 streamingText = "",
-                streamingStatus = "Retrying via OpenCode…",
+                streamingStatus = if (isDirectChatMode()) "Retrying…" else "Retrying via OpenCode…",
             )
         }
         launchTurn(chatSnapshot) {
@@ -2372,25 +2414,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val saved = target.savedProvider ?: throw java.io.IOException(
             "This model needs the OpenCode agent, which isn't available on 32-bit ARM phones. " +
-                "Select an Infinity Models model or connect an OpenAI-compatible provider key.",
+                "Select an Infinity Models model or connect an OpenAI-compatible or Anthropic-compatible provider key.",
         )
         val type = saved.providerType
-        if (type == ProviderType.ANTHROPIC || type == ProviderType.ANTHROPIC_COMPATIBLE) {
-            throw java.io.IOException(
-                "32-bit direct chat supports Infinity Models and OpenAI-compatible providers. " +
-                    "Anthropic-compatible providers require the 64-bit OpenCode agent.",
-            )
-        }
         val base = saved.baseUrl.trim().ifBlank { type.defaultBaseUrl }.trimEnd('/')
         if (base.isBlank()) throw java.io.IOException("Provider base URL is missing.")
+        val apiKey = runCatching { providerRepo.decryptApiKey(saved) }.getOrDefault("")
+        if (type.requiresApiKey && apiKey.isBlank()) {
+            throw java.io.IOException("Provider API key is missing. Add it in Providers.")
+        }
+        if (type == ProviderType.ANTHROPIC || type == ProviderType.ANTHROPIC_COMPATIBLE) {
+            val effectiveBase = when {
+                type == ProviderType.ANTHROPIC && !base.endsWith("/v1") -> "$base/v1"
+                else -> base
+            }
+            val messagesUrl = if (effectiveBase.endsWith("/messages")) {
+                effectiveBase
+            } else {
+                "$effectiveBase/messages"
+            }
+            return DirectChatEndpoint.Anthropic(
+                modelId = target.modelId,
+                messagesUrl = messagesUrl,
+                apiKey = apiKey,
+            )
+        }
         val effectiveBase = if (type == ProviderType.GEMINI && base.endsWith("/v1beta")) {
             "$base/openai"
         } else {
             base
-        }
-        val apiKey = runCatching { providerRepo.decryptApiKey(saved) }.getOrDefault("")
-        if (type.requiresApiKey && apiKey.isBlank()) {
-            throw java.io.IOException("Provider API key is missing. Add it in Providers.")
         }
         return DirectChatEndpoint.OpenAiCompatible(
             modelId = target.modelId,
@@ -2409,11 +2461,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val draftToken = chatSnapshot.pendingDraftToken
         val currentTurnJob = currentCoroutineContext()[Job]
+        val attachmentNames = attachments.joinToString(", ") { it.name }
         var localSession = chatSnapshot.activeSession
         if (localSession == null) {
             localSession = chatRepo.createSession(
                 openCodeSessionId = null,
-                title = ChatRepository.deriveAutoTitle(prompt),
+                title = ChatRepository.deriveAutoTitle(prompt.ifBlank { attachmentNames }),
                 projectName = chatSnapshot.pendingProjectName,
                 projectPath = projectDirectory,
                 providerId = target.savedProvider?.id ?: target.openCodeProviderId,
@@ -2458,17 +2511,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val capturedLocalId = localSession.localId
-        val attachmentNames = attachments.joinToString(", ") { it.name }
-        val effectivePrompt = if (attachmentNames.isNotBlank()) {
-            "$prompt\n\nAttached files (not readable by direct 32-bit chat): $attachmentNames"
-        } else {
-            prompt
-        }
         if (persistUserMessage) {
             chatRepo.appendMessage(
                 chatLocalId = capturedLocalId,
                 role = MessageRole.USER,
-                content = effectivePrompt,
+                content = prompt,
                 attachmentNames = attachmentNames,
             )
         }
@@ -2480,7 +2527,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 streamingText = "",
                 streamingReasoning = "",
                 reasoningStartedAtMs = null,
-                streamingStatus = "Connecting to AI…",
+                streamingStatus = if (attachments.isNotEmpty()) "Reading attachments…" else "Connecting to AI…",
                 errorMessage = null,
                 canRetryLastPrompt = false,
                 pendingPermission = null,
@@ -2501,14 +2548,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     canRetryLastPrompt = true,
                 )
             }
+            activeStreamJobs.remove(capturedLocalId)
             drainQueuedPrompt()
             return
         }
 
-        val history = runCatching { chatRepo.getMessages(capturedLocalId) }.getOrDefault(emptyList())
+        val readAttachments: List<OpenCodeAttachment> = if (attachments.isEmpty()) {
+            emptyList()
+        } else {
+            withTimeoutOrNull(15_000L) {
+                withContext(Dispatchers.IO) {
+                    providerSyncDelegate.readAttachmentsSafely(attachments, maxImageBytes = 900_000)
+                }
+            } ?: run {
+                EnvironmentCoordinator.appendLog(
+                    "CHAT",
+                    "Direct chat attachment read timed out; sending the prompt without attachments.",
+                    isError = true,
+                )
+                emptyList()
+            }
+        }
+        val attachmentContext = DirectChatPayload.buildAttachmentContext(readAttachments)
+        val enrichedPrompt = DirectChatPayload.mergePrompt(prompt, attachmentContext.promptSuffix)
+
+        val activeCustomAgent = chatSnapshot.customAgents.firstOrNull {
+            it.id == chatSnapshot.selectedCustomAgentId
+        }
+        val systemPrompt = DirectChatPayload.buildSystemPrompt(
+            mode = chatSnapshot.agentMode,
+            customAgent = activeCustomAgent,
+            policy = chatSnapshot.permissionPolicy,
+        )
+        val historyMessages = runCatching { chatRepo.getMessages(capturedLocalId) }.getOrDefault(emptyList())
             .filter { msg ->
                 (msg.messageRole == MessageRole.USER || msg.messageRole == MessageRole.ASSISTANT) &&
-                    !msg.isError && msg.content.isNotBlank()
+                    !msg.isError &&
+                    (msg.content.isNotBlank() ||
+                        (msg.messageRole == MessageRole.USER && msg.attachmentNames.isNotBlank()))
             }
             .takeLast(40)
             .map {
@@ -2517,8 +2594,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     content = it.content,
                 )
             }
-            .ifEmpty { listOf(DirectChatMessage("user", effectivePrompt)) }
+            .toMutableList()
+        val currentUserMessage = DirectChatMessage(
+            role = "user",
+            content = enrichedPrompt,
+            images = attachmentContext.images,
+        )
+        if (historyMessages.lastOrNull()?.role == "user") {
+            historyMessages[historyMessages.lastIndex] = currentUserMessage
+        } else {
+            historyMessages.add(currentUserMessage)
+        }
+        val requestMessages = buildList {
+            if (systemPrompt.isNotBlank()) add(DirectChatMessage("system", systemPrompt))
+            addAll(historyMessages)
+        }
+        updateChatTurnUi(capturedLocalId) { it.copy(streamingStatus = "Connecting to AI…") }
 
+        val timeoutSec = prefsRepo.getSnapshot().responseTimeoutSec
+        val stream = directChatClient.stream(endpoint, requestMessages).let { source ->
+            if (timeoutSec > 0) source.timeout(timeoutSec * 1000L) else source
+        }
         val text = StringBuilder()
         val reasoning = StringBuilder()
         var inputTokens: Long? = null
@@ -2526,7 +2622,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         var failedMessage: String? = null
         var completed = false
         try {
-            directChatClient.stream(endpoint, history).collect { event ->
+            stream.collect { event ->
                 when (event) {
                     is DirectChatEvent.TextDelta -> {
                         text.append(event.delta)
@@ -2550,6 +2646,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            failedMessage = "The model stopped responding for ${timeoutSec}s. Try again later or pick another model."
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -3749,9 +3847,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ?: ChatRepository.defaultForkTitle(source.title)
 
             // Always create a BRAND-NEW OpenCode session when the server is alive; NEVER reuse source.openCodeSessionId.
+            // 32-bit direct chat is local-only and never talks to an OpenCode server.
             var freshRemoteSessionId: String? = null
             val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
-            if (health.isServerAlive) {
+            if (!isDirectChatMode() && health.isServerAlive) {
                 val provider = resolveSelectedProvider()
                 val password = prefsRepo.ensureServerPassword()
                 if (provider != null) {

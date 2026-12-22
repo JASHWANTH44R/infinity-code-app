@@ -33,8 +33,8 @@ android {
     applicationId = "com.infinitycode"
     minSdk = 24
     targetSdk = 36
-    versionCode = 41
-    versionName = "1.0.41"
+    versionCode = 42
+    versionName = "1.0.42"
 
     buildConfigField("String", "FIRESTORE_PROJECT_ID", "\"infinitycode-30a61\"")
     buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrlValue))
@@ -44,14 +44,15 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  // Per-ABI release APKs when requested (-PabiSplits=true); the default debug/release build stays
-  // universal so emulator and single-file testing are unaffected.
+  // Per-ABI release APKs plus a universal APK when requested (-PabiSplits=true); the default
+  // debug/release build stays universal so emulator, single-file testing and 32/64-bit update
+  // downloads all use one APK containing both ARM architectures.
   splits {
     abi {
       isEnable = project.findProperty("abiSplits") == "true"
       reset()
       include("arm64-v8a", "armeabi-v7a")
-      isUniversalApk = false
+      isUniversalApk = true
     }
   }
 

@@ -923,6 +923,7 @@ fun InfinityCodeApp(
                 onOpenProviderSetupForModel = { pid, pname ->
                     navController.navigate(Routes.providerSetup(pid, pname))
                 },
+                directChatMode = !com.infinitycode.model.DeviceArch.fromSupportedAbis(android.os.Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported,
             )
         }
 
@@ -1173,6 +1174,7 @@ fun InfinityCodeApp(
                 runtimeHealth = runtimeHealth,
                 hasConfiguredProvider = providerState.providers.isNotEmpty() ||
                     modelCatalogState.models.any { ModelCatalogRepository.isUsableNow(it, providerState.providers) },
+                directChatMode = !com.infinitycode.model.DeviceArch.fromSupportedAbis(android.os.Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported,
                 onBack = { navController.popBackStack() },
                 onNewChat = {
                     chatViewModel.startNewChat(eagerCreateRemoteSession = true)

@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import com.infinitycode.data.InstallPreferencesRepository
 import com.infinitycode.data.ModelCatalogRepository
 import com.infinitycode.data.ProviderInput
@@ -17,6 +18,7 @@ import com.infinitycode.included.INCLUDED_PROVIDER_DISPLAY_NAME
 import com.infinitycode.included.INCLUDED_PROVIDER_ID
 import com.infinitycode.included.IncludedModels
 import com.infinitycode.included.IncludedModelsManager
+import com.infinitycode.model.DeviceArch
 import com.infinitycode.model.LinuxDistro
 import com.infinitycode.security.LogRedactor
 import com.infinitycode.security.ProviderUrlValidator
@@ -87,6 +89,7 @@ internal class ChatProviderSyncDelegate(
         }
         val health = EnvironmentCoordinator.sessionState.value.runtimeHealth
         val password = prefsRepo.ensureServerPassword()
+        val directOnly = !DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported
         val result = openCodeClient.testProviderConnection(
             type = input.type,
             apiKey = keyToTest,
@@ -94,6 +97,7 @@ internal class ChatProviderSyncDelegate(
             modelId = input.modelId,
             openCodePort = health.port,
             openCodePassword = password,
+            includeOpenCodeStatus = !directOnly,
         )
         if (input.id != null) {
             providerRepo.recordTestResult(input.id, result.summary)
@@ -135,6 +139,22 @@ internal class ChatProviderSyncDelegate(
                     selectedCatalogModelId = null,
                     errorMessage = null,
                 )
+            }
+
+            // 32-bit ARM devices use direct chat (no OpenCode agent). The provider is ready as
+            // soon as it is saved locally, so skip OpenCode credential sync/pending messaging.
+            if (!DeviceArch.fromSupportedAbis(Build.SUPPORTED_ABIS.toList()).isOpenCodeSupported) {
+                providerRepo.markSynced(saved.id)
+                EnvironmentCoordinator.appendLog("PROVIDERS", "Saved provider ${saved.name} (${saved.modelId}) for direct chat.")
+                providerUiState.update {
+                    it.copy(
+                        isSaving = false,
+                        statusBanner = "Saved ${saved.name} (${saved.modelId}) — ready for direct chat.",
+                        errorMessage = null,
+                    )
+                }
+                onSaved()
+                return
             }
 
             if (!health.isServerAlive) {
@@ -559,9 +579,11 @@ internal class ChatProviderSyncDelegate(
         }
     }
 
-    suspend fun readAttachmentsSafely(items: List<ComposerAttachment>): List<OpenCodeAttachment> =
+    suspend fun readAttachmentsSafely(
+        items: List<ComposerAttachment>,
+        maxImageBytes: Int = 2_500_000,
+    ): List<OpenCodeAttachment> =
         withContext(Dispatchers.IO) {
-            val maxImageBytes = 2_500_000
             val maxNonImageBytes = 4 * 1024 * 1024
             val maxRawImageReadBytes = 16 * 1024 * 1024
             items.mapNotNull { item ->

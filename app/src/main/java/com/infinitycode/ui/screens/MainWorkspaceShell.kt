@@ -361,30 +361,28 @@ fun MainWorkspaceShell(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    if (openCodeSupported) {
-                        NavigationDrawerItem(
-                            label = { Text("New chat") },
-                            selected = false,
-                            icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                selectedTab = WorkspaceTab.HOME
-                                onNewChat()
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_new_chat_item"),
-                        )
+                    NavigationDrawerItem(
+                        label = { Text("New chat") },
+                        selected = false,
+                        icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            selectedTab = WorkspaceTab.HOME
+                            onNewChat()
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_new_chat_item"),
+                    )
 
-                        NavigationDrawerItem(
-                            label = { Text("Chats") },
-                            selected = false,
-                            icon = { Icon(Icons.Rounded.Forum, contentDescription = null) },
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                onOpenChatHistory()
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_chats_history_item"),
-                        )
-                    }
+                    NavigationDrawerItem(
+                        label = { Text("Chats") },
+                        selected = false,
+                        icon = { Icon(Icons.Rounded.Forum, contentDescription = null) },
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenChatHistory()
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp).height(48.dp).testTag("drawer_chats_history_item"),
+                    )
 
                     NavigationDrawerItem(
                         label = { Text("File Manager") },
@@ -560,7 +558,6 @@ fun MainWorkspaceShell(
                                 ) {
                                     Icon(Icons.Rounded.Code, contentDescription = "Open code editor")
                                 }
-                                if (openCodeSupported) {
                                 IconButton(
                                     onClick = onNewChat,
                                     modifier = Modifier
@@ -584,15 +581,19 @@ fun MainWorkspaceShell(
                                     ) {
                                         val hasSession = chatState.activeSession != null
                                         val hasMessages = chatState.messages.isNotEmpty()
-                                        DropdownMenuItem(
-                                            text = { Text("Commands") },
-                                            leadingIcon = { Icon(Icons.Rounded.Terminal, contentDescription = null) },
-                                            onClick = {
-                                                showChatOverflowMenu = false
-                                                openCommandsNonce++
-                                            },
-                                            modifier = Modifier.testTag("home_overflow_commands"),
-                                        )
+                                        // Slash commands are executed by the local OpenCode server, which
+                                        // only exists on 64-bit ARM. Everything else works in both modes.
+                                        if (openCodeSupported) {
+                                            DropdownMenuItem(
+                                                text = { Text("Commands") },
+                                                leadingIcon = { Icon(Icons.Rounded.Terminal, contentDescription = null) },
+                                                onClick = {
+                                                    showChatOverflowMenu = false
+                                                    openCommandsNonce++
+                                                },
+                                                modifier = Modifier.testTag("home_overflow_commands"),
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text("Fork from here") },
                                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null) },
@@ -683,7 +684,6 @@ fun MainWorkspaceShell(
                                             modifier = Modifier.testTag("home_overflow_delete"),
                                         )
                                     }
-                                }
                                 }
                             }
                             WorkspaceTab.PROJECTS -> {
@@ -979,7 +979,11 @@ fun MainWorkspaceShell(
     if (showForkSessionDialog && activeSessionForDialogs != null) {
         ForkChatDialog(
             defaultTitle = com.infinitycode.data.ChatRepository.defaultForkTitle(activeSessionForDialogs.title),
-            subtitle = "Creates a new independent chat copied from the latest message with a fresh OpenCode session. The original chat stays untouched.",
+            subtitle = if (openCodeSupported) {
+                "Creates a new independent chat copied from the latest message with a fresh OpenCode session. The original chat stays untouched."
+            } else {
+                "Creates a new independent chat copied from the latest message. The original chat stays untouched."
+            },
             onDismiss = { showForkSessionDialog = false },
             onConfirm = { editedTitle ->
                 showForkSessionDialog = false

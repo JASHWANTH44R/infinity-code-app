@@ -2166,6 +2166,7 @@ class OpenCodeClient(
         openCodePort: Int = DEFAULT_PORT,
         openCodeUsername: String = DEFAULT_USERNAME,
         openCodePassword: String = "",
+        includeOpenCodeStatus: Boolean = true,
     ): ProviderTestResult = withContext(Dispatchers.IO) {
         val effectiveBase = baseUrl.trim().ifBlank { type.defaultBaseUrl }.trimEnd('/')
         val urlCheck = ProviderUrlValidator.validateBaseUrl(effectiveBase)
@@ -2219,19 +2220,23 @@ class OpenCodeClient(
             providerProbe = executeModelsProbe(tagsReq)
         }
 
-        val openCodeHealth = checkHealth(openCodePort, openCodeUsername, openCodePassword)
-        val openCodeStatus = if (openCodeHealth.healthy) {
-            "OpenCode v${openCodeHealth.version ?: "?"} ready on 127.0.0.1:$openCodePort"
-        } else {
-            "OpenCode server is not ready yet on 127.0.0.1:$openCodePort"
-        }
-
         val modelNote = if (modelId.isNotBlank()) "Model: $modelId" else "No model ID entered"
+        val detail = if (includeOpenCodeStatus) {
+            val openCodeHealth = checkHealth(openCodePort, openCodeUsername, openCodePassword)
+            val openCodeStatus = if (openCodeHealth.healthy) {
+                "OpenCode v${openCodeHealth.version ?: "?"} ready on 127.0.0.1:$openCodePort"
+            } else {
+                "OpenCode server is not ready yet on 127.0.0.1:$openCodePort"
+            }
+            "${providerProbe.third}\n$modelNote\n$openCodeStatus"
+        } else {
+            "${providerProbe.third}\n$modelNote\nDirect chat ready on this device"
+        }
         ProviderTestResult(
             success = providerProbe.first,
             httpCode = providerProbe.second,
             summary = if (providerProbe.first) "Connection succeeded" else "Connection failed",
-            detail = "${providerProbe.third}\n$modelNote\n$openCodeStatus",
+            detail = detail,
         )
     }
 

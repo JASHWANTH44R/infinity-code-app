@@ -1,17 +1,23 @@
 package com.infinitycode.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.infinitycode.data.ChatHistoryFilter
 import com.infinitycode.model.InstallSessionUiState
 import com.infinitycode.model.LinuxDistro
 import com.infinitycode.model.PersistedInstallState
 import com.infinitycode.model.RuntimeHealthState
+import com.infinitycode.ui.screens.ChatHistoryScreen
 import com.infinitycode.ui.screens.HomeChatScreen
 import com.infinitycode.ui.screens.SettingsAboutScreen
 import com.infinitycode.ui.theme.InfinityCodeTheme
 import com.infinitycode.viewmodel.ChatScreenUiState
+import com.infinitycode.viewmodel.HistoryScreenUiState
 import com.infinitycode.viewmodel.SettingsUiState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,7 +80,7 @@ class LinuxOnlyModeRobolectricTest {
     }
 
     @Test
-    fun settingsScreen_linuxOnlyHidesOpenCodeRowsAndKeepsLinuxEnvironment() {
+    fun settingsScreen_32bitKeepsLocalFeaturesEnabledAndDisablesOpenCodeOnlyTools() {
         composeRule.setContent {
             InfinityCodeTheme {
                 SettingsAboutScreen(
@@ -113,13 +119,49 @@ class LinuxOnlyModeRobolectricTest {
             }
         }
         composeRule.onNodeWithTag("settings_linux_only_note").assertExists()
-        composeRule.onNodeWithTag("settings_opencode_manager_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_model_settings_button").assertExists()
-        composeRule.onNodeWithTag("settings_mcp_servers_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_rea_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_plugin_manager_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_chat_history_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_timeout_0").assertDoesNotExist()
+        // OpenCode-only tools remain visible but disabled with a "64-bit only" badge.
+        composeRule.onNodeWithTag("settings_opencode_manager_button").assertExists().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_mcp_servers_button").assertExists().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_rea_button").assertExists().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_plugin_manager_button").assertExists().assertIsNotEnabled()
+        // Local-only features and direct-chat settings stay enabled on 32-bit devices.
+        composeRule.onNodeWithTag("settings_model_settings_button").assertExists().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_chat_history_button").assertExists().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_timeout_0").assertExists().assertIsEnabled()
         composeRule.onNodeWithTag("settings_linux_env_button").assertExists()
+    }
+
+    @Test
+    fun chatHistoryScreen_directChatModeHidesOpenCodeBannersAndUsesGenericCopy() {
+        composeRule.setContent {
+            InfinityCodeTheme {
+                ChatHistoryScreen(
+                    historyState = HistoryScreenUiState(
+                        isLoading = false,
+                        filter = ChatHistoryFilter.ALL,
+                        items = emptyList(),
+                    ),
+                    runtimeHealth = RuntimeHealthState(isServerAlive = false),
+                    hasConfiguredProvider = true,
+                    onBack = {},
+                    onNewChat = {},
+                    onOpenChat = {},
+                    onSearchChange = {},
+                    onFilterChange = {},
+                    onProjectFilterChange = {},
+                    onRenameChat = { _, _ -> },
+                    onArchiveChat = { _, _ -> },
+                    onDeleteChat = {},
+                    onRetryLoad = {},
+                    onStartOpenCodeServer = {},
+                    onOpenProviderSetup = {},
+                    directChatMode = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("history_opencode_stopped_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("history_no_provider_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("history_empty_state").assertIsDisplayed()
+        composeRule.onNodeWithText("Start a new AI chat and your conversation will appear here.").assertExists()
     }
 }

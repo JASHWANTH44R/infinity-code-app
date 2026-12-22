@@ -72,6 +72,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -487,46 +488,67 @@ fun SettingsAboutScreen(
                         }
                     }
                 }
-                if (openCodeSupported) {
+                // OpenCode-only features stay visible on 32-bit ARM so nothing silently
+                // disappears; they are disabled with an explicit "64-bit only" badge.
+                val needs64BitLabel = stringResource(R.string.linux_only_needs_64bit)
+                val needs64BitSubtitle = stringResource(R.string.linux_only_needs_64bit_subtitle)
                 SettingsNavRow(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "OpenCode Manager",
-                    subtitle = openCodeSubtitle,
+                    subtitle = if (openCodeSupported) openCodeSubtitle else needs64BitSubtitle,
                     tag = "settings_opencode_manager_button",
                     onClick = onOpenOpenCodeManager,
+                    enabled = openCodeSupported,
+                    trailingText = if (openCodeSupported) null else needs64BitLabel,
                 )
                 SettingsNavRow(
                     icon = Icons.Rounded.Hub,
                     title = stringResource(R.string.settings_mcp_servers),
-                    subtitle = stringResource(R.string.settings_mcp_servers_subtitle),
+                    subtitle = if (openCodeSupported) {
+                        stringResource(R.string.settings_mcp_servers_subtitle)
+                    } else {
+                        needs64BitSubtitle
+                    },
                     tag = "settings_mcp_servers_button",
                     onClick = onOpenMcpServers,
-                    trailingText = mcpServerCount?.let {
-                        pluralStringResource(R.plurals.mcp_server_count, it, it)
+                    enabled = openCodeSupported,
+                    trailingText = if (openCodeSupported) {
+                        mcpServerCount?.let {
+                            pluralStringResource(R.plurals.mcp_server_count, it, it)
+                        }
+                    } else {
+                        needs64BitLabel
                     },
-                    showChevron = true,
+                    showChevron = openCodeSupported,
                 )
                 SettingsNavRow(
                     icon = Icons.Rounded.Science,
                     title = stringResource(R.string.rea_title),
-                    subtitle = when {
-                        "craft" in persistedState.reaInstalledComponents ->
-                            stringResource(R.string.rea_status_both)
-                        "rea" in persistedState.reaInstalledComponents ->
-                            stringResource(R.string.rea_status_rea, "7.1.0")
-                        else -> stringResource(R.string.rea_status_not_installed)
+                    subtitle = if (!openCodeSupported) {
+                        needs64BitSubtitle
+                    } else {
+                        when {
+                            "craft" in persistedState.reaInstalledComponents ->
+                                stringResource(R.string.rea_status_both)
+                            "rea" in persistedState.reaInstalledComponents ->
+                                stringResource(R.string.rea_status_rea, "7.1.0")
+                            else -> stringResource(R.string.rea_status_not_installed)
+                        }
                     },
                     tag = "settings_rea_button",
                     onClick = onOpenRea,
+                    enabled = openCodeSupported,
+                    trailingText = if (openCodeSupported) null else needs64BitLabel,
                 )
                 SettingsNavRow(
                     icon = Icons.Rounded.Extension,
                     title = "Plugin Manager",
-                    subtitle = pluginSubtitle,
+                    subtitle = if (openCodeSupported) pluginSubtitle else needs64BitSubtitle,
                     tag = "settings_plugin_manager_button",
                     onClick = onOpenPluginManager,
+                    enabled = openCodeSupported,
+                    trailingText = if (openCodeSupported) null else needs64BitLabel,
                 )
-                }
                 // Model Settings stays available on 32-bit ARM too: direct chat mode can select
                 // Infinity Models / saved providers even though the local OpenCode agent is absent.
                 SettingsNavRow(
@@ -582,16 +604,14 @@ fun SettingsAboutScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Editor", softWrap = false)
                     }
-                    if (openCodeSupported) {
-                        OutlinedButton(
-                            onClick = onOpenChatHistory,
-                            contentPadding = toolPadding,
-                            modifier = Modifier.testTag("settings_chat_history_button"),
-                        ) {
-                            Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Chat History", softWrap = false)
-                        }
+                    OutlinedButton(
+                        onClick = onOpenChatHistory,
+                        contentPadding = toolPadding,
+                        modifier = Modifier.testTag("settings_chat_history_button"),
+                    ) {
+                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Chat History", softWrap = false)
                     }
                     OutlinedButton(
                         onClick = onOpenDiagnostics,
@@ -622,25 +642,23 @@ fun SettingsAboutScreen(
                     }
                 }
 
-                if (openCodeSupported) {
-                    Text("Model response timeout", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
-                    Text(
-                        text = "If the model stays silent for this long while waiting, the turn is interrupted with an error. Off lets OpenCode decide.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        listOf(0 to "Off", 60 to "60s", 90 to "90s", 180 to "3 min", 300 to "5 min").forEach { (seconds, label) ->
-                            FilterChip(
-                                selected = persistedState.responseTimeoutSec == seconds,
-                                onClick = { onSetResponseTimeoutSec(seconds) },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                modifier = Modifier.height(30.dp).testTag("settings_timeout_$seconds"),
-                            )
-                        }
+                Text("Model response timeout", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
+                Text(
+                    text = "If the model stays silent for this long while waiting, the turn is interrupted with an error. Off lets the model take as long as it needs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(0 to "Off", 60 to "60s", 90 to "90s", 180 to "3 min", 300 to "5 min").forEach { (seconds, label) ->
+                        FilterChip(
+                            selected = persistedState.responseTimeoutSec == seconds,
+                            onClick = { onSetResponseTimeoutSec(seconds) },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.height(30.dp).testTag("settings_timeout_$seconds"),
+                        )
                     }
                 }
 
@@ -677,7 +695,11 @@ fun SettingsAboutScreen(
                 )
                 SettingsToggleRow(
                     title = "Foreground service notifications",
-                    subtitle = "Show status updates while Linux & OpenCode run in the background",
+                    subtitle = if (openCodeSupported) {
+                        "Show status updates while Linux & OpenCode run in the background"
+                    } else {
+                        "Show status updates while Linux runs in the background"
+                    },
                     checked = persistedState.notificationsEnabled,
                     onCheckedChange = onSetNotificationsEnabled,
                     tag = "settings_notifications_switch",
@@ -689,7 +711,7 @@ fun SettingsAboutScreen(
                     onCheckedChange = onSetAnnouncementBannersEnabled,
                     tag = "settings_announcement_banners_switch",
                 )
-                if (openCodeSupported && floatingBubbleState.shouldShowToggle) {
+                if (floatingBubbleState.shouldShowToggle) {
                     SettingsToggleRow(
                         title = "Floating chat bubble",
                         subtitle = "Show a draggable app-icon chat bubble when backgrounded during an active chat",
@@ -705,7 +727,7 @@ fun SettingsAboutScreen(
                         },
                         tag = "floating_chat_bubble_toggle",
                     )
-                } else if (openCodeSupported) {
+                } else {
                     Surface(
                         shape = MaterialTheme.shapes.small,
                         color = WarningAmber.copy(alpha = 0.12f),
@@ -884,6 +906,7 @@ private fun SettingsNavRow(
     trailingText: String? = null,
     showChevron: Boolean = false,
     compact: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val rowColor = if (emphasized) {
         MaterialTheme.colorScheme.primaryContainer
@@ -892,9 +915,10 @@ private fun SettingsNavRow(
     }
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         color = rowColor,
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.62f).testTag(tag),
     ) {
         Row(
             modifier = Modifier

@@ -468,8 +468,10 @@ class ModelCatalogRepository(
             isServerAlive: Boolean,
             lastCatalogError: String?,
             isRefreshing: Boolean,
+            directChatMode: Boolean = false,
         ): String = when {
-            isRefreshing -> "Loading models from OpenCode…"
+            isRefreshing -> if (directChatMode) "Loading models…" else "Loading models from OpenCode…"
+            directChatMode -> "No models loaded yet. Use an Infinity Models model or connect an AI provider key in Providers."
             lifecyclePhase == OpenCodeLifecyclePhase.STARTING -> "OpenCode is starting up. Models will load automatically once ready."
             lifecyclePhase == OpenCodeLifecyclePhase.RECOVERING -> "OpenCode is recovering from a restart. Models will reload once ready."
             !isServerAlive -> "OpenCode server is not ready yet. Check OpenCode Manager or tap Retry."
