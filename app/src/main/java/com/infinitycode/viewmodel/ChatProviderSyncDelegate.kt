@@ -497,6 +497,7 @@ internal class ChatProviderSyncDelegate(
         }
         val changed = lastSyncedIncludedConfigSignature != signature
         if (changed) {
+            var applied = true
             val reload = openCodeClient.reloadConfig(port = health.port, password = password)
             if (reload.reloaded) {
                 EnvironmentCoordinator.appendLog(
@@ -513,16 +514,15 @@ internal class ChatProviderSyncDelegate(
                 )
             } else {
                 val restarted = restartOpenCodeSafelyAndWait(prefs.selectedDistro)
+                applied = restarted
                 EnvironmentCoordinator.appendLog(
                     "MODELS",
                     if (restarted) "OpenCode restarted to apply included model changes."
                     else "OpenCode restart requested for included model changes.",
                     isError = !restarted,
                 )
-                if (restarted) {
-                    lastSyncedIncludedConfigSignature = signature
-                }
-            } else {
+            }
+            if (applied) {
                 lastSyncedIncludedConfigSignature = signature
             }
         }
