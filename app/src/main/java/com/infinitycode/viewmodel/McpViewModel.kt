@@ -115,7 +115,11 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
                 command = input.command.trim(),
                 argsJson = McpEngine.encodeArgsJson(input.args),
                 encryptedEnvJson = encryptedEnv,
-                envKeysHint = input.envVars.keys.joinToString(", "),
+                envKeysHint = if (input.envVars.isNotEmpty()) {
+                    input.envVars.keys.joinToString(", ")
+                } else {
+                    existing?.envKeysHint.orEmpty()
+                },
                 endpointUrl = input.endpointUrl.trim(),
                 consentApproved = consented,
                 serverPermissionId = input.defaultPolicy.id,
@@ -214,15 +218,18 @@ class McpViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else null,
             )
-            dao.upsert(
-                srv.copy(
-                    lastToolsJson = if (result.success) McpEngine.encodeToolsCache(result.tools) else srv.lastToolsJson,
-                    lastStatus = result.status,
-                    lastLogs = result.error.orEmpty(),
-                    lastCheckedAtMs = System.currentTimeMillis(),
-                    updatedAtMs = System.currentTimeMillis(),
+            val latest = dao.getById(serverId)
+            if (latest != null) {
+                dao.upsert(
+                    latest.copy(
+                        lastToolsJson = if (result.success) McpEngine.encodeToolsCache(result.tools) else latest.lastToolsJson,
+                        lastStatus = result.status,
+                        lastLogs = result.error.orEmpty(),
+                        lastCheckedAtMs = System.currentTimeMillis(),
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
                 )
-            )
+            }
             EnvironmentCoordinator.appendLog(
                 "MCP",
                 "Test '${srv.name}': ${result.status}${result.error?.let { " ($it)" } ?: ""}",

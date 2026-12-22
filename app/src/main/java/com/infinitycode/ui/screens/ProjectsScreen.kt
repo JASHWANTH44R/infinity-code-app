@@ -100,7 +100,7 @@ fun ProjectsScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var projectToRename by remember { mutableStateOf<ProjectEntity?>(null) }
     var projectToDelete by remember { mutableStateOf<ProjectEntity?>(null) }
-    var pendingExportProjectId by remember { mutableStateOf<String?>(null) }
+    var pendingExportProjectId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),

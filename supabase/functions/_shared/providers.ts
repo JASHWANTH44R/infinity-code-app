@@ -58,20 +58,37 @@ export function normaliseCustomBaseUrl(raw: string): string {
   if (parsed.username || parsed.password) {
     throw new Error("Custom provider base URL must not contain credentials.");
   }
-  const host = parsed.hostname.toLowerCase();
+  const rawHost = parsed.hostname.toLowerCase();
+  const host = rawHost.startsWith("[") && rawHost.endsWith("]")
+    ? rawHost.slice(1, -1)
+    : rawHost;
+  const isPrivateIpv4 = (addr: string) =>
+    /^127\./.test(addr) ||
+    /^10\./.test(addr) ||
+    /^192\.168\./.test(addr) ||
+    /^169\.254\./.test(addr) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(addr) ||
+    /^0\./.test(addr) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(addr);
+  const isIpv6Literal = host.includes(":");
+  const isPrivateIpv6 = isIpv6Literal && (
+    host === "::" ||
+    host === "::1" ||
+    /^(0+:){7}0*1$/.test(host) ||
+    /^(0+:){7}0+$/.test(host) ||
+    /^fc[0-9a-f]{2}:/.test(host) ||
+    /^fd[0-9a-f]{2}:/.test(host) ||
+    /^fe[89ab][0-9a-f]:/.test(host) ||
+    /^::ffff:/.test(host)
+  );
   const isPrivate =
     host === "localhost" ||
-    host === "::1" ||
-    host === "[::1]" ||
+    host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    /^0\./.test(host);
-  if (isPrivate || !host.includes(".")) {
+    isPrivateIpv4(host) ||
+    isPrivateIpv6;
+  if (isPrivate || (!isIpv6Literal && !host.includes("."))) {
     throw new Error("Custom provider base URL must be a public HTTPS endpoint.");
   }
   return trimmed;
@@ -148,19 +165,29 @@ function convertMessagesToAnthropic(messages: OpenAiMessage[]): {
       continue;
     }
     if (role === "tool") {
-      converted.push({
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: String(message.tool_call_id || ""),
-            content:
-              typeof message.content === "string"
-                ? message.content
-                : JSON.stringify(message.content ?? ""),
-          },
-        ],
-      });
+      const toolResultBlock = {
+        type: "tool_result",
+        tool_use_id: String(message.tool_call_id || ""),
+        content:
+          typeof message.content === "string"
+            ? message.content
+            : JSON.stringify(message.content ?? ""),
+      };
+      const prev = converted.length > 0 ? converted[converted.length - 1] : null;
+      if (
+        isRecord(prev) &&
+        prev.role === "user" &&
+        Array.isArray(prev.content) &&
+        prev.content.length > 0 &&
+        prev.content.every((b) => isRecord(b) && b.type === "tool_result")
+      ) {
+        prev.content.push(toolResultBlock);
+      } else {
+        converted.push({
+          role: "user",
+          content: [toolResultBlock],
+        });
+      }
       continue;
     }
     if (role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
@@ -406,6 +433,7 @@ export function createAnthropicToOpenAiStream(
   upstream: ReadableStream<Uint8Array>,
   requestedModel: string,
   state: { usage: TokenUsage; text: string },
+  secretToRedact?: string,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -579,10 +607,9 @@ export function createAnthropicToOpenAiStream(
         state.usage.promptTokens = inputTokens;
         state.usage.completionTokens = outputTokens;
         state.usage.totalTokens = inputTokens + outputTokens;
+        const rawError = error instanceof Error ? error.message : "Upstream stream failed.";
         controller.enqueue(
-          emitError(
-            error instanceof Error ? error.message : "Upstream stream failed.",
-          ),
+          emitError(secretToRedact ? redactSecret(rawError, secretToRedact) : rawError),
         );
       } finally {
         try {

@@ -52,7 +52,9 @@ class PluginManagerEngine(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build(),
+    private val allowLoopbackHttp: Boolean = false,
 ) {
 
     companion object {
@@ -63,16 +65,22 @@ class PluginManagerEngine(
             "Trust Boundary: Installed plugins execute inside your unprivileged PRoot Linux userspace. " +
                 "They cannot access Android system internals or Android Keystore secrets directly, but they CAN read/write files inside /root/workspace and invoke tools permitted by OpenCode. Only install manifests from publishers you trust."
 
-        fun validateManifestJson(rawJson: String): ManifestValidationResult {
+        fun validateManifestJson(
+            rawJson: String,
+            allowLoopbackHttp: Boolean = false,
+        ): ManifestValidationResult {
             return try {
                 val obj = JSONObject(rawJson)
-                validateManifestObject(obj)
+                validateManifestObject(obj, allowLoopbackHttp)
             } catch (t: Throwable) {
                 ManifestValidationResult.Invalid("Malformed JSON manifest: ${t.message ?: t.javaClass.simpleName}")
             }
         }
 
-        fun validateManifestObject(obj: JSONObject): ManifestValidationResult {
+        fun validateManifestObject(
+            obj: JSONObject,
+            allowLoopbackHttp: Boolean = false,
+        ): ManifestValidationResult {
             val id = obj.optString("id", "").trim()
             val name = obj.optString("name", "").trim()
             val publisher = obj.optString("publisher", "").trim()
@@ -89,8 +97,12 @@ class PluginManagerEngine(
             if (name.isEmpty()) return ManifestValidationResult.Invalid("Manifest is missing required field 'name'.")
             if (publisher.isEmpty()) return ManifestValidationResult.Invalid("Manifest is missing required field 'publisher'.")
             if (version.isEmpty()) return ManifestValidationResult.Invalid("Manifest is missing required field 'version'.")
-            if (!downloadUrl.startsWith("https://") && !downloadUrl.startsWith("http://") && !downloadUrl.startsWith("file://")) {
-                return ManifestValidationResult.Invalid("Manifest 'downloadUrl' must use https://, http://, or file://.")
+            val isAllowedLoopbackHttp = allowLoopbackHttp && (
+                downloadUrl.startsWith("http://127.0.0.1:") ||
+                    downloadUrl.startsWith("http://localhost:")
+                )
+            if (!downloadUrl.startsWith("https://") && !isAllowedLoopbackHttp) {
+                return ManifestValidationResult.Invalid("Manifest 'downloadUrl' must use https://.")
             }
             if (!SHA256_REGEX.matches(sha256)) {
                 return ManifestValidationResult.Invalid("Manifest is missing a valid 64-character hex 'sha256' checksum.")
@@ -162,22 +174,68 @@ class PluginManagerEngine(
         }.getOrDefault(emptyList())
     }
 
+    private fun validatePublicHttpsUrl(rawUrl: String): String {
+        val cleanUrl = rawUrl.trim()
+        if (allowLoopbackHttp && (cleanUrl.startsWith("http://127.0.0.1:") || cleanUrl.startsWith("http://localhost:"))) {
+            return cleanUrl
+        }
+        if (!cleanUrl.startsWith("https://")) {
+            throw IOException("URL must start with https://.")
+        }
+        val uri = java.net.URI(cleanUrl)
+        val host = uri.host?.lowercase()?.trim('[', ']')
+            ?: throw IOException("URL is missing a host.")
+        val blockedHost = host == "localhost" ||
+            host.endsWith(".localhost") ||
+            host.endsWith(".local") ||
+            host.endsWith(".internal") ||
+            host == "::" || host == "::1" ||
+            host.startsWith("127.") ||
+            host.startsWith("10.") ||
+            host.startsWith("192.168.") ||
+            host.startsWith("169.254.") ||
+            host.startsWith("0.") ||
+            Regex("^172\\.(1[6-9]|2\\d|3[0-1])\\.").containsMatchIn(host) ||
+            host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:") ||
+            host.startsWith("::ffff:")
+        if (blockedHost) {
+            throw IOException("Private or loopback plugin URLs are not allowed.")
+        }
+        return cleanUrl
+    }
+
+    private fun readBytesCapped(body: okhttp3.ResponseBody?, maxBytes: Int, label: String): ByteArray {
+        val stream = body?.byteStream() ?: return ByteArray(0)
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        stream.use {
+            while (true) {
+                val n = it.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) {
+                    throw IOException("$label exceeds maximum allowed size (${maxBytes / (1024 * 1024)} MB).")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
+    }
+
     /**
      * Fetches and validates a real catalog or single plugin manifest from a user-supplied URL.
      */
     suspend fun fetchCatalogOrManifest(url: String): Pair<List<PluginManifest>, List<String>> =
         withContext(Dispatchers.IO) {
-            val cleanUrl = url.trim()
-            if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {
-                throw IOException("Catalog or manifest URL must start with https:// or http://.")
-            }
+            val cleanUrl = validatePublicHttpsUrl(url)
             val req = Request.Builder()
                 .url(cleanUrl)
                 .header("Accept", "application/json")
                 .get()
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
+                val body = String(readBytesCapped(resp.body, 2 * 1024 * 1024, "Catalog response"), Charsets.UTF_8)
                 if (!resp.isSuccessful) {
                     throw IOException("HTTP ${resp.code} fetching $cleanUrl: ${body.take(160).ifBlank { resp.message }}")
                 }
@@ -200,18 +258,15 @@ class PluginManagerEngine(
             throw SecurityException("Installation cancelled: user did not approve requested permissions for '${manifest.name}'.")
         }
 
-        val payloadBytes: ByteArray = if (manifest.downloadUrl.startsWith("file://")) {
-            val src = File(manifest.downloadUrl.removePrefix("file://"))
-            if (!src.exists() || !src.isFile) throw IOException("Local plugin payload not found: ${src.path}")
-            src.readBytes()
-        } else {
-            val req = Request.Builder().url(manifest.downloadUrl).get().build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IOException("Failed downloading plugin payload (HTTP ${resp.code}).")
-                }
-                resp.body?.bytes() ?: throw IOException("Empty plugin payload received.")
+        val safeDownloadUrl = validatePublicHttpsUrl(manifest.downloadUrl)
+        val req = Request.Builder().url(safeDownloadUrl).get().build()
+        val payloadBytes: ByteArray = httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IOException("Failed downloading plugin payload (HTTP ${resp.code}).")
             }
+            val bytes = readBytesCapped(resp.body, 10 * 1024 * 1024, "Plugin payload")
+            if (bytes.isEmpty()) throw IOException("Empty plugin payload received.")
+            bytes
         }
 
         val actualSha256 = computeSha256Hex(payloadBytes)

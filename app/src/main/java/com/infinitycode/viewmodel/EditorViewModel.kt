@@ -862,27 +862,61 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveActiveTab(forceOverwriteExternal: Boolean = false) {
-        val tab = _uiState.value.activeTab ?: return
+        val activeId = _uiState.value.activeTabId ?: return
+        saveTab(activeId, forceOverwriteExternal)
+    }
+
+    fun saveTab(tabId: String, forceOverwriteExternal: Boolean = false) {
+        val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 when (val result = EditorBufferPolicy.saveTabToDisk(tab, forceOverwriteExternal)) {
                     is SaveTabResult.Saved -> {
-                        replaceTab(result.tab)
-                        _uiState.update {
-                            it.copy(statusBanner = "Saved ${result.tab.displayName}", errorMessage = null)
+                        _uiState.update { state ->
+                            val updatedTabs = state.tabs.map { current ->
+                                if (current.id != tabId) {
+                                    current
+                                } else {
+                                    val editedDuringSave = current.content != tab.content
+                                    result.tab.copy(
+                                        content = if (editedDuringSave) current.content else result.tab.content,
+                                        isDirty = if (editedDuringSave) current.content != result.tab.savedDiskContent else false,
+                                        contentVersion = if (editedDuringSave) current.contentVersion else result.tab.contentVersion,
+                                        problems = if (editedDuringSave) current.problems else result.tab.problems,
+                                    )
+                                }
+                            }
+                            state.copy(
+                                tabs = updatedTabs,
+                                statusBanner = "Saved ${result.tab.displayName}",
+                                errorMessage = null,
+                            )
                         }
                         appendOutput("SAVE", "Saved ${result.tab.relativePath} (${result.tab.totalFileBytes} bytes)")
                         refreshExplorerRoot()
                     }
                     is SaveTabResult.ExternalConflict -> {
-                        replaceTab(result.updatedTab)
-                        _uiState.update { it.copy(errorMessage = result.message) }
+                        _uiState.update { state ->
+                            val updatedTabs = state.tabs.map { current ->
+                                if (current.id != tabId) {
+                                    current
+                                } else {
+                                    current.copy(
+                                        externalChangeDetected = result.updatedTab.externalChangeDetected,
+                                        externalDiskContent = result.updatedTab.externalDiskContent,
+                                    )
+                                }
+                            }
+                            state.copy(tabs = updatedTabs, errorMessage = result.message)
+                        }
                         appendOutput("CONFLICT", result.message, isError = true)
                     }
                     is SaveTabResult.BlockedReadOnly -> {
                         _uiState.update { it.copy(errorMessage = result.message) }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 val msg = t.message ?: "Failed to save ${tab.displayName}"
                 _uiState.update { it.copy(errorMessage = msg) }
@@ -1122,27 +1156,46 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     // -------------------------------------------------------------------------
 
     fun checkExternalDiskChanges() {
+        val snapshotProjectId = _uiState.value.project?.id
         val currentTabs = _uiState.value.tabs
         if (currentTabs.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             val reloadedNames = mutableListOf<String>()
             val conflictNames = mutableListOf<String>()
-            val reconciled = currentTabs.map { tab ->
-                when (val res = EditorBufferPolicy.reconcileExternalDiskChange(tab)) {
-                    is ExternalReconcileResult.Unchanged -> res.tab
-                    is ExternalReconcileResult.ReloadedCleanly -> {
-                        reloadedNames.add(tab.displayName)
-                        res.tab
-                    }
-                    is ExternalReconcileResult.ConflictProtected -> {
-                        conflictNames.add(tab.displayName)
-                        res.tab
-                    }
-                }
+            val resultsById = HashMap<String, ExternalReconcileResult>(currentTabs.size)
+            for (tab in currentTabs) {
+                resultsById[tab.id] = EditorBufferPolicy.reconcileExternalDiskChange(tab)
             }
             _uiState.update { state ->
+                if (state.project?.id != snapshotProjectId) return@update state
+                val mergedTabs = state.tabs.map { live ->
+                    val res = resultsById[live.id] ?: return@map live
+                    when (res) {
+                        is ExternalReconcileResult.Unchanged -> live
+                        is ExternalReconcileResult.ReloadedCleanly -> {
+                            val editedMeanwhile = live.isDirty || live.content != currentTabs.firstOrNull { it.id == live.id }?.content
+                            if (editedMeanwhile) {
+                                conflictNames.add(live.displayName)
+                                live.copy(
+                                    externalChangeDetected = true,
+                                    externalDiskContent = res.tab.content,
+                                )
+                            } else {
+                                reloadedNames.add(live.displayName)
+                                res.tab
+                            }
+                        }
+                        is ExternalReconcileResult.ConflictProtected -> {
+                            conflictNames.add(live.displayName)
+                            live.copy(
+                                externalChangeDetected = true,
+                                externalDiskContent = res.tab.externalDiskContent,
+                            )
+                        }
+                    }
+                }
                 state.copy(
-                    tabs = reconciled,
+                    tabs = mergedTabs,
                     statusBanner = when {
                         conflictNames.isNotEmpty() ->
                             "External edit detected on ${conflictNames.joinToString()} — unsaved edits preserved."
@@ -1184,23 +1237,33 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val snap = EditorBufferPolicy.readFileSafely(File(project.hostRootPath), tab.relativePath, forceLoadLarge = true)
-                val updated = tab.copy(
-                    content = snap.content,
-                    savedDiskContent = snap.content,
-                    diskSha256 = snap.diskSha256,
-                    diskModifiedAtMs = snap.modifiedAtMs,
-                    totalFileBytes = snap.totalBytes,
-                    isDirty = false,
-                    isLargeFileReadOnly = false,
-                    lastApplyWasUndoableDiff = false,
-                    externalChangeDetected = false,
-                    externalDiskContent = null,
-                    contentVersion = tab.contentVersion + 1,
-                    problems = computeStaticProblems(tab.relativePath, snap.content),
-                )
-                replaceTab(updated)
-                _uiState.update { it.copy(pendingDiff = null, statusBanner = "Reloaded ${tab.displayName} from disk.") }
+                _uiState.update { state ->
+                    if (state.project?.id != project.id) return@update state
+                    val updatedTabs = state.tabs.map { live ->
+                        if (live.id != tabId) live else live.copy(
+                            content = snap.content,
+                            savedDiskContent = snap.content,
+                            diskSha256 = snap.diskSha256,
+                            diskModifiedAtMs = snap.modifiedAtMs,
+                            totalFileBytes = snap.totalBytes,
+                            isDirty = false,
+                            isLargeFileReadOnly = false,
+                            lastApplyWasUndoableDiff = false,
+                            externalChangeDetected = false,
+                            externalDiskContent = null,
+                            contentVersion = live.contentVersion + 1,
+                            problems = computeStaticProblems(live.relativePath, snap.content),
+                        )
+                    }
+                    state.copy(
+                        tabs = updatedTabs,
+                        pendingDiff = null,
+                        statusBanner = "Reloaded ${tab.displayName} from disk.",
+                    )
+                }
                 appendOutput("SYNC", "Reloaded ${tab.relativePath} from disk.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 _uiState.update { it.copy(errorMessage = t.message ?: "Reload failed.") }
             }
@@ -1210,7 +1273,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun keepLocalEditsOverExternal(tabId: String) {
         val tab = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
         replaceTab(tab.copy(externalChangeDetected = false, externalDiskContent = null))
-        saveActiveTab(forceOverwriteExternal = true)
+        saveTab(tabId, forceOverwriteExternal = true)
     }
 
     fun runAiAction(action: EditorAiAction) {

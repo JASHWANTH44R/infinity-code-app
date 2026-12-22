@@ -95,7 +95,13 @@ class LinuxEnvironmentService : Service() {
         const val EXTRA_EXIT_CONFIRM_REQUEST = "com.infinitycode.extra.EXIT_CONFIRM_REQUEST"
         const val EXTRA_EXIT_FROM_NOTIFICATION = "com.infinitycode.extra.EXIT_FROM_NOTIFICATION"
         const val EXTRA_EXIT_REASONS = "com.infinitycode.extra.EXIT_REASONS"
+        const val EXTRA_EXIT_NONCE = "com.infinitycode.extra.EXIT_NONCE"
         const val EXTRA_DISTRO_ID = "distro_id"
+
+        private val exitIntentNonce: String = java.util.UUID.randomUUID().toString()
+
+        internal fun isValidExitIntentNonce(nonce: String?): Boolean =
+            !nonce.isNullOrEmpty() && nonce == exitIntentNonce
 
         private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
         const val EXTRA_FORCE_CLEAN = "force_clean"
@@ -449,6 +455,7 @@ class LinuxEnvironmentService : Service() {
             Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra(EXTRA_EXIT_FROM_NOTIFICATION, true)
+                putExtra(EXTRA_EXIT_NONCE, exitIntentNonce)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -628,6 +635,7 @@ class LinuxEnvironmentService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_EXIT_CONFIRM_REQUEST, true)
             putStringArrayListExtra(EXTRA_EXIT_REASONS, ArrayList(reasons))
+            putExtra(EXTRA_EXIT_NONCE, exitIntentNonce)
         }
         runCatching {
             startActivity(intent)

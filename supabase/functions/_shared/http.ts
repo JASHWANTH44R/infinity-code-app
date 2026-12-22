@@ -58,8 +58,12 @@ export function redactSecret(text: string, secret: string): string {
 }
 
 export async function readJsonBody(req: Request, maxBytes = 2_000_000): Promise<unknown> {
+  const declaredLength = Number(req.headers.get("content-length") || "");
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw new HttpError(413, "payload_too_large", "Request body is too large.");
+  }
   const text = await req.text();
-  if (text.length > maxBytes) {
+  if (new TextEncoder().encode(text).byteLength > maxBytes) {
     throw new HttpError(413, "payload_too_large", "Request body is too large.");
   }
   if (!text.trim()) return {};

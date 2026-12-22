@@ -166,7 +166,7 @@ fun SettingsAboutScreen(
     var showClearDataConfirm by remember { mutableStateOf(false) }
     var showPushPermissionRationale by remember { mutableStateOf(false) }
     var showFloatingBubbleRationale by remember { mutableStateOf(false) }
-    var awaitingOverlayPermissionResult by remember { mutableStateOf(false) }
+    var awaitingOverlayPermissionResult by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var exportedPreview by remember { mutableStateOf<String?>(null) }
 
     val floatingBubbleState by FloatingChatBubbleController.uiState.collectAsStateWithLifecycle()
@@ -372,7 +372,7 @@ fun SettingsAboutScreen(
     } else {
         stringResource(R.string.settings_opencode_phase, health.lifecyclePhase.name.lowercase()) + versionSuffix
     }
-    val defaultProvider = providers.firstOrNull { it.id == persistedState.defaultCatalogProviderId }
+    val defaultProvider = providers.firstOrNull { it.openCodeProviderId == persistedState.defaultCatalogProviderId }
     val providersSubtitle = when {
         providers.isEmpty() -> stringResource(R.string.settings_providers_empty)
         defaultProvider != null -> stringResource(R.string.settings_providers_default, providers.size, defaultProvider.name)
@@ -705,7 +705,7 @@ fun SettingsAboutScreen(
                         },
                         tag = "floating_chat_bubble_toggle",
                     )
-                } else {
+                } else if (openCodeSupported) {
                     Surface(
                         shape = MaterialTheme.shapes.small,
                         color = WarningAmber.copy(alpha = 0.12f),

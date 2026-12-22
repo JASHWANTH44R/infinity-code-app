@@ -21,12 +21,15 @@ export async function handleHealth(req: Request): Promise<Response> {
       const res = await restRequest(
         "adminModels?select=id&limit=1",
         { method: "GET", headers: { Prefer: "count=exact" } },
-        { serviceRole: true, timeoutMs: 8000 },
+        { service: true, timeoutMs: 8000 },
       );
       dbOk = res.ok;
       if (!res.ok) dbError = `HTTP ${res.status}`;
     } catch (error) {
-      dbError = error instanceof Error ? error.message : "database unreachable";
+      console.error("health: database check failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      dbError = "database_error";
     }
   } else {
     dbError = "supabase_env_missing";
@@ -34,13 +37,13 @@ export async function handleHealth(req: Request): Promise<Response> {
 
   return jsonResponse(
     {
-      ok: true,
+      ok: dbOk,
       service: "infinity-code-models",
       time: new Date().toISOString(),
       db: dbOk ? "ok" : "error",
       dbError: dbOk ? undefined : dbError,
     },
-    200,
+    dbOk ? 200 : 503,
   );
 }
 

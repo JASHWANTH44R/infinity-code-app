@@ -83,18 +83,18 @@ fun ProviderEditorScreen(
     val existing: ProviderConfigEntity? = remember(initialProviderId, uiState.providers) {
         initialProviderId?.let { id -> uiState.providers.firstOrNull { it.id == id } }
     }
-    var type by remember(existing) {
+    var type by remember(existing?.id) {
         mutableStateOf(existing?.providerType ?: ProviderType.OPENAI)
     }
-    var name by remember(existing) {
+    var name by remember(existing?.id) {
         mutableStateOf(existing?.name ?: initialProviderName.orEmpty())
     }
-    var apiKey by remember(existing) { mutableStateOf("") }
-    var baseUrl by remember(existing) { mutableStateOf(existing?.baseUrl.orEmpty()) }
-    var modelId by remember(existing) {
+    var apiKey by remember(existing?.id) { mutableStateOf("") }
+    var baseUrl by remember(existing?.id) { mutableStateOf(existing?.baseUrl.orEmpty()) }
+    var modelId by remember(existing?.id) {
         mutableStateOf(existing?.modelId ?: type.defaultModelId)
     }
-    var isDefault by remember(existing) { mutableStateOf(existing?.isDefault ?: false) }
+    var isDefault by remember(existing?.id) { mutableStateOf(existing?.isDefault ?: false) }
     var revealKey by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf(false) }
 

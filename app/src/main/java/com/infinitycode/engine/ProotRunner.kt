@@ -71,6 +71,9 @@ class ProotRunner(private val context: Context) {
         syncGuestDns(distro)
 
         val hostsFile = File(etcDir, "hosts")
+        if (WorkspacePathGuard.isSymlink(hostsFile)) {
+            hostsFile.delete()
+        }
         if (!hostsFile.exists()) {
             hostsFile.writeText("127.0.0.1 localhost\n::1 localhost\n")
         }
@@ -80,7 +83,12 @@ class ProotRunner(private val context: Context) {
             File(rootfs, "var/lib/apt/lists/partial").mkdirs()
             File(rootfs, "var/cache/apt/archives/partial").mkdirs()
             val aptConfDir = File(etcDir, "apt/apt.conf.d").apply { mkdirs() }
-            File(aptConfDir, "99infinity-proot.conf").writeText(
+            val aptConfFile = File(aptConfDir, "99infinity-proot.conf")
+            if (WorkspacePathGuard.isSymlink(aptConfFile)) {
+                aptConfFile.delete()
+            }
+            WorkspacePathGuard.requireInside(rootfs, aptConfFile)
+            aptConfFile.writeText(
                 """
                 APT::Sandbox::User "root";
                 Acquire::Retries "3";
@@ -134,6 +142,10 @@ class ProotRunner(private val context: Context) {
         }
         val content = servers.joinToString("\n") { "nameserver $it" } + "\n"
         val resolvConf = File(etcDir, "resolv.conf")
+        if (WorkspacePathGuard.isSymlink(resolvConf)) {
+            resolvConf.delete()
+        }
+        WorkspacePathGuard.requireInside(rootfs, resolvConf)
         val existing = if (resolvConf.exists()) runCatching { resolvConf.readText() }.getOrNull() else null
         if (existing == content) return false
         resolvConf.writeText(content)
@@ -196,13 +208,28 @@ class ProotRunner(private val context: Context) {
         }
 
         val requestedWd = workingDirectory.trim().ifBlank { "/root" }
-        val safeGuestWd = if (requestedWd.startsWith("/")) {
+        val safeGuestWd = if (requestedWd.startsWith("/") && !requestedWd.contains('\u0000')) {
             val hostWd = File(rootfs, requestedWd.trimStart('/'))
-            if (!hostWd.exists() && (requestedWd == "/root" || requestedWd.startsWith("/root/"))) {
-                hostWd.mkdirs()
-            }
-            if (hostWd.exists() && hostWd.isDirectory) {
-                requestedWd
+            val canonicalRoot = rootfs.canonicalFile
+            val isContained = runCatching {
+                val canonicalWd = hostWd.canonicalFile
+                canonicalWd.path == canonicalRoot.path ||
+                    canonicalWd.path.startsWith(canonicalRoot.path + File.separator)
+            }.getOrDefault(false)
+            if (isContained) {
+                val relNormalized = hostWd.canonicalFile.path
+                    .removePrefix(canonicalRoot.path)
+                    .trimStart(File.separatorChar)
+                val normalizedGuest = if (relNormalized.isEmpty()) "/" else "/$relNormalized"
+                if (!hostWd.exists() && (normalizedGuest == "/root" || normalizedGuest.startsWith("/root/"))) {
+                    hostWd.mkdirs()
+                }
+                if (hostWd.exists() && hostWd.isDirectory) {
+                    normalizedGuest
+                } else {
+                    File(rootfs, "root").mkdirs()
+                    "/root"
+                }
             } else {
                 File(rootfs, "root").mkdirs()
                 "/root"
@@ -349,6 +376,9 @@ class ProotRunner(private val context: Context) {
                 val merged = buildString {
                     existingLines.forEach { appendLine(it) }
                     toAppend.forEach { appendLine(it) }
+                }
+                if (WorkspacePathGuard.isSymlink(etcGroupFile)) {
+                    etcGroupFile.delete()
                 }
                 etcGroupFile.writeText(merged)
             }

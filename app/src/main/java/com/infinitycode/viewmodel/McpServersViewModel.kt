@@ -180,8 +180,14 @@ class McpServersViewModel(
         }
     }
 
+    private var pendingReload = false
+
     private fun reload() {
-        if (_state.value.loading) return
+        if (_state.value.loading) {
+            pendingReload = true
+            return
+        }
+        pendingReload = false
         _state.update { it.copy(loading = true, loadError = null) }
         viewModelScope.launch { loadInternal() }
     }
@@ -218,6 +224,10 @@ class McpServersViewModel(
                 }
             },
         )
+        if (pendingReload) {
+            pendingReload = false
+            reload()
+        }
     }
 
     private fun emit(message: McpScreenMessage) {

@@ -573,20 +573,24 @@ private fun McpEditorDialog(
                             val idx = line.indexOf('=')
                             line.substring(0, idx).trim() to line.substring(idx + 1).trim()
                         }
-                    onSave(
-                        McpServerInput(
-                            id = initial?.id,
-                            name = name,
-                            transport = transport,
-                            command = command,
-                            args = argsList,
-                            endpointUrl = endpointUrl,
-                            envVars = envMap,
-                            defaultPolicy = policy,
-                            enabled = initial?.enabled ?: true,
-                            userConsented = transport == McpTransport.HTTP,
+                        val unchangedStdio = initial != null &&
+                            transport == McpTransport.STDIO &&
+                            initial.command == command.trim() &&
+                            initial.argsJson == com.infinitycode.engine.McpEngine.encodeArgsJson(argsList)
+                        onSave(
+                            McpServerInput(
+                                id = initial?.id,
+                                name = name,
+                                transport = transport,
+                                command = command,
+                                args = argsList,
+                                endpointUrl = endpointUrl,
+                                envVars = envMap,
+                                defaultPolicy = policy,
+                                enabled = initial?.enabled ?: true,
+                                userConsented = transport == McpTransport.HTTP || (unchangedStdio && initial?.userConsented == true),
+                            )
                         )
-                    )
                 },
                 modifier = Modifier.testTag("mcp_save_button"),
             ) {

@@ -284,10 +284,16 @@ class OpenCodeMcpRepository(
 
     private fun writeAtomically(file: File, text: String) {
         val parent = file.parentFile ?: throw IOException("missing parent directory for ${file.path}")
+        if (com.infinitycode.engine.WorkspacePathGuard.isSymlink(parent)) {
+            throw IOException("refusing to write through symlink directory ${parent.path}")
+        }
         if (!parent.exists() && !parent.mkdirs()) {
             throw IOException("could not create ${parent.path}")
         }
-        val tmp = File(parent, file.name + ".tmp")
+        if (com.infinitycode.engine.WorkspacePathGuard.isSymlink(file)) {
+            throw IOException("refusing to overwrite symlink ${file.path}")
+        }
+        val tmp = File.createTempFile(file.name + ".", ".tmp", parent)
         try {
             FileOutputStream(tmp).use { out ->
                 out.write(text.toByteArray(Charsets.UTF_8))
