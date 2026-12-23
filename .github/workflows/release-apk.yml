@@ -475,6 +475,17 @@ jobs:
             "$LATEST_ARMV7_PATH" "$LATEST_ARMV7_SHA_PATH"
             "$LATEST_LEGACY_ARMV7_PATH" "$LATEST_LEGACY_ARMV7_SHA_PATH"
           )
+          # For the rolling "latest" tag, versioned asset names and alias names can be
+          # identical; deduplicate so --clobber does not delete/upload the same asset twice.
+          declare -A SEEN_ASSET_NAMES=()
+          UNIQUE_ASSETS=()
+          for asset in "${ASSETS[@]}"; do
+            asset_name="$(basename "$asset")"
+            if [ -n "${SEEN_ASSET_NAMES[$asset_name]+x}" ]; then continue; fi
+            SEEN_ASSET_NAMES[$asset_name]=1
+            UNIQUE_ASSETS+=("$asset")
+          done
+          ASSETS=("${UNIQUE_ASSETS[@]}")
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             if [ "$IS_ROLLING_LATEST" = "true" ]; then
