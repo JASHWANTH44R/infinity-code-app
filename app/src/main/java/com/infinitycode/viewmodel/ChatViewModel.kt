@@ -87,6 +87,7 @@ import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -2613,7 +2614,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         val timeoutSec = prefsRepo.getSnapshot().responseTimeoutSec
         val stream = directChatClient.stream(endpoint, requestMessages).let { source ->
-            if (timeoutSec > 0) source.timeout(timeoutSec * 1000L) else source
+            if (timeoutSec > 0) source.timeout(timeoutSec.seconds) else source
         }
         val text = StringBuilder()
         val reasoning = StringBuilder()
