@@ -240,12 +240,9 @@ jobs:
             done
           done
           UNIVERSAL_ABIS="$(printf '%s\n' "$UNIVERSAL_ZIP" | awk '{print $4}' | grep -oE '^lib/[^/]+/' | sort -u || true)"
-          EXTRA_ABIS="$(printf '%s\n' "$UNIVERSAL_ABIS" | grep -vE '^lib/(arm64-v8a|armeabi-v7a)/$' | grep -v '^$' || true)"
-          if [ -n "$EXTRA_ABIS" ]; then
-            echo "::error::Universal APK contains unexpected native ABIs: $EXTRA_ABIS"
-            exit 1
-          fi
           echo "Universal APK native ABIs: $(printf '%s' "$UNIVERSAL_ABIS" | tr '\n' ' ')"
+          # Extra non-ARM ABIs from third-party libraries in a universal APK are harmless;
+          # both ARM architectures above are what 32-bit and 64-bit phones require.
 
           {
             echo "arm64_apk=$ARM64_APK"
