@@ -128,6 +128,7 @@ fun InfinityCodeTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.DARK -> true
     }
+    val colorScheme = if (useDark) InfinityDarkColorScheme else InfinityLightColorScheme
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -135,6 +136,7 @@ fun InfinityCodeTheme(
             val window = activity?.window
             if (window != null) {
                 runCatching {
+                    window.decorView.setBackgroundColor(colorScheme.background.toArgb())
                     val controller = WindowCompat.getInsetsController(window, view)
                     controller.isAppearanceLightStatusBars = !useDark
                     controller.isAppearanceLightNavigationBars = !useDark
@@ -176,7 +178,7 @@ fun InfinityCodeTheme(
         LocalTerminalPalette provides if (useDark) DarkTerminalPalette else LightTerminalPalette,
     ) {
         MaterialTheme(
-            colorScheme = if (useDark) InfinityDarkColorScheme else InfinityLightColorScheme,
+            colorScheme = colorScheme,
             typography = InfinityTypography,
             shapes = InfinityShapes,
             content = content,

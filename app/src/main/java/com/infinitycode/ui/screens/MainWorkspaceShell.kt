@@ -783,7 +783,7 @@ fun MainWorkspaceShell(
                                     .width(pillWidth)
                                     .height(24.dp)
                                     .clip(MaterialTheme.shapes.extraLarge)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                             )
 
                             Row(
@@ -801,7 +801,7 @@ fun MainWorkspaceShell(
                                     }
                                     val tint by animateColorAsState(
                                         targetValue = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                            MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },

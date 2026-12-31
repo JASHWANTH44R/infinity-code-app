@@ -72,6 +72,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +107,7 @@ import com.infinitycode.model.PersistedInstallState
 import com.infinitycode.model.RuntimeHealthState
 import com.infinitycode.ui.components.MarkdownMessageView
 import com.infinitycode.ui.theme.ErrorRed
+import com.infinitycode.ui.theme.LocalInfinityDarkTheme
 import com.infinitycode.ui.theme.SuccessGreen
 import com.infinitycode.ui.theme.WarningAmber
 import com.infinitycode.viewmodel.ChatAgentMode
@@ -986,6 +988,7 @@ internal fun ChatMessageBubble(
     onDeleteMessage: (String) -> Unit = {},
     onForkFromMessage: (ChatMessageEntity) -> Unit = {},
     onEditMessage: (ChatMessageEntity) -> Unit = {},
+    isDark: Boolean = LocalInfinityDarkTheme.current,
 ) {
     val clipboard = LocalClipboardManager.current
     val isUser = message.messageRole == MessageRole.USER
@@ -999,32 +1002,35 @@ internal fun ChatMessageBubble(
     ) {
         if (isUser) {
             Box {
-                Surface(
-                    shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = { moreExpanded = true },
-                        )
-                        .testTag("user_message_bubble_${message.id}"),
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        if (message.attachmentNames.isNotBlank()) {
+                key(isDark) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .widthIn(max = 520.dp)
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = { moreExpanded = true },
+                            )
+                            .testTag("user_message_bubble_${message.id}"),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            if (message.attachmentNames.isNotBlank()) {
+                                Text(
+                                    text = "Attached: ${message.attachmentNames}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(bottom = 4.dp),
+                                )
+                            }
                             Text(
-                                text = "Attached: ${message.attachmentNames}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                text = message.content,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        Text(
-                            text = message.content,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
                 }
                 DropdownMenu(

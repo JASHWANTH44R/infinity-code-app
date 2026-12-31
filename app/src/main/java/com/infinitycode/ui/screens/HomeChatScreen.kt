@@ -661,6 +661,7 @@ fun HomeChatScreen(
                     items(chatState.messages, key = { it.id }) { msg ->
                         val isLastAssistant = msg.messageRole == MessageRole.ASSISTANT &&
                             msg.id == lastAssistantId
+                        val isDark = com.infinitycode.ui.theme.LocalInfinityDarkTheme.current
                         ChatMessageBubble(
                             message = msg,
                             showRegenerate = !chatState.isStreaming,
@@ -676,6 +677,7 @@ fun HomeChatScreen(
                             onSelectText = { target -> selectTextMessage = target },
                             onDeleteMessage = onDeleteMessage,
                             onForkFromMessage = { target -> messageToFork = target },
+                            isDark = isDark,
                         )
                     }
 

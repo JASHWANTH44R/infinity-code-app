@@ -461,20 +461,28 @@ fun IdeEditorScreen(
             )
         },
     ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
                 // Edge-to-edge: keep the path bar below the status bar and the status
                 // strip above the navigation/gesture bar on every device.
                 .windowInsetsPadding(WindowInsets.systemBars)
                 .imePadding(),
         ) {
             // Path bar + primary actions
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(horizontal = 2.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -484,7 +492,11 @@ fun IdeEditorScreen(
                         .minimumInteractiveComponentSize()
                         .testTag("ide_editor_back"),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 IconButton(
                     onClick = { coroutineScope.launch { drawerState.open() } },
@@ -495,6 +507,7 @@ fun IdeEditorScreen(
                     Icon(
                         Icons.Rounded.MenuOpen,
                         contentDescription = stringResource(com.infinitycode.R.string.ide_editor_explorer),
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -508,6 +521,7 @@ fun IdeEditorScreen(
                     Text(
                         text = activeTab?.relativePath ?: stringResource(com.infinitycode.R.string.ide_editor_no_file),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -549,6 +563,7 @@ fun IdeEditorScreen(
                         Icon(
                             Icons.Rounded.MoreVert,
                             contentDescription = stringResource(com.infinitycode.R.string.ide_editor_more),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     val canEdit = activeTab != null &&
@@ -621,13 +636,18 @@ fun IdeEditorScreen(
                     }
                 }
             }
+            }
 
             // Tabs
             if (state.tabs.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 4.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -677,12 +697,14 @@ fun IdeEditorScreen(
                                     Icon(
                                         Icons.Rounded.Close,
                                         contentDescription = stringResource(com.infinitycode.R.string.terminal_close_tab),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -732,23 +754,29 @@ fun IdeEditorScreen(
 
             if (state.isAiBusy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
-                    Text(
-                        text = state.aiStatusText.ifBlank {
-                            stringResource(com.infinitycode.R.string.ide_editor_ai_actions)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onCancelAiAction) {
-                        Text(stringResource(com.infinitycode.R.string.ide_editor_cancel))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = state.aiStatusText.ifBlank {
+                                stringResource(com.infinitycode.R.string.ide_editor_ai_actions)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onCancelAiAction) {
+                            Text(stringResource(com.infinitycode.R.string.ide_editor_cancel))
+                        }
                     }
                 }
             }
@@ -948,29 +976,35 @@ fun IdeEditorScreen(
             }
 
             // Status strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 12.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
-                Text(
-                    text = activeTab?.let { AntiGemLanguages.labelFor(it.extension) }.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = stringResource(
-                        com.infinitycode.R.string.ide_editor_cursor,
-                        state.activeCursorLine,
-                        state.activeCursorColumn,
-                    ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = activeTab?.let { AntiGemLanguages.labelFor(it.extension) }.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(
+                            com.infinitycode.R.string.ide_editor_cursor,
+                            state.activeCursorLine,
+                            state.activeCursorColumn,
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+        }
         }
     }
 }

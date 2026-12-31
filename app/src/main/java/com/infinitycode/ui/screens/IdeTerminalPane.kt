@@ -332,74 +332,95 @@ fun IdeTerminalPane(
             }
         },
     ) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color(palette.background))
-                .imePadding(),
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = Color(palette.background),
+            contentColor = Color(palette.foreground),
         ) {
-            // Title bar
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(palette.surface))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxSize()
+                    .imePadding(),
             ) {
-                IconButton(
-                    onClick = { scope.launch { drawerState.open() } },
-                    modifier = Modifier.size(44.dp),
+                // Title bar
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(palette.surface),
+                    contentColor = Color(palette.foreground),
                 ) {
-                    // Distinct from the app drawer's hamburger above: this opens the sessions list.
-                    Icon(Icons.Rounded.List, contentDescription = stringResource(R.string.terminal_sessions))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(
-                            color = if (activeTab?.isRunning == true) Color(palette.success) else Color(palette.error),
-                            shape = RoundedCornerShape(4.dp),
-                        ),
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activeTab?.title ?: stringResource(R.string.terminal_open_shell),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = listOfNotNull(
-                            activeTab?.workingDir?.takeIf { it.isNotBlank() },
-                            activeTab?.let { "${it.shellName} · ${it.packageManager} · ${it.ptyMode} · ${it.cols}×${it.rows}" },
-                            statusText,
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (activeTab?.exitCode != null && activeTab.exitCode != 0) {
-                            Color(palette.error)
-                        } else if (activeTab?.isRunning == true) {
-                            Color(palette.success)
-                        } else {
-                            Color(palette.muted)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(
-                    onClick = onNewTab,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.terminal_new_tab_desc))
-                }
-                Box {
-                    IconButton(
-                        onClick = { overflowOpen = true },
-                        modifier = Modifier.size(40.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.terminal_more_actions))
-                    }
+                        IconButton(
+                            onClick = { scope.launch { drawerState.open() } },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            // Distinct from the app drawer's hamburger above: this opens the sessions list.
+                            Icon(
+                                Icons.Rounded.List,
+                                contentDescription = stringResource(R.string.terminal_sessions),
+                                tint = Color(palette.foreground),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(
+                                    color = if (activeTab?.isRunning == true) Color(palette.success) else Color(palette.error),
+                                    shape = RoundedCornerShape(4.dp),
+                                ),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeTab?.title ?: stringResource(R.string.terminal_open_shell),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(palette.foreground),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    activeTab?.workingDir?.takeIf { it.isNotBlank() },
+                                    activeTab?.let { "${it.shellName} · ${it.packageManager} · ${it.ptyMode} · ${it.cols}×${it.rows}" },
+                                    statusText,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeTab?.exitCode != null && activeTab.exitCode != 0) {
+                                    Color(palette.error)
+                                } else if (activeTab?.isRunning == true) {
+                                    Color(palette.success)
+                                } else {
+                                    Color(palette.muted)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = onNewTab,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.terminal_new_tab_desc),
+                                tint = Color(palette.foreground),
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { overflowOpen = true },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.terminal_more_actions),
+                                    tint = Color(palette.foreground),
+                                )
+                            }
                     DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.terminal_rename_session)) },
@@ -455,6 +476,7 @@ fun IdeTerminalPane(
                         )
                     }
                 }
+            }
             }
 
             activeTab?.errorBanner?.let { banner ->
@@ -750,6 +772,7 @@ fun IdeTerminalPane(
                     }
                 }
             }
+        }
         }
     }
 
