@@ -6,4 +6,6 @@
 *.exp
 *.o
 *.obj
+*.so
+/build/
 /infinity_core

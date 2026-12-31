@@ -1,0 +1,288 @@
+namespace infinity_core
+
+/// Pinned Blood Browser specification mirroring `BloodBrowserSpec.kt` (`v0.1.14`, MIT).
+pub const BLOOD_BROWSER_VERSION: str = "0.1.14"
+pub const BLOOD_BROWSER_MCP_NAME: str = "blood-browser"
+pub const BLOOD_BROWSER_GUEST_DIR: str = "/opt/blood-browser"
+pub const BLOOD_BROWSER_GUEST_BIN: str = "/opt/blood-browser/blood-browser"
+pub const BLOOD_BROWSER_GUEST_SYMLINK: str = "/usr/local/bin/blood-browser"
+pub const BLOOD_BROWSER_WORKSPACE_ROOT: str = "/root/workspace"
+pub const BLOOD_BROWSER_ARM64_ASSET: str = "blood-browser-linux-arm64.gz"
+pub const BLOOD_BROWSER_ARM64_SHA256: str =
+    "f3b0df5dc4b78b1e15170cfdef8dfdad90ca0632b6ed51c59e82dc6a634d992d"
+pub const BLOOD_BROWSER_ARM64_BYTES: u64 = 13749960u64
+
+pub const BLOOD_BROWSER_X64_ASSET: str = "blood-browser-linux-x64.gz"
+pub const BLOOD_BROWSER_X64_SHA256: str =
+    "415e7da0b603b87ada0b6d73ee000b3125f3924b2be27360ba12cc6a5bdd13cd"
+pub const BLOOD_BROWSER_X64_BYTES: u64 = 14058673u64
+
+@derive(Copy, Eq, Show)
+pub enum BrowserAction {
+    Markdown,
+    Html,
+    Text,
+    Links,
+    EvalJs,
+    Screenshot,
+}
+
+@derive(Eq, Show)
+pub struct BrowserCompatResult {
+    pub supported: bool,
+    pub reason: Option<str>,
+}
+
+@derive(Eq, Show)
+pub struct BrowserCommandArgs {
+    pub action: BrowserAction,
+    pub raw_url: str,
+    pub disable_js: bool,
+    pub script: str,
+    pub screenshot_guest_path: str,
+}
+
+@derive(Copy, Eq, Show)
+pub enum BrowserUrlError {
+    Empty,
+    ControlChars,
+    InvalidFormat,
+    BlockedScheme,
+    MissingHost,
+    MissingScript,
+    NullByteInScript,
+    UnsafeScreenshotPath,
+}
+
+priv fn browser_subcommand(action: BrowserAction) -> str {
+    match action {
+        .Markdown => "markdown"
+        .Html => "html"
+        .Text => "text"
+        .Links => "links"
+        .EvalJs => "eval"
+        .Screenshot => "screenshot"
+    }
+}
+
+priv fn is_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+/// Checks `/proc/cpuinfo` `Features` lines for the exact `asimddp` whole-word token.
+pub fn has_arm_dot_product(proc_cpu_info: str) -> bool {
+    let lines = proc_cpu_info.split("\n")
+    for line in lines {
+        let trimmed = line.trim()
+        let lower = std.text.ascii_lower_str(trimmed)
+        if lower.starts_with("features") {
+            match (try lower.find(":")) {
+                .Ok(idx) => {
+                    let rest = lower[(idx + 1)..lower.len()].trim()
+                    let cur = ""
+                    for i in 0..rest.len() {
+                        let ch = rest.byte(i)
+                        if is_ascii_ws(ch) {
+                            if cur == "asimddp" {
+                                return true
+                            }
+                            cur = ""
+                        } else if ch < 128u8 {
+                            cur.push_byte(ch)
+                        } else {
+                            // Non-ASCII bytes cannot appear inside `asimddp`; poison token so
+                            // split fragments like `aé_simddp` never match.
+                            cur = "!"
+                        }
+                    }
+                    if cur == "asimddp" {
+                        return true
+                    }
+                }
+                .Err(_) => {}
+            }
+        }
+    }
+    false
+}
+
+/// Matches the official `blood-browser-linux-arm64.gz` compatibility checks.
+pub fn check_blood_browser_compat(
+    arch: DeviceArch,
+    distro: LinuxDistro,
+    proc_cpu_info: Option<str>,
+) -> BrowserCompatResult {
+    if arch != .Arm64 {
+        return BrowserCompatResult {
+            supported: false,
+            reason: .Some("Blood Browser publishes no 32-bit ARM binary. An ARM64 (arm64-v8a) device is required."),
+        }
+    }
+    let uses_glibc_apt = match distro {
+        .Ubuntu2404 => true
+        .Debian13 => true
+        .Alpine325 => false
+    }
+    if !uses_glibc_apt {
+        return BrowserCompatResult {
+            supported: false,
+            reason: .Some("Blood Browser requires glibc 2.28+ (Ubuntu 24.04 LTS or Debian 13). Alpine (musl) is not supported."),
+        }
+    }
+    match proc_cpu_info {
+        .Some(info) => {
+            if !info.trim().is_empty() && !has_arm_dot_product(info) {
+                return BrowserCompatResult {
+                    supported: false,
+                    reason: .Some("This ARM64 CPU does not advertise Armv8.2 dot-product (asimddp) instructions."),
+                }
+            }
+        }
+        .None => {}
+    }
+    BrowserCompatResult { supported: true, reason: .None }
+}
+
+/// Constant-time case-insensitive verification for pinned SHA-256 digests.
+pub fn matches_browser_sha256(expected: str, actual: str) -> bool {
+    let e = std.text.ascii_lower_str(expected.trim())
+    let a = std.text.ascii_lower_str(actual.trim())
+    if !is_valid_sha256_hex(e) || !is_valid_sha256_hex(a) {
+        return false
+    }
+    constant_time_eq_bytes(std.bytes.of_str(e), std.bytes.of_str(a))
+}
+
+/// Strictly allows `http://` and `https://` URLs with no control chars or newlines.
+pub fn validate_browser_target_url(raw_url: str) -> str fails { BrowserUrlError } {
+    let trimmed = raw_url.trim()
+    if trimmed.is_empty() {
+        fail .Empty
+    }
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b == 0u8 || b == '\n' || b == '\r' {
+            fail .ControlChars
+        }
+    }
+    let parsed = match (try std.url.parse(trimmed)) {
+        .Ok(u) => u
+        .Err(_) => fail .InvalidFormat
+    }
+    let scheme = std.text.ascii_lower_str(parsed.scheme)
+    if scheme != "http" && scheme != "https" {
+        fail .BlockedScheme
+    }
+    if parsed.host.trim().is_empty() {
+        fail .MissingHost
+    }
+    trimmed.clone()
+}
+
+/// POSIX single-quote shell escaping (UTF-8 safe).
+pub fn sh_quote(value: str) -> str {
+    let out = "'"
+    for ch in std.text.chars(value) {
+        if ch == 39u32 {
+            out.push("'\"'\"'")
+        } else {
+            out.push_char(ch)
+        }
+    }
+    out.push("'")
+    out
+}
+
+/// Builds the quoted guest `/bin/sh -c` invocation for Blood Browser.
+pub fn build_browser_guest_command(args: BrowserCommandArgs) -> str fails { BrowserUrlError } {
+    let safe_url = validate_browser_target_url(args.raw_url)?
+    let out = sh_quote(BLOOD_BROWSER_GUEST_BIN)
+    out.push(" ")
+    out.push(sh_quote(browser_subcommand(args.action)))
+    if args.disable_js && args.action != .EvalJs {
+        out.push(" ")
+        out.push(sh_quote("--no-js"))
+    }
+    out.push(" ")
+    out.push(sh_quote(safe_url))
+    match args.action {
+        .EvalJs => {
+            let trimmed_script = args.script.trim()
+            if trimmed_script.is_empty() {
+                fail .MissingScript
+            }
+            for i in 0..trimmed_script.len() {
+                if trimmed_script.byte(i) == 0u8 {
+                    fail .NullByteInScript
+                }
+            }
+            out.push(" ")
+            out.push(sh_quote("--script"))
+            out.push(" ")
+            out.push(sh_quote(trimmed_script))
+        }
+        .Screenshot => {
+            let shot = args.screenshot_guest_path.trim()
+            if !shot.starts_with("/root/workspace/") || shot.contains("..") {
+                fail .UnsafeScreenshotPath
+            }
+            out.push(" ")
+            out.push(sh_quote("-o"))
+            out.push(" ")
+            out.push(sh_quote(shot))
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Builds the OpenCode MCP stdio command line for `blood-browser mcp`.
+pub fn build_browser_mcp_command(tools_filter: str) -> str {
+    let f = tools_filter.trim()
+    if f.is_empty() {
+        "$BLOOD_BROWSER_GUEST_SYMLINK mcp"
+    } else {
+        "$BLOOD_BROWSER_GUEST_SYMLINK mcp --tools $f"
+    }
+}
+
+test "blood_browser_spec compatibility, urls, quoting, and hashes" {
+    let good = "processor\t: 0\nFeatures\t: fp asimd evtstrm aes asimddp\n"
+    let old = "processor\t: 0\nFeatures\t: fp asimd evtstrm aes\n"
+    assert has_arm_dot_product(good)
+    assert !has_arm_dot_product(old)
+    assert !has_arm_dot_product("Features\t: asimddp2\n")
+
+    assert check_blood_browser_compat(.Arm64, .Ubuntu2404, .Some(good.clone())).supported
+    assert check_blood_browser_compat(.Arm64, .Debian13, .Some(good.clone())).supported
+    assert !check_blood_browser_compat(.Arm64, .Alpine325, .Some(good.clone())).supported
+    assert !check_blood_browser_compat(.Arm64, .Ubuntu2404, .Some(old)).supported
+    assert !check_blood_browser_compat(.Armv7, .Ubuntu2404, .Some(good)).supported
+
+    assert matches_browser_sha256(BLOOD_BROWSER_ARM64_SHA256, std.text.ascii_upper_str(BLOOD_BROWSER_ARM64_SHA256))
+    assert !matches_browser_sha256(BLOOD_BROWSER_ARM64_SHA256, BLOOD_BROWSER_X64_SHA256)
+
+    assert (try validate_browser_target_url("https://example.com")) == .Ok("https://example.com")
+    assert (try validate_browser_target_url("file:///etc/passwd")) is .Err(_)
+    assert (try validate_browser_target_url("javascript:alert(1)")) is .Err(_)
+    assert (try validate_browser_target_url("https://example.com\nrm")) is .Err(_)
+
+    let cmd = try build_browser_guest_command(BrowserCommandArgs {
+        action: .Markdown,
+        raw_url: "https://example.com/a'b",
+        disable_js: true,
+        script: "",
+        screenshot_guest_path: "",
+    })
+    assert cmd == .Ok("'/opt/blood-browser/blood-browser' 'markdown' '--no-js' 'https://example.com/a'\"'\"'b'")
+    let bad_shot = try build_browser_guest_command(BrowserCommandArgs {
+        action: .Screenshot,
+        raw_url: "https://example.com",
+        disable_js: false,
+        script: "",
+        screenshot_guest_path: "/etc/passwd",
+    })
+    assert bad_shot == .Err(.UnsafeScreenshotPath)
+    assert build_browser_mcp_command("") == "/usr/local/bin/blood-browser mcp"
+    assert build_browser_mcp_command("tabs,tree") == "/usr/local/bin/blood-browser mcp --tools tabs,tree"
+}

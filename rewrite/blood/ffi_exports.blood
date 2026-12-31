@@ -1,0 +1,78 @@
+namespace infinity_core
+
+// C ABI exports for Android NDK (`--emit cdylib --emit-header`) and JNI bridges.
+// Every export is needs-free and trap-safe, operating on UTF-8 byte slices.
+
+pub const INFINITY_CORE_ABI_VERSION: u32 = 1u32
+
+priv fn slice_to_vec(bytes: [u8]) -> Vec<u8> {
+    let v: Vec<u8> = Vec.new()
+    for i in 0..bytes.len() {
+        v.push(bytes[i])
+    }
+    v
+}
+
+@export("infinity_core_abi_version")
+pub fn ffi_abi_version() -> u32 {
+    INFINITY_CORE_ABI_VERSION
+}
+
+@export("infinity_core_is_valid_sha256")
+pub fn ffi_is_valid_sha256(bytes: [u8]) -> u8 {
+    match (try std.text.from_utf8(slice_to_vec(bytes))) {
+        .Ok(s) => if is_valid_sha256_hex(s) { 1u8 } else { 0u8 }
+        .Err(_) => 0u8
+    }
+}
+
+@export("infinity_core_is_valid_mcp_name")
+pub fn ffi_is_valid_mcp_name(bytes: [u8]) -> u8 {
+    match (try std.text.from_utf8(slice_to_vec(bytes))) {
+        .Ok(s) => if is_valid_mcp_name(s) { 1u8 } else { 0u8 }
+        .Err(_) => 0u8
+    }
+}
+
+@export("infinity_core_is_loopback_http")
+pub fn ffi_is_loopback_http(bytes: [u8]) -> u8 {
+    match (try std.text.from_utf8(slice_to_vec(bytes))) {
+        .Ok(s) => if is_loopback_cleartext_allowed(s) { 1u8 } else { 0u8 }
+        .Err(_) => 0u8
+    }
+}
+
+@export("infinity_core_has_arm_dot_product")
+pub fn ffi_has_arm_dot_product(bytes: [u8]) -> u8 {
+    match (try std.text.from_utf8(slice_to_vec(bytes))) {
+        .Ok(s) => if has_arm_dot_product(s) { 1u8 } else { 0u8 }
+        .Err(_) => 0u8
+    }
+}
+
+@export("infinity_core_is_xz_magic")
+pub fn ffi_is_xz_magic(bytes: [u8]) -> u8 {
+    if is_xz_magic(bytes) { 1u8 } else { 0u8 }
+}
+
+@export("infinity_core_is_safe_rea_path")
+pub fn ffi_is_safe_rea_path(bytes: [u8]) -> u8 {
+    match (try std.text.from_utf8(slice_to_vec(bytes))) {
+        .Ok(s) => if is_safe_rea_relative_path(s) { 1u8 } else { 0u8 }
+        .Err(_) => 0u8
+    }
+}
+
+test "ffi exports match pure blood helpers" {
+    assert ffi_abi_version() == 1u32
+    assert ffi_is_valid_sha256(b"67cf2fee8446be5992413df2c75ba1ba0ead866a77819f55c657b1cb0da66b3a") == 1u8
+    assert ffi_is_valid_sha256(b"nope") == 0u8
+    assert ffi_is_valid_mcp_name(b"blood-browser") == 1u8
+    assert ffi_is_valid_mcp_name(b"bad name") == 0u8
+    assert ffi_is_loopback_http(b"http://127.0.0.1:4096") == 1u8
+    assert ffi_is_loopback_http(b"http://example.com") == 0u8
+    assert ffi_has_arm_dot_product(b"Features : fp asimddp\n") == 1u8
+    assert ffi_is_xz_magic(b"\xFD7zXZ\x00") == 1u8
+    assert ffi_is_safe_rea_path(b"references/guide.md") == 1u8
+    assert ffi_is_safe_rea_path(b"../escape") == 0u8
+}

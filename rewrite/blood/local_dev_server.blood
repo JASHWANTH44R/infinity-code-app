@@ -1,0 +1,242 @@
+namespace infinity_core
+
+/// Port of `LocalDevServerDetector.kt` for detecting loopback dev server URLs in terminal output.
+@derive(Eq, Show)
+pub struct DetectedLocalServer {
+    pub url: str,
+    pub port: u64,
+    pub source_line: str,
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn is_url_stop(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+        || b == ')' || b == ']' || b == ',' || b == ';'
+        || b == '"' || b == '\'' || b == '<' || b == '>'
+}
+
+priv fn parse_digits(s: str) -> Option<u64> {
+    if s.is_empty() {
+        return .None
+    }
+    let val: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !is_digit(b) {
+            return .None
+        }
+        val = val * 10u64 + (b - '0').to_u64()
+        if val > 65535u64 {
+            return .None
+        }
+    }
+    .Some(val)
+}
+
+priv fn match_explicit_url(line: str) -> Option<DetectedLocalServer> {
+    let lower = std.text.ascii_lower_str(line)
+    let pos: u64 = 0
+    while pos + 7u64 < lower.len() {
+        if lower.byte(pos) != 'h' {
+            pos += 1u64
+            continue
+        }
+        let scheme = ""
+        let after_scheme: u64 = 0
+        let tail = lower[pos..lower.len()]
+        if tail.starts_with("http://") {
+            scheme = "http"
+            after_scheme = pos + 7u64
+        } else if tail.starts_with("https://") {
+            scheme = "https"
+            after_scheme = pos + 8u64
+        }
+        if !scheme.is_empty() {
+            let host_tail = lower[after_scheme..lower.len()]
+            let raw_host = ""
+            if host_tail.starts_with("localhost") {
+                raw_host = "localhost"
+            } else if host_tail.starts_with("127.0.0.1") {
+                raw_host = "127.0.0.1"
+            } else if host_tail.starts_with("0.0.0.0") {
+                raw_host = "0.0.0.0"
+            }
+            if !raw_host.is_empty() {
+                let idx = after_scheme + raw_host.len()
+                let has_explicit_port = false
+                let port: u64 = if scheme == "https" { 443u64 } else { 80u64 }
+                let valid = true
+                if idx < lower.len() && lower.byte(idx) == ':' {
+                    let pstart = idx + 1u64
+                    let pend = pstart
+                    while pend < lower.len() && is_digit(lower.byte(pend)) {
+                        pend += 1u64
+                    }
+                    let plen = pend - pstart
+                    if plen >= 2u64 && plen <= 5u64 {
+                        match parse_digits(lower[pstart..pend]) {
+                            .Some(p) => {
+                                if p >= 1u64 && p <= 65535u64 {
+                                    port = p
+                                    has_explicit_port = true
+                                    idx = pend
+                                } else {
+                                    valid = false
+                                }
+                            }
+                            .None => { valid = false }
+                        }
+                    } else {
+                        valid = false
+                    }
+                }
+                if valid && (idx == lower.len() || lower.byte(idx) == '/' || is_url_stop(lower.byte(idx))) {
+                    let path = ""
+                    if idx < line.len() && line.byte(idx) == '/' {
+                        let pstop = idx
+                        while pstop < line.len() && !is_url_stop(line.byte(pstop)) {
+                            pstop += 1u64
+                        }
+                        if pstop == line.len() || line.is_char_boundary(pstop) {
+                            path = line[idx..pstop].clone()
+                        }
+                    }
+                    let host = if raw_host == "0.0.0.0" { "127.0.0.1" } else { raw_host }
+                    let url = "$scheme://$host"
+                    if has_explicit_port {
+                        url.push(":${std.text.show(port)}")
+                    }
+                    if !path.is_empty() && path != "/" {
+                        url.push(path)
+                    }
+                    return .Some(DetectedLocalServer {
+                        url: url,
+                        port: port,
+                        source_line: line.clone(),
+                    })
+                }
+            }
+        }
+        pos += 1u64
+    }
+    .None
+}
+
+priv fn is_word_char(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || is_digit(b) || b == '_'
+}
+
+priv fn skip_ws(s: str, start: u64) -> u64 {
+    let i = start
+    while i < s.len() && (s.byte(i) == ' ' || s.byte(i) == '\t') {
+        i += 1u64
+    }
+    i
+}
+
+priv fn match_listening_port(line: str) -> Option<DetectedLocalServer> {
+    let lower = std.text.ascii_lower_str(line)
+    let keywords = ["listening", "running", "serving", "started"]
+    for kw in keywords {
+        let search_from: u64 = 0
+        while search_from < lower.len() {
+            match (try lower[search_from..lower.len()].find(kw)) {
+                .Err(_) => { break }
+                .Ok(rel) => {
+                    let idx = search_from + rel + kw.len()
+                    let p = skip_ws(lower, idx)
+                    let after_prep = lower[p..lower.len()]
+                    let matched_prep: u64 = 0
+                    if after_prep.starts_with("on") && (p + 2u64 >= lower.len() || !is_word_char(lower.byte(p + 2u64))) {
+                        matched_prep = 2u64
+                    } else if after_prep.starts_with("at") && (p + 2u64 >= lower.len() || !is_word_char(lower.byte(p + 2u64))) {
+                        matched_prep = 2u64
+                    }
+                    if matched_prep > 0u64 {
+                        let q = skip_ws(lower, p + matched_prep)
+                        if lower[q..lower.len()].starts_with("port") && (q + 4u64 >= lower.len() || !is_word_char(lower.byte(q + 4u64))) {
+                            q = skip_ws(lower, q + 4u64)
+                        }
+                        let dstart = q
+                        let dend = dstart
+                        while dend < lower.len() && is_digit(lower.byte(dend)) {
+                            dend += 1u64
+                        }
+                        let dlen = dend - dstart
+                        if dlen >= 2u64 && dlen <= 5u64 && (dend == lower.len() || !is_word_char(lower.byte(dend))) {
+                            match parse_digits(lower[dstart..dend]) {
+                                .Some(port) => {
+                                    if port >= 1024u64 && port <= 65535u64 {
+                                        let port_str = std.text.show(port)
+                                        return .Some(DetectedLocalServer {
+                                            url: "http://127.0.0.1:$port_str",
+                                            port: port,
+                                            source_line: line.clone(),
+                                        })
+                                    }
+                                }
+                                .None => {}
+                            }
+                        }
+                    }
+                    search_from = idx
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Scans up to `max_recent` trailing lines in reverse order for a local dev server URL or port.
+pub fn detect_latest_local_url(lines: [str], max_recent: u64) -> Option<DetectedLocalServer> {
+    if lines.is_empty() || max_recent == 0u64 {
+        return .None
+    }
+    let start: u64 = if lines.len() > max_recent { lines.len() - max_recent } else { 0u64 }
+    let i = lines.len()
+    while i > start {
+        i -= 1u64
+        let line = lines[i].trim()
+        if line.is_empty() {
+            continue
+        }
+        match match_explicit_url(line) {
+            .Some(found) => { return .Some(found) }
+            .None => {}
+        }
+        match match_listening_port(line) {
+            .Some(found) => { return .Some(found) }
+            .None => {}
+        }
+    }
+    .None
+}
+
+test "detect_latest_local_url normalizes 0.0.0.0 and detects listening ports" {
+    let vite = detect_latest_local_url(["compiling...", "  ➜  Local:   http://0.0.0.0:5173/app"], 35u64)
+    assert vite == .Some(DetectedLocalServer {
+        url: "http://127.0.0.1:5173/app",
+        port: 5173u64,
+        source_line: "➜  Local:   http://0.0.0.0:5173/app",
+    })
+
+    let https_srv = detect_latest_local_url(["Ready on https://localhost:8443/"], 35u64)
+    assert https_srv == .Some(DetectedLocalServer {
+        url: "https://localhost:8443",
+        port: 8443u64,
+        source_line: "Ready on https://localhost:8443/",
+    })
+
+    let port_only = detect_latest_local_url(["Server listening on port 3000"], 35u64)
+    assert port_only == .Some(DetectedLocalServer {
+        url: "http://127.0.0.1:3000",
+        port: 3000u64,
+        source_line: "Server listening on port 3000",
+    })
+
+    assert detect_latest_local_url(["listening on port 80"], 35u64) == .None
+    assert detect_latest_local_url(["hello world"], 35u64) == .None
+}

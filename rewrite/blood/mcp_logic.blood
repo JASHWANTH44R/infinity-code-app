@@ -1,0 +1,258 @@
+namespace infinity_core
+
+/// Port of `McpModels.kt` and `McpLogic.kt` pure helpers for OpenCode MCP config management.
+@derive(Copy, Eq, Show)
+pub enum McpStatus {
+    Connected,
+    Failed,
+    Disabled,
+    NeedsAuth,
+    Pending,
+    NotStarted,
+    Other,
+}
+
+@derive(Eq, Show)
+pub struct McpDraft {
+    pub name: str,
+    pub remote: bool,
+    pub url: str,
+    pub headers: str,
+    pub command: str,
+    pub env: str,
+}
+
+@derive(Eq, Show)
+pub struct KvPair {
+    pub key: str,
+    pub value: str,
+}
+
+priv fn is_mcp_name_start(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+priv fn is_mcp_name_char(b: u8) -> bool {
+    is_mcp_name_start(b) || b == '_' || b == '-'
+}
+
+/// Validates MCP server names matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
+pub fn is_valid_mcp_name(name: str) -> bool {
+    let t = name.trim()
+    if t.is_empty() || t.len() > 64u64 {
+        return false
+    }
+    if !is_mcp_name_start(t.byte(0u64)) {
+        return false
+    }
+    for i in 1..t.len() {
+        if !is_mcp_name_char(t.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Parses `key<sep>value` lines, trims both sides, and keeps the last entry for duplicate keys.
+pub fn parse_kv_pairs(text: str, sep: u8) -> Vec<KvPair> {
+    let out: Vec<KvPair> = Vec.new()
+    for raw_line in text.split("\n") {
+        let line = raw_line.trim()
+        if line.is_empty() {
+            continue
+        }
+        let sep_idx: Option<u64> = .None
+        for i in 0..line.len() {
+            if line.byte(i) == sep {
+                sep_idx = .Some(i)
+                break
+            }
+        }
+        match sep_idx {
+            .None => {}
+            .Some(idx) => {
+                let k = line[0..idx].trim()
+                let v = line[(idx + 1u64)..line.len()].trim()
+                let replaced = for j in 0..out.len() {
+                    if out[j].key == k {
+                        out[j].value = v.clone()
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !replaced {
+                    out.push(KvPair { key: k.clone(), value: v.clone() })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Splits a shell-like command line respecting single and double quotes (UTF-8 safe).
+/// An unbalanced quote consumes the remainder as one word without failing.
+pub fn split_command(text: str) -> Vec<str> {
+    let parts: Vec<str> = Vec.new()
+    let current = ""
+    let quote: Option<std.text.Char> = .None
+    let started = false
+    for ch in std.text.chars(text) {
+        match quote {
+            .Some(q) => {
+                if ch == q {
+                    quote = .None
+                } else {
+                    current.push_char(ch)
+                }
+            }
+            .None => {
+                if ch == 39u32 || ch == 34u32 {
+                    quote = .Some(ch)
+                    started = true
+                } else if ch == 32u32 || ch == 9u32 || ch == 13u32 || ch == 10u32 {
+                    if started {
+                        parts.push(current.clone())
+                        current = ""
+                        started = false
+                    }
+                } else {
+                    current.push_char(ch)
+                    started = true
+                }
+            }
+        }
+    }
+    if started {
+        parts.push(current)
+    }
+    parts
+}
+
+/// Joins command parts, wrapping any token containing spaces in double quotes.
+pub fn join_command(parts: [str]) -> str {
+    let out = ""
+    for i in 0..parts.len() {
+        if i > 0u64 {
+            out.push(" ")
+        }
+        if parts[i].contains(" ") {
+            out.push("\"${parts[i]}\"")
+        } else {
+            out.push(parts[i])
+        }
+    }
+    out
+}
+
+pub fn is_valid_mcp_draft(d: McpDraft) -> bool {
+    if !is_valid_mcp_name(d.name) {
+        return false
+    }
+    if d.remote {
+        let u = d.url.trim()
+        u.starts_with("http://") || u.starts_with("https://")
+    } else {
+        !split_command(d.command).is_empty()
+    }
+}
+
+pub fn mcp_status_of(raw: Option<str>) -> McpStatus {
+    match raw {
+        .None => .NotStarted
+        .Some(s) => {
+            match std.text.ascii_lower_str(s.trim()) {
+                "connected" => .Connected
+                "failed" => .Failed
+                "disabled" => .Disabled
+                "needs_auth" => .NeedsAuth
+                "needs_client_registration" => .NeedsAuth
+                "pending" => .Pending
+                _ => .Other
+            }
+        }
+    }
+}
+
+priv fn json_escape(s: str) -> str {
+    let out = ""
+    for ch in std.text.chars(s) {
+        if ch == 92u32 { out.push("\\\\") }
+        else if ch == 34u32 { out.push("\\\"") }
+        else if ch == 10u32 { out.push("\\n") }
+        else if ch == 13u32 { out.push("\\r") }
+        else if ch == 9u32 { out.push("\\t") }
+        else { out.push_char(ch) }
+    }
+    out
+}
+
+/// Serializes an MCP draft into the OpenCode `opencode.json` entry shape.
+pub fn mcp_draft_to_json(d: McpDraft) -> str {
+    if d.remote {
+        let headers = parse_kv_pairs(d.headers, ':')
+        let out = "{\"type\":\"remote\",\"url\":\"${json_escape(d.url.trim())}\""
+        if !headers.is_empty() {
+            out.push(",\"headers\":{")
+            for i in 0..headers.len() {
+                if i > 0u64 { out.push(",") }
+                out.push("\"${json_escape(headers[i].key)}\":\"${json_escape(headers[i].value)}\"")
+            }
+            out.push("}")
+        }
+        out.push("}")
+        out
+    } else {
+        let env = parse_kv_pairs(d.env, '=')
+        let parts = split_command(d.command)
+        let out = "{\"type\":\"local\",\"command\":["
+        for i in 0..parts.len() {
+            if i > 0u64 { out.push(",") }
+            out.push("\"${json_escape(parts[i])}\"")
+        }
+        out.push("]")
+        if !env.is_empty() {
+            out.push(",\"environment\":{")
+            for i in 0..env.len() {
+                if i > 0u64 { out.push(",") }
+                out.push("\"${json_escape(env[i].key)}\":\"${json_escape(env[i].value)}\"")
+            }
+            out.push("}")
+        }
+        out.push("}")
+        out
+    }
+}
+
+test "mcp_logic validates names, splits commands, maps statuses, and serializes json" {
+    assert is_valid_mcp_name("blood-browser")
+    assert is_valid_mcp_name("srv_123")
+    assert !is_valid_mcp_name("-bad")
+    assert !is_valid_mcp_name("bad name")
+    assert !is_valid_mcp_name("")
+
+    let parts = split_command("/usr/local/bin/blood-browser mcp --tools \"tabs, tree\"")
+    assert parts.len() == 4u64
+    assert parts[3] == "tabs, tree"
+    assert join_command(["a", "b c", "d"]) == "a \"b c\" d"
+
+    let pairs = parse_kv_pairs("FOO=1\nBAR=2\nFOO=3\n", '=')
+    assert pairs.len() == 2u64
+    assert pairs[0].value == "3"
+
+    assert mcp_status_of(.None) == .NotStarted
+    assert mcp_status_of(.Some(" CONNECTED ")) == .Connected
+    assert mcp_status_of(.Some("needs_client_registration")) == .NeedsAuth
+    assert mcp_status_of(.Some("unknown")) == .Other
+
+    let draft = McpDraft {
+        name: "blood-browser",
+        remote: false,
+        url: "",
+        headers: "",
+        command: "/usr/local/bin/blood-browser mcp",
+        env: "MODE=quiet",
+    }
+    assert is_valid_mcp_draft(draft)
+    assert mcp_draft_to_json(draft) == "{\"type\":\"local\",\"command\":[\"/usr/local/bin/blood-browser\",\"mcp\"],\"environment\":{\"MODE\":\"quiet\"}}"
+}

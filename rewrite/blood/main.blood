@@ -23,6 +23,15 @@ priv fn usage_text() -> str {
     s.push("  infinity_core encode-paste <text> [--bracketed]\n")
     s.push("  infinity_core install-info <distro_id> <abi>\n")
     s.push("  infinity_core vt-render <cols> <rows> <input>\n")
+    s.push("  infinity_core browser-compat <abi> <distro_id> [cpuinfo]\n")
+    s.push("  infinity_core browser-cmd <markdown|html|text|links|eval|screenshot> <url> [--no-js] [--script JS] [--out PATH]\n")
+    s.push("  infinity_core detect-server <terminal_text>\n")
+    s.push("  infinity_core check-release <ver_code> <ver_name> <url> <bytes> <sha256> <cur_code> [--critical] [--beta] [--beta-enabled]\n")
+    s.push("  infinity_core mcp-json <name> <local|remote> <command_or_url> [env_or_headers]\n")
+    s.push("  infinity_core diff <original> <proposed>\n")
+    s.push("  infinity_core extract-code <ai_response>\n")
+    s.push("  infinity_core check-rea-path <rel_path>\n")
+    s.push("  infinity_core craft-doctor <output_text>\n")
     s.push("\nNote: std.crypto (used by SHA-256 helper) is marked unaudited pre-alpha by Blood.\n")
     s
 }
@@ -47,6 +56,18 @@ priv fn parse_key_name(name: str) -> Option<TerminalKey> {
         "end" => .Some(.End)
         "pageup" => .Some(.PageUp)
         "pagedown" => .Some(.PageDown)
+        _ => .None
+    }
+}
+
+priv fn parse_browser_action(name: str) -> Option<BrowserAction> {
+    match std.text.ascii_lower_str(name) {
+        "markdown" => .Some(.Markdown)
+        "html" => .Some(.Html)
+        "text" => .Some(.Text)
+        "links" => .Some(.Links)
+        "eval" => .Some(.EvalJs)
+        "screenshot" => .Some(.Screenshot)
         _ => .None
     }
 }
@@ -95,8 +116,43 @@ priv fn run_selftest() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     vt.feed("\x1b[32mOK\x1b[0m\r\nDone")
     if vt.render_text() != "OK\nDone" || vt.cell_at(0u64, 0u64).text != "O" || vt.scrollback_len() != 0u64 { ok = false }
 
+    if !check_blood_browser_compat(.Arm64, .Ubuntu2404, .Some("Features: fp asimddp")).supported { ok = false }
+    if build_browser_mcp_command("") != "/usr/local/bin/blood-browser mcp" { ok = false }
+    if (try build_browser_guest_command(BrowserCommandArgs {
+        action: .Markdown,
+        raw_url: "https://example.com",
+        disable_js: false,
+        script: "",
+        screenshot_guest_path: "",
+    })) is .Err(_) { ok = false }
+
+    if !(detect_latest_local_url(["Local: http://0.0.0.0:5173/"], 35u64) is .Some(_)) { ok = false }
+
+    let rel_ok = evaluate_update_decision(AppReleaseSpec {
+        version_code: 45u64,
+        version_name: "1.0.45",
+        changelog_count: 1u64,
+        download_url: "https://example.com/app.apk",
+        file_size_bytes: 5647447u64,
+        sha256: "67cf2fee8446be5992413df2c75ba1ba0ead866a77819f55c657b1cb0da66b3a",
+        is_critical: false,
+        min_supported_version_code: 0u64,
+        is_beta: false,
+        active: true,
+    }, UpdatePolicyOptions { current_version_code: 44u64, beta_enabled: false })
+    if rel_ok != .OptionalUpdate { ok = false }
+
+    if !is_valid_mcp_name("blood-browser") { ok = false }
+    if join_command(["a", "b c"]) != "a \"b c\"" { ok = false }
+    if mcp_status_of(.Some("connected")) != .Connected { ok = false }
+    let d = compute_line_diff("a\nb", "a\nB")
+    if !diff_has_changes(d) || render_unified_diff(d) != " a\n-b\n+B" { ok = false }
+    if !is_safe_rea_relative_path("references/guide.md") { ok = false }
+    if verify_rea_hash(BLOOD_BROWSER_ARM64_SHA256, BLOOD_BROWSER_ARM64_SHA256) != .Match { ok = false }
+    if INFINITY_CORE_ABI_VERSION != 1u32 { ok = false }
+
     if ok {
-        write_line("selftest: PASS (9/9 core modules)")?
+        write_line("selftest: PASS (14/14 core modules + FFI)")?
         0u8
     } else {
         write_line("selftest: FAIL")?
@@ -330,6 +386,170 @@ pub fn run_cli(args: [str]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoErro
             let vt = VtScreen.new(cols, rows, 50u64)
             vt.feed(args[3])
             write_line(vt.render_text())?
+            0u8
+        }
+        "browser-compat" => {
+            if args.len() < 3 {
+                write_line("error: browser-compat requires <abi> <distro_id> [cpuinfo]")?
+                return 2u8
+            }
+            let arch = device_arch_from_abis([args[1].clone()])
+            let distro = distro_from_id(args[2])
+            let cpu: Option<str> = if args.len() >= 4 { .Some(args[3].clone()) } else { .None }
+            let res = check_blood_browser_compat(arch, distro, cpu)
+            if res.supported {
+                write_line("SUPPORTED: asset=$BLOOD_BROWSER_ARM64_ASSET version=$BLOOD_BROWSER_VERSION sha256=$BLOOD_BROWSER_ARM64_SHA256")?
+                0u8
+            } else {
+                write_line("UNSUPPORTED: ${res.reason ?? "incompatible"}")?
+                1u8
+            }
+        }
+        "browser-cmd" => {
+            if args.len() < 3 {
+                write_line("error: browser-cmd requires <action> <url> [--no-js] [--script JS] [--out PATH]")?
+                return 2u8
+            }
+            let .Some(action) = parse_browser_action(args[1]) else {
+                write_line("error: unknown browser action '${args[1]}'")?
+                return 2u8
+            }
+            let disable_js = false
+            let script = ""
+            let out_path = ""
+            let i: u64 = 3u64
+            while i < args.len() {
+                if args[i] == "--no-js" {
+                    disable_js = true
+                } else if args[i] == "--script" && i + 1u64 < args.len() {
+                    i += 1u64
+                    script = args[i].clone()
+                } else if args[i] == "--out" && i + 1u64 < args.len() {
+                    i += 1u64
+                    out_path = args[i].clone()
+                }
+                i += 1u64
+            }
+            match (try build_browser_guest_command(BrowserCommandArgs {
+                action: action,
+                raw_url: args[2].clone(),
+                disable_js: disable_js,
+                script: script,
+                screenshot_guest_path: out_path,
+            })) {
+                .Ok(cmd) => { write_line(cmd)?; 0u8 }
+                .Err(e) => { write_line("BLOCKED: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "detect-server" => {
+            if args.len() < 2 {
+                write_line("error: detect-server requires <terminal_text>")?
+                return 2u8
+            }
+            let lines: Vec<str> = Vec.new()
+            for part in args[1].split("\n") {
+                lines.push(part.clone())
+            }
+            match detect_latest_local_url(lines, 35u64) {
+                .Some(srv) => { write_line("url=${srv.url} port=${std.text.show(srv.port)}")?; 0u8 }
+                .None => { write_line("NONE")?; 1u8 }
+            }
+        }
+        "check-release" => {
+            if args.len() < 7 {
+                write_line("error: check-release requires <ver_code> <ver_name> <url> <bytes> <sha256> <cur_code> [--critical] [--beta] [--beta-enabled]")?
+                return 2u8
+            }
+            let vc_opt: Option<u64> = try std.num.parse_u64(args[1])
+            let sz_opt: Option<u64> = try std.num.parse_u64(args[4])
+            let cc_opt: Option<u64> = try std.num.parse_u64(args[6])
+            let is_critical = false
+            let is_beta = false
+            let beta_enabled = false
+            for i in 7..args.len() {
+                if args[i] == "--critical" { is_critical = true }
+                else if args[i] == "--beta" { is_beta = true }
+                else if args[i] == "--beta-enabled" { beta_enabled = true }
+            }
+            let rel = AppReleaseSpec {
+                version_code: vc_opt ?? 0u64,
+                version_name: args[2].clone(),
+                changelog_count: 1u64,
+                download_url: args[3].clone(),
+                file_size_bytes: sz_opt ?? 0u64,
+                sha256: args[5].clone(),
+                is_critical: is_critical,
+                min_supported_version_code: 0u64,
+                is_beta: is_beta,
+                active: true,
+            }
+            let decision = evaluate_update_decision(rel, UpdatePolicyOptions {
+                current_version_code: cc_opt ?? 0u64,
+                beta_enabled: beta_enabled,
+            })
+            write_line(std.text.show(decision))?
+            0u8
+        }
+        "mcp-json" => {
+            if args.len() < 4 {
+                write_line("error: mcp-json requires <name> <local|remote> <command_or_url> [env_or_headers]")?
+                return 2u8
+            }
+            let mode = std.text.ascii_lower_str(args[2])
+            let is_remote = mode == "remote"
+            let extra = if args.len() >= 5 { args[4].clone() } else { "" }
+            let draft = McpDraft {
+                name: args[1].clone(),
+                remote: is_remote,
+                url: if is_remote { args[3].clone() } else { "" },
+                headers: if is_remote { extra.clone() } else { "" },
+                command: if is_remote { "" } else { args[3].clone() },
+                env: if is_remote { "" } else { extra },
+            }
+            if !is_valid_mcp_draft(draft) {
+                write_line("INVALID")?
+                return 1u8
+            }
+            write_line(mcp_draft_to_json(draft))?
+            0u8
+        }
+        "diff" => {
+            if args.len() < 3 {
+                write_line("error: diff requires <original> <proposed>")?
+                return 2u8
+            }
+            let res = compute_line_diff(args[1], args[2])
+            write_line(render_unified_diff(res))?
+            0u8
+        }
+        "extract-code" => {
+            if args.len() < 2 {
+                write_line("error: extract-code requires <ai_response>")?
+                return 2u8
+            }
+            write_line(extract_proposed_code(args[1]))?
+            0u8
+        }
+        "check-rea-path" => {
+            if args.len() < 2 {
+                write_line("error: check-rea-path requires <rel_path>")?
+                return 2u8
+            }
+            if is_safe_rea_relative_path(args[1]) {
+                write_line("OK")?
+                0u8
+            } else {
+                write_line("BLOCKED")?
+                1u8
+            }
+        }
+        "craft-doctor" => {
+            if args.len() < 2 {
+                write_line("error: craft-doctor requires <output_text>")?
+                return 2u8
+            }
+            let doc = parse_craft_doctor(args[1])
+            write_line("ok=${std.text.show(doc.ok)} failed=${std.text.show(doc.failed)} missing=${std.text.show(doc.missing.len())}")?
             0u8
         }
         _ => {

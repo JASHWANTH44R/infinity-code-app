@@ -1,0 +1,281 @@
+namespace infinity_core
+
+/// Port of `LineDiffEngine.kt`: LCS line diff with prefix/suffix trimming and bounded fallback.
+pub const MAX_LCS_CELLS: u64 = 2000000u64
+
+@derive(Copy, Eq, Show)
+pub enum DiffLineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+@derive(Eq, Show)
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub old_line: Option<u64>,
+    pub new_line: Option<u64>,
+    pub text: str,
+}
+
+@derive(Eq, Show)
+pub struct DiffResult {
+    pub lines: Vec<DiffLine>,
+    pub added_count: u64,
+    pub removed_count: u64,
+}
+
+pub fn diff_has_changes(res: DiffResult) -> bool {
+    res.added_count > 0u64 || res.removed_count > 0u64
+}
+
+priv fn split_non_empty_text(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if text.is_empty() {
+        return out
+    }
+    for part in text.split("\n") {
+        out.push(part.clone())
+    }
+    out
+}
+
+/// Computes a line-by-line diff between `original` and `proposed`.
+pub fn compute_line_diff(original: str, proposed: str) -> DiffResult {
+    let out: Vec<DiffLine> = Vec.new()
+    if original == proposed {
+        let same = split_non_empty_text(original)
+        for i in 0..same.len() {
+            out.push(DiffLine {
+                kind: .Context,
+                old_line: .Some(i + 1u64),
+                new_line: .Some(i + 1u64),
+                text: same[i].clone(),
+            })
+        }
+        return DiffResult { lines: out, added_count: 0u64, removed_count: 0u64 }
+    }
+
+    let old_lines = split_non_empty_text(original)
+    let new_lines = split_non_empty_text(proposed)
+    let m = old_lines.len()
+    let n = new_lines.len()
+
+    let prefix: u64 = 0
+    while prefix < m && prefix < n && old_lines[prefix] == new_lines[prefix] {
+        prefix += 1u64
+    }
+    let suffix: u64 = 0
+    while suffix < (m - prefix) && suffix < (n - prefix)
+        && old_lines[m - 1u64 - suffix] == new_lines[n - 1u64 - suffix]
+    {
+        suffix += 1u64
+    }
+
+    for i in 0..prefix {
+        out.push(DiffLine {
+            kind: .Context,
+            old_line: .Some(i + 1u64),
+            new_line: .Some(i + 1u64),
+            text: old_lines[i].clone(),
+        })
+    }
+
+    let rows = m - prefix - suffix
+    let cols = n - prefix - suffix
+    let added: u64 = 0
+    let removed: u64 = 0
+    let cells = rows * cols
+
+    if rows > 0u64 && cols > 0u64 && cells <= MAX_LCS_CELLS {
+        let stride = cols + 1u64
+        let dp_len = (rows + 1u64) * stride
+        let dp: Vec<u64> = Vec.new()
+        for _ in 0..dp_len {
+            dp.push(0u64)
+        }
+        let r = rows
+        while r > 0u64 {
+            r -= 1u64
+            let c = cols
+            while c > 0u64 {
+                c -= 1u64
+                let idx = r * stride + c
+                if old_lines[prefix + r] == new_lines[prefix + c] {
+                    dp[idx] = dp[(r + 1u64) * stride + (c + 1u64)] + 1u64
+                } else {
+                    let down = dp[(r + 1u64) * stride + c]
+                    let right = dp[r * stride + (c + 1u64)]
+                    dp[idx] = if down >= right { down } else { right }
+                }
+            }
+        }
+        let i: u64 = 0
+        let j: u64 = 0
+        while i < rows && j < cols {
+            if old_lines[prefix + i] == new_lines[prefix + j] {
+                out.push(DiffLine {
+                    kind: .Context,
+                    old_line: .Some(prefix + i + 1u64),
+                    new_line: .Some(prefix + j + 1u64),
+                    text: old_lines[prefix + i].clone(),
+                })
+                i += 1u64
+                j += 1u64
+            } else if dp[(i + 1u64) * stride + j] >= dp[i * stride + (j + 1u64)] {
+                out.push(DiffLine {
+                    kind: .Removed,
+                    old_line: .Some(prefix + i + 1u64),
+                    new_line: .None,
+                    text: old_lines[prefix + i].clone(),
+                })
+                removed += 1u64
+                i += 1u64
+            } else {
+                out.push(DiffLine {
+                    kind: .Added,
+                    old_line: .None,
+                    new_line: .Some(prefix + j + 1u64),
+                    text: new_lines[prefix + j].clone(),
+                })
+                added += 1u64
+                j += 1u64
+            }
+        }
+        while i < rows {
+            out.push(DiffLine {
+                kind: .Removed,
+                old_line: .Some(prefix + i + 1u64),
+                new_line: .None,
+                text: old_lines[prefix + i].clone(),
+            })
+            removed += 1u64
+            i += 1u64
+        }
+        while j < cols {
+            out.push(DiffLine {
+                kind: .Added,
+                old_line: .None,
+                new_line: .Some(prefix + j + 1u64),
+                text: new_lines[prefix + j].clone(),
+            })
+            added += 1u64
+            j += 1u64
+        }
+    } else {
+        for i in 0..rows {
+            out.push(DiffLine {
+                kind: .Removed,
+                old_line: .Some(prefix + i + 1u64),
+                new_line: .None,
+                text: old_lines[prefix + i].clone(),
+            })
+            removed += 1u64
+        }
+        for j in 0..cols {
+            out.push(DiffLine {
+                kind: .Added,
+                old_line: .None,
+                new_line: .Some(prefix + j + 1u64),
+                text: new_lines[prefix + j].clone(),
+            })
+            added += 1u64
+        }
+    }
+
+    for k in 0..suffix {
+        let oi = m - suffix + k
+        let ni = n - suffix + k
+        out.push(DiffLine {
+            kind: .Context,
+            old_line: .Some(oi + 1u64),
+            new_line: .Some(ni + 1u64),
+            text: old_lines[oi].clone(),
+        })
+    }
+
+    DiffResult { lines: out, added_count: added, removed_count: removed }
+}
+
+/// Renders a DiffResult in compact unified-style lines (` `, `+`, `-`).
+pub fn render_unified_diff(res: DiffResult) -> str {
+    let out = ""
+    for i in 0..res.lines.len() {
+        if i > 0u64 {
+            out.push("\n")
+        }
+        let prefix = match res.lines[i].kind {
+            .Context => " "
+            .Added => "+"
+            .Removed => "-"
+        }
+        out.push("$prefix${res.lines[i].text}")
+    }
+    out
+}
+
+priv fn is_fence_lang_char(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        || b == '_' || b == '+' || b == '.' || b == '-'
+}
+
+/// Extracts the largest fenced code block from an AI response, or returns the trimmed text.
+pub fn extract_proposed_code(ai_response: str) -> str {
+    let best: Option<str> = .None
+    let best_len: u64 = 0u64
+    let pos: u64 = 0u64
+    while pos + 3u64 <= ai_response.len() {
+        match (try ai_response[pos..ai_response.len()].find("```")) {
+            .Err(_) => { break }
+            .Ok(rel) => {
+                let open = pos + rel
+                let p = open + 3u64
+                while p < ai_response.len() && is_fence_lang_char(ai_response.byte(p)) {
+                    p += 1u64
+                }
+                if p < ai_response.len() && ai_response.byte(p) == '\r' {
+                    p += 1u64
+                }
+                if p < ai_response.len() && ai_response.byte(p) == '\n' {
+                    let body_start = p + 1u64
+                    match (try ai_response[body_start..ai_response.len()].find("```")) {
+                        .Err(_) => { break }
+                        .Ok(end_rel) => {
+                            let body_end = body_start + end_rel
+                            while body_end > body_start
+                                && (ai_response.byte(body_end - 1u64) == '\r' || ai_response.byte(body_end - 1u64) == '\n')
+                            {
+                                body_end -= 1u64
+                            }
+                            let blen = body_end - body_start
+                            if best is .None || blen > best_len {
+                                best = .Some(ai_response[body_start..body_end].clone())
+                                best_len = blen
+                            }
+                            pos = body_start + end_rel + 3u64
+                        }
+                    }
+                } else {
+                    pos = open + 3u64
+                }
+            }
+        }
+    }
+    best ?? ai_response.trim()
+}
+
+test "line_diff computes LCS diff and extracts largest fenced code block" {
+    let same = compute_line_diff("a\nb", "a\nb")
+    assert !diff_has_changes(same)
+    assert same.lines.len() == 2u64
+
+    let diff = compute_line_diff("a\nb\nc", "a\nB\nc\nd")
+    assert diff_has_changes(diff)
+    assert diff.added_count == 2u64
+    assert diff.removed_count == 1u64
+    assert render_unified_diff(diff) == " a\n-b\n+B\n c\n+d"
+
+    let resp = "Small:\n```kt\nval x = 1\n```\nFull:\n```kotlin\nfun main() {\n    println(1)\n}\n```"
+    assert extract_proposed_code(resp) == "fun main() {\n    println(1)\n}"
+    assert extract_proposed_code("  raw code  ") == "raw code"
+}

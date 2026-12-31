@@ -1,0 +1,98 @@
+namespace infinity_core
+
+/// Port of core safety rules from `ReaSafety.kt`.
+pub const REA_MAX_FILES: u64 = 64u64
+pub const REA_MAX_FILE_BYTES: u64 = 268435456u64
+pub const REA_MAX_TOTAL_BYTES: u64 = 1073741824u64
+
+@derive(Copy, Eq, Show)
+pub enum HashVerdict {
+    Match,
+    Mismatch,
+}
+
+@derive(Eq, Show)
+pub struct DoctorSummary {
+    pub ok: bool,
+    pub missing: Vec<str>,
+    pub failed: bool,
+}
+
+priv fn is_rea_name_char(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+        || (b >= '0' && b <= '9') || b == '.' || b == '_' || b == '-'
+}
+
+/// Letters, digits, dot, dash, underscore only; 1..128 bytes; no `..` traversal.
+pub fn is_safe_rea_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 128u64 || name == "." || name == ".." || name.contains("..") {
+        return false
+    }
+    for i in 0..name.len() {
+        if !is_rea_name_char(name.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn is_safe_rea_relative_path(path: str) -> bool {
+    if path.trim().is_empty() || path.starts_with("/") || path.contains("\\") {
+        return false
+    }
+    for seg in path.split("/") {
+        if !is_safe_rea_name(seg) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn verify_rea_hash(expected_sha256: str, actual_sha256: str) -> HashVerdict {
+    if matches_browser_sha256(expected_sha256, actual_sha256) {
+        .Match
+    } else {
+        .Mismatch
+    }
+}
+
+/// Parses plain-text Craft Anything doctor output into ok / missing / failed summary.
+pub fn parse_craft_doctor(text: str) -> DoctorSummary {
+    let lower = std.text.ascii_lower_str(text)
+    let missing: Vec<str> = Vec.new()
+    for raw in lower.split("\n") {
+        let line = raw.trim()
+        if line.is_empty() {
+            continue
+        }
+        if line.contains("missing") || line.contains("not found") || line.contains("unavailable") {
+            let clipped = if line.len() > 120u64 { line[0..120u64].clone() } else { line.clone() }
+            missing.push(clipped)
+        }
+    }
+    let ok = (lower.contains("ok") || lower.contains("ready") || lower.contains("healthy"))
+        && missing.is_empty()
+        && !lower.contains("failed")
+    let failed = lower.contains("failed") || (lower.contains("error") && !ok)
+    DoctorSummary { ok: ok, missing: missing, failed: failed }
+}
+
+test "rea_safety validates names, paths, hashes, and doctor output" {
+    assert is_safe_rea_name("SKILL.md")
+    assert !is_safe_rea_name("..")
+    assert !is_safe_rea_name("foo..bar")
+    assert !is_safe_rea_name("a/b")
+    assert is_safe_rea_relative_path("references/guide.md")
+    assert !is_safe_rea_relative_path("/etc/passwd")
+    assert !is_safe_rea_relative_path("a/../b")
+    assert !is_safe_rea_relative_path("a\\b")
+
+    let sha = "67cf2fee8446be5992413df2c75ba1ba0ead866a77819f55c657b1cb0da66b3a"
+    assert verify_rea_hash(sha, std.text.ascii_upper_str(sha)) == .Match
+    assert verify_rea_hash(sha, "bad") == .Mismatch
+
+    let good = parse_craft_doctor("craft doctor: ok\nruntime ready")
+    assert good.ok && !good.failed && good.missing.is_empty()
+    let bad = parse_craft_doctor("python3: not found\nfailed")
+    assert !bad.ok && bad.failed && bad.missing.len() == 1u64
+}

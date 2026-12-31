@@ -1,0 +1,118 @@
+namespace infinity_core
+
+/// Port of `AppRelease.kt` validation and mandatory update policy rules.
+pub const MAX_APP_RELEASE_BYTES: u64 = 524288000u64
+pub const MAX_APP_CHANGELOG_ITEMS: u64 = 50u64
+
+@derive(Eq, Show)
+pub struct AppReleaseSpec {
+    pub version_code: u64,
+    pub version_name: str,
+    pub changelog_count: u64,
+    pub download_url: str,
+    pub file_size_bytes: u64,
+    pub sha256: str,
+    pub is_critical: bool,
+    pub min_supported_version_code: u64,
+    pub is_beta: bool,
+    pub active: bool,
+}
+
+@derive(Copy, Eq, Show)
+pub enum UpdateDecision {
+    UpToDate,
+    OptionalUpdate,
+    MandatoryUpdate,
+    IgnoredInvalidOrInactive,
+    IgnoredBetaDisabled,
+}
+
+@derive(Copy, Eq, Show)
+pub struct UpdatePolicyOptions {
+    pub current_version_code: u64,
+    pub beta_enabled: bool,
+}
+
+pub fn is_mandatory_for(rel: AppReleaseSpec, current_version_code: u64) -> bool {
+    rel.is_critical || current_version_code < rel.min_supported_version_code
+}
+
+pub fn is_valid_app_release(rel: AppReleaseSpec) -> bool {
+    let name = rel.version_name.trim()
+    rel.version_code > 0u64
+        && !name.is_empty()
+        && rel.version_name.len() <= 64u64
+        && rel.changelog_count <= MAX_APP_CHANGELOG_ITEMS
+        && rel.download_url.starts_with("https://")
+        && rel.download_url.len() <= 2048u64
+        && rel.file_size_bytes > 0u64
+        && rel.file_size_bytes <= MAX_APP_RELEASE_BYTES
+        && is_valid_sha256_hex(rel.sha256)
+}
+
+pub fn evaluate_update_decision(rel: AppReleaseSpec, opts: UpdatePolicyOptions) -> UpdateDecision {
+    if !rel.active || !is_valid_app_release(rel) {
+        return .IgnoredInvalidOrInactive
+    }
+    if rel.is_beta && !opts.beta_enabled {
+        return .IgnoredBetaDisabled
+    }
+    if rel.version_code <= opts.current_version_code {
+        return .UpToDate
+    }
+    if is_mandatory_for(rel, opts.current_version_code) {
+        .MandatoryUpdate
+    } else {
+        .OptionalUpdate
+    }
+}
+
+test "app_release validates metadata and enforces mandatory and beta rules" {
+    let valid_sha = "67cf2fee8446be5992413df2c75ba1ba0ead866a77819f55c657b1cb0da66b3a"
+    let rel = AppReleaseSpec {
+        version_code: 45u64,
+        version_name: "1.0.45",
+        changelog_count: 3u64,
+        download_url: "https://github.com/JASHWANTH44R/infinity-code-app/releases/download/v1.0.45/InfinityCode-v1.0.45-universal-release.apk",
+        file_size_bytes: 5647447u64,
+        sha256: valid_sha.clone(),
+        is_critical: false,
+        min_supported_version_code: 43u64,
+        is_beta: false,
+        active: true,
+    }
+    assert is_valid_app_release(rel)
+    assert evaluate_update_decision(rel, UpdatePolicyOptions { current_version_code: 45u64, beta_enabled: false }) == .UpToDate
+    assert evaluate_update_decision(rel, UpdatePolicyOptions { current_version_code: 44u64, beta_enabled: false }) == .OptionalUpdate
+    assert evaluate_update_decision(rel, UpdatePolicyOptions { current_version_code: 42u64, beta_enabled: false }) == .MandatoryUpdate
+
+    let beta = AppReleaseSpec {
+        version_code: 46u64,
+        version_name: "1.0.46-beta1",
+        changelog_count: 1u64,
+        download_url: "https://example.com/app.apk",
+        file_size_bytes: 1000u64,
+        sha256: valid_sha.clone(),
+        is_critical: false,
+        min_supported_version_code: 0u64,
+        is_beta: true,
+        active: true,
+    }
+    assert evaluate_update_decision(beta, UpdatePolicyOptions { current_version_code: 45u64, beta_enabled: false }) == .IgnoredBetaDisabled
+    assert evaluate_update_decision(beta, UpdatePolicyOptions { current_version_code: 45u64, beta_enabled: true }) == .OptionalUpdate
+
+    let insecure = AppReleaseSpec {
+        version_code: 46u64,
+        version_name: "1.0.46",
+        changelog_count: 1u64,
+        download_url: "http://example.com/app.apk",
+        file_size_bytes: 1000u64,
+        sha256: valid_sha,
+        is_critical: false,
+        min_supported_version_code: 0u64,
+        is_beta: false,
+        active: true,
+    }
+    assert !is_valid_app_release(insecure)
+    assert evaluate_update_decision(insecure, UpdatePolicyOptions { current_version_code: 45u64, beta_enabled: true }) == .IgnoredInvalidOrInactive
+}

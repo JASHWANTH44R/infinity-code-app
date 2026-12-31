@@ -1,5 +1,16 @@
 Package {
     name: "infinity_core"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "infinity_core.main"
+    ffi: Ffi {
+        symbols: [
+            "infinity_core_abi_version",
+            "infinity_core_is_valid_sha256",
+            "infinity_core_is_valid_mcp_name",
+            "infinity_core_is_loopback_http",
+            "infinity_core_has_arm_dot_product",
+            "infinity_core_is_xz_magic",
+            "infinity_core_is_safe_rea_path",
+        ]
+    }
 }
