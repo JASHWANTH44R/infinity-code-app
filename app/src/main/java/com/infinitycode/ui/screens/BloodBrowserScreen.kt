@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,8 +60,7 @@ import com.infinitycode.browser.BloodBrowserSpec
 import com.infinitycode.browser.BloodBrowserStatus
 import com.infinitycode.ui.theme.ErrorRed
 import com.infinitycode.ui.theme.SuccessGreen
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -77,12 +77,14 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
 
     var status by remember { mutableStateOf(BloodBrowserStatus()) }
     var statusLoaded by remember { mutableStateOf(false) }
-    var installing by remember { mutableStateOf(false) }
+    val installState by BloodBrowserManager.installState.collectAsStateWithLifecycle()
+    val installing = installState.installing
+    val logLines = installState.logLines
     var working by remember { mutableStateOf(false) }
-    var statusLine by remember { mutableStateOf("") }
-    var statusIsError by remember { mutableStateOf(false) }
-    val logFlow = remember { MutableStateFlow<List<String>>(emptyList()) }
-    val logLines by logFlow.collectAsStateWithLifecycle()
+    var actionStatusLine by remember { mutableStateOf("") }
+    var actionStatusIsError by remember { mutableStateOf(false) }
+    val statusLine = actionStatusLine.ifBlank { installState.statusLine }
+    val statusIsError = if (actionStatusLine.isNotBlank()) actionStatusIsError else installState.statusIsError
 
     var selectedAction by remember { mutableStateOf(BloodBrowserAction.MARKDOWN) }
     var urlInput by remember { mutableStateOf("https://example.com") }
@@ -99,6 +101,12 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(installState.completionSeq) {
+        if (installState.completionSeq > 0L) {
+            actionStatusLine = ""
+            refresh()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -206,22 +214,13 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            enabled = status.acknowledged && status.linuxInstalled && status.compatibility.supported && !installing,
+                            enabled = status.acknowledged && status.linuxInstalled && status.compatibility.supported && !installing && !working,
                             onClick = {
-                                installing = true
-                                statusLine = ""
-                                logFlow.value = emptyList()
-                                scope.launch {
-                                    val result = manager.install { line ->
-                                        logFlow.update { (it + line).takeLast(200) }
-                                    }
-                                    installing = false
-                                    statusIsError = result.isFailure
-                                    statusLine = result.fold(
-                                        onSuccess = { "Installed $it" },
-                                        onFailure = { "Failed: ${it.message}" },
-                                    )
-                                    refresh()
+                                actionStatusLine = ""
+                                actionStatusIsError = false
+                                if (!manager.startInstall()) {
+                                    actionStatusIsError = false
+                                    actionStatusLine = "Blood Browser install is already running."
                                 }
                             },
                             modifier = Modifier.testTag("blood_browser_install_button"),
@@ -240,8 +239,12 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
                                     scope.launch {
                                         val res = manager.uninstall()
                                         working = false
-                                        statusIsError = res.isFailure
-                                        statusLine = if (res.isSuccess) "Blood Browser uninstalled." else "Uninstall failed: ${res.exceptionOrNull()?.message}"
+                                        actionStatusIsError = res.isFailure
+                                        actionStatusLine = if (res.isSuccess) {
+                                            "Blood Browser uninstalled."
+                                        } else {
+                                            "Uninstall failed: ${res.exceptionOrNull()?.message}"
+                                        }
                                         lastRun = null
                                         refresh()
                                     }
@@ -252,6 +255,25 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
                                 Spacer(modifier = Modifier.size(6.dp))
                                 Text("Uninstall")
                             }
+                        }
+                    }
+                    if (installing && installState.totalBytes > 0L) {
+                        val total = installState.totalBytes.coerceAtLeast(1L)
+                        val downloaded = installState.downloadedBytes.coerceIn(0L, total)
+                        val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        val pct = (fraction * 100f).toInt()
+                        val dlMb = downloaded / (1024.0 * 1024.0)
+                        val totalMb = total / (1024.0 * 1024.0)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier.fillMaxWidth().testTag("blood_browser_install_progress"),
+                            )
+                            Text(
+                                text = String.format(Locale.US, "Downloading: %.1f / %.1f MB (%d%%)", dlMb, totalMb, pct),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     if (statusLine.isNotBlank()) {
@@ -292,8 +314,8 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
                             scope.launch {
                                 val res = manager.setMcpRegistered(enabled)
                                 working = false
-                                statusIsError = res.isFailure
-                                statusLine = res.fold(
+                                actionStatusIsError = res.isFailure
+                                actionStatusLine = res.fold(
                                     onSuccess = { if (enabled) "Blood Browser MCP enabled in OpenCode." else "Blood Browser MCP removed." },
                                     onFailure = { "MCP update failed: ${it.message}" },
                                 )
@@ -364,7 +386,7 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
                             enabled = status.acknowledged && !working && !installing,
                             onClick = {
                                 working = true
-                                statusLine = ""
+                                actionStatusLine = ""
                                 scope.launch {
                                     val res = manager.runAction(
                                         action = selectedAction,
@@ -377,16 +399,16 @@ fun BloodBrowserScreen(onBack: () -> Unit) {
                                     res.fold(
                                         onSuccess = {
                                             lastRun = it
-                                            statusIsError = it.exitCode != 0
-                                            statusLine = if (it.exitCode == 0) {
+                                            actionStatusIsError = it.exitCode != 0
+                                            actionStatusLine = if (it.exitCode == 0) {
                                                 "Completed in ${it.elapsedMs} ms."
                                             } else {
                                                 "Exited ${it.exitCode} in ${it.elapsedMs} ms."
                                             }
                                         },
                                         onFailure = {
-                                            statusIsError = true
-                                            statusLine = "Run failed: ${it.message}"
+                                            actionStatusIsError = true
+                                            actionStatusLine = "Run failed: ${it.message}"
                                         },
                                     )
                                 }
