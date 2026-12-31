@@ -1,0 +1,196 @@
+namespace infinity_core
+
+/// Errors returned by workspace path confinement checks.
+@derive(Copy, Eq, Show)
+pub enum PathError {
+    EmptyName,
+    NullByte,
+    InvalidEntryName,
+    PathEscape,
+}
+
+pub const MIN_SAFETY_FREE_BYTES: u64 = 10u64 * 1024u64 * 1024u64
+
+/// Returns true if `s` contains an ASCII NUL byte (`0x00`).
+pub fn has_nul(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == 0u8 {
+            return true
+        }
+    }
+    false
+}
+
+/// Validates a single file or directory name (no separators, no `.` or `..`, no NUL).
+/// Mirrors `WorkspacePathGuard.validateEntryName`.
+pub fn validate_entry_name(name: str) -> str fails { PathError } {
+    let cleaned = name.trim()
+    if cleaned.is_empty() {
+        fail .EmptyName
+    }
+    if has_nul(cleaned) {
+        fail .NullByte
+    }
+    if cleaned == "." || cleaned == ".." {
+        fail .InvalidEntryName
+    }
+    if cleaned.contains("/") || cleaned.contains("\\") {
+        fail .InvalidEntryName
+    }
+    cleaned
+}
+
+/// Lexically normalizes a POSIX path, resolving `.` and `..` without touching the filesystem.
+/// Leading `/` is preserved; `..` above `/` is clamped for absolute paths and preserved for relative paths.
+pub fn normalize_lexical_path(raw: str) -> str {
+    let is_abs = raw.starts_with("/")
+    let parts = raw.split("/")
+    let stack: Vec<str> = Vec.new()
+    for seg in parts {
+        if seg.is_empty() || seg == "." {
+            continue
+        }
+        if seg == ".." {
+            if !stack.is_empty() && stack[stack.len() - 1] != ".." {
+                if (try stack.pop()) is .Ok(_) {
+                } else {
+                    break
+                }
+            } else if !is_abs {
+                stack.push("..")
+            }
+        } else {
+            stack.push(seg.clone())
+        }
+    }
+    let out = std.text.join(stack, "/")
+    if is_abs {
+        "/$out"
+    } else {
+        out
+    }
+}
+
+/// Checks whether normalized `candidate` is strictly equal to or inside normalized `root`.
+pub fn is_path_within(normalized_root: str, normalized_candidate: str) -> bool {
+    if normalized_root.is_empty() {
+        return false
+    }
+    if normalized_root == "/" {
+        return normalized_candidate.starts_with("/")
+    }
+    let root = trim_trailing_slashes(normalized_root)
+    if normalized_candidate == root {
+        return true
+    }
+    normalized_candidate.starts_with("$root/")
+}
+
+priv fn trim_trailing_slashes(s: str) -> str {
+    let end: u64 = s.len()
+    while end > 1 && s.byte(end - 1) == '/' {
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+/// Pure lexical equivalent of `WorkspacePathGuard.resolveInside`.
+/// NOTE: On Linux/Android, callers performing real filesystem I/O must also resolve symlinks
+/// via `realpath` / `OsPath` canonicalization before opening files.
+pub fn resolve_inside(workspace_root: str, relative_or_child: str) -> str fails { PathError } {
+    if has_nul(workspace_root) || has_nul(relative_or_child) {
+        fail .NullByte
+    }
+    let root = normalize_lexical_path(workspace_root.trim())
+    let trimmed = relative_or_child.trim()
+    let combined = if trimmed.is_empty() || trimmed == "." {
+        root.clone()
+    } else if trimmed.starts_with("/") {
+        normalize_lexical_path(trimmed)
+    } else {
+        let base = trim_trailing_slashes(root)
+        normalize_lexical_path("$base/$trimmed")
+    }
+    if !is_path_within(root, combined) {
+        fail .PathEscape
+    }
+    combined
+}
+
+/// Computes `target` relative to `workspace_root`, or fails with `PathError.PathEscape`.
+pub fn relative_path_from_root(workspace_root: str, target: str) -> str fails { PathError } {
+    if has_nul(workspace_root) || has_nul(target) {
+        fail .NullByte
+    }
+    let root = trim_trailing_slashes(normalize_lexical_path(workspace_root.trim()))
+    let norm_target = normalize_lexical_path(target.trim())
+    if !is_path_within(root, norm_target) {
+        fail .PathEscape
+    }
+    if norm_target == root {
+        return ""
+    }
+    let prefix_len = if root == "/" { 1u64 } else { root.len() + 1u64 }
+    norm_target[prefix_len..norm_target.len()].clone()
+}
+
+/// Converts a host rootfs path to the guest Linux path inside PRoot.
+/// Mirrors `WorkspacePathGuard.toGuestLinuxPath`.
+pub fn to_guest_linux_path(rootfs_dir: str, host_target: str) -> str {
+    let rootfs = trim_trailing_slashes(normalize_lexical_path(rootfs_dir.trim()))
+    let target = normalize_lexical_path(host_target.trim())
+    if target.starts_with("$rootfs/") {
+        target[rootfs.len()..target.len()].clone()
+    } else if target == rootfs {
+        "/"
+    } else {
+        "/root/workspace"
+    }
+}
+
+test "validate_entry_name accepts normal names and rejects traversal" {
+    assert (try validate_entry_name("  main.blood  ")) == .Ok("main.blood")
+    assert (try validate_entry_name("")) == .Err(.EmptyName)
+    assert (try validate_entry_name(".")) == .Err(.InvalidEntryName)
+    assert (try validate_entry_name("..")) == .Err(.InvalidEntryName)
+    assert (try validate_entry_name("a/b")) == .Err(.InvalidEntryName)
+    assert (try validate_entry_name("a\\b")) == .Err(.InvalidEntryName)
+    assert (try validate_entry_name("a\0b")) == .Err(.NullByte)
+}
+
+test "resolve_inside blocks traversal, prefix tricks, and absolute escapes" {
+    let root = "/root/workspace/demo"
+    assert (try resolve_inside(root, "src/main.kt")) == .Ok("/root/workspace/demo/src/main.kt")
+    assert (try resolve_inside(root, "src/../README.md")) == .Ok("/root/workspace/demo/README.md")
+    assert (try resolve_inside(root, ".")) == .Ok("/root/workspace/demo")
+    assert (try resolve_inside(root, "../../etc/passwd")) == .Err(.PathEscape)
+    assert (try resolve_inside(root, "/etc/passwd")) == .Err(.PathEscape)
+    assert (try resolve_inside(root, "/root/workspace/demo2/secret")) == .Err(.PathEscape)
+    assert (try resolve_inside(root, "ok\0evil")) == .Err(.NullByte)
+}
+
+test "relative_path_from_root and to_guest_linux_path" {
+    assert (try relative_path_from_root("/root/ws", "/root/ws/src/a.kt")) == .Ok("src/a.kt")
+    assert (try relative_path_from_root("/root/ws", "/root/ws")) == .Ok("")
+    assert (try relative_path_from_root("/root/ws", "/etc/hosts")) == .Err(.PathEscape)
+    assert to_guest_linux_path("/data/rootfs", "/data/rootfs/root/workspace/app") == "/root/workspace/app"
+    assert to_guest_linux_path("/data/rootfs", "/tmp/outside") == "/root/workspace"
+}
+
+test "property: resolve_inside never escapes root" (seed: u64, mut rng: std.Tape) {
+    let _ = seed
+    let parts = ["a", "b", "..", ".", "src", "etc"]
+    let buf = ""
+    let steps = rng.pick(8)
+    for _ in 0..steps {
+        if !buf.is_empty() {
+            buf.push("/")
+        }
+        buf.push(parts[rng.pick(parts.len())])
+    }
+    let root = "/root/workspace/proj"
+    match (try resolve_inside(root, buf)) {
+        .Ok(resolved) => assert is_path_within(root, resolved)
+        .Err(_) => assert true
+    }
+}

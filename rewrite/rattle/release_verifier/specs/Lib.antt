@@ -1,0 +1,19 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, false, leb, length, true, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub is_hex_bool : ℕ → Bool
+is_hex_bool b =
+    (leb 48 b && leb b 57)
+    || (leb 65 b && leb b 70)
+    || (leb 97 b && leb b 102)
+
+abbrev pub AllHex : List ℕ → Type 0
+AllHex xs = (i : ℕ) → i < length xs → (b : ℕ) → get_elem? xs i ≡ Some b → is_hex_bool b ≡ true
+
+abbrev pub ValidSha256Hex : List ℕ → Type 0
+ValidSha256Hex xs = (length xs ≡ 64) × AllHex xs
+
+abbrev pub BytesEqual : List ℕ → List ℕ → Type 0
+BytesEqual a b = (i : ℕ) → i < length a → get_elem? a i ≡ get_elem? b i

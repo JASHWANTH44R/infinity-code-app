@@ -1,0 +1,253 @@
+namespace infinity_core
+
+/// Errors returned by tar entry path/symlink/header security checks.
+@derive(Copy, Eq, Show)
+pub enum TarError {
+    EmptyOrNullSymlink,
+    SymlinkEscape,
+    InvalidHeaderNumber,
+}
+
+@derive(Eq, Show)
+pub struct PaxAttr {
+    pub key: str,
+    pub value: str,
+}
+
+/// Checks whether the first 6 bytes match the `.tar.xz` magic header.
+pub fn is_xz_magic(magic: [u8]) -> bool {
+    magic.len() >= 6
+        && magic[0] == 0xFDu8
+        && magic[1] == 0x37u8
+        && magic[2] == 0x7Au8
+        && magic[3] == 0x58u8
+        && magic[4] == 0x5Au8
+        && magic[5] == 0x00u8
+}
+
+/// Returns true if every byte in `buf` is zero (tar EOF block marker).
+pub fn is_all_zero(buf: [u8]) -> bool {
+    for b in buf {
+        if b != 0u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Normalizes a tar entry path and returns `.None` if it represents `.`, is empty,
+/// contains NUL bytes, or attempts `..` traversal.
+/// Mirrors `SafeTarGzExtractor.sanitizeEntryPath`.
+pub fn sanitize_entry_path(raw_path: str) -> Option<str> {
+    if raw_path.is_empty() || has_nul(raw_path) {
+        return .None
+    }
+    let normalized = raw_path.replace("\\", "/")
+    let start: u64 = 0
+    while start < normalized.len() && normalized.byte(start) == '/' {
+        start += 1
+    }
+    let trimmed = normalized[start..normalized.len()].clone()
+    let kept: Vec<str> = Vec.new()
+    for part in trimmed.split("/") {
+        if part.is_empty() || part == "." {
+            continue
+        }
+        if part == ".." {
+            return .None
+        }
+        kept.push(part.clone())
+    }
+    if kept.is_empty() {
+        return .None
+    }
+    .Some(std.text.join(kept, "/"))
+}
+
+/// Validates that a symlink target inside the Linux rootfs cannot escape above `/`
+/// when evaluated relative to `entry_rel_path`.
+/// Mirrors `SafeTarGzExtractor.validateSafeRootfsSymlink`.
+pub fn validate_safe_rootfs_symlink(entry_rel_path: str, link_target: str) fails { TarError } {
+    if link_target.is_empty() || has_nul(link_target) {
+        fail .EmptyOrNullSymlink
+    }
+    let stack: Vec<str> = Vec.new()
+    if !link_target.starts_with("/") {
+        let entry_parts = entry_rel_path.split("/")
+        if entry_parts.len() > 1 {
+            for i in 0..(entry_parts.len() - 1) {
+                let seg = entry_parts[i]
+                if !seg.is_empty() && seg != "." {
+                    stack.push(seg.clone())
+                }
+            }
+        }
+    }
+    for seg in link_target.split("/") {
+        if seg.is_empty() || seg == "." {
+            continue
+        }
+        if seg == ".." {
+            if stack.is_empty() {
+                fail .SymlinkEscape
+            }
+            if (try stack.pop()) is .Err(_) {
+                fail .SymlinkEscape
+            }
+        } else {
+            stack.push(seg.clone())
+        }
+    }
+}
+
+/// Parses a POSIX/USTAR octal field or GNU positive base-256 integer.
+/// Rejects negative base-256 values and 64-bit overflows.
+/// Mirrors `SafeTarGzExtractor.parseOctalOrBase256`.
+pub fn parse_octal_or_base256(buf: [u8], offset: u64, length: u64) -> i64 fails { TarError } {
+    if length == 0 || offset + length > buf.len() {
+        fail .InvalidHeaderNumber
+    }
+    let first = buf[offset]
+    if (first & 0x80u8) != 0u8 {
+        if (first & 0x40u8) != 0u8 {
+            fail .InvalidHeaderNumber
+        }
+        let val: u64 = (first & 0x7Fu8).to_u64()
+        let max_shift: u64 = 0x007F_FFFF_FFFF_FFFFu64
+        for i in 1..length {
+            if val > max_shift {
+                fail .InvalidHeaderNumber
+            }
+            val = (val << 8) | buf[offset + i].to_u64()
+        }
+        return val.to_i64()
+    }
+    let end: u64 = offset
+    while end < offset + length && buf[end] != 0u8 {
+        end += 1
+    }
+    let raw = std.bytes.Bytes.new()
+    for i in offset..end {
+        raw.push_byte(buf[i])
+    }
+    let s = raw.into_str_lossy().trim()
+    if s.is_empty() {
+        return 0i64
+    }
+    let acc: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '7' {
+            return 0i64
+        }
+        let digit = (b - '0').to_u64()
+        if acc > (std.u64.MAX >> 3) {
+            fail .InvalidHeaderNumber
+        }
+        acc = (acc << 3) | digit
+    }
+    acc.to_i64()
+}
+
+/// Parses POSIX PAX extended header records (`"<len> <key>=<value>\n"`).
+/// Mirrors `SafeTarGzExtractor.parsePaxHeaders`.
+pub fn parse_pax_headers(bytes: [u8]) -> Vec<PaxAttr> {
+    let attrs: Vec<PaxAttr> = Vec.new()
+    let idx: u64 = 0
+    while idx < bytes.len() {
+        let space_idx: u64 = idx
+        while space_idx < bytes.len() && bytes[space_idx] != ' ' {
+            space_idx += 1
+        }
+        if space_idx >= bytes.len() {
+            break
+        }
+        let len_buf = std.bytes.Bytes.new()
+        for i in idx..space_idx {
+            len_buf.push_byte(bytes[i])
+        }
+        let rec_len_opt: Option<u64> = try std.num.parse_u64(len_buf.into_str_lossy())
+        let .Some(rec_len) = rec_len_opt else { break }
+        if rec_len <= (space_idx - idx + 1) {
+            break
+        }
+        let raw_end = idx + rec_len
+        let end = if raw_end < bytes.len() { raw_end } else { bytes.len() }
+        let content_end = if end > space_idx + 1 && bytes[end - 1] == '\n' {
+            end - 1
+        } else {
+            end
+        }
+        let rec_buf = std.bytes.Bytes.new()
+        for i in (space_idx + 1)..content_end {
+            rec_buf.push_byte(bytes[i])
+        }
+        let record = rec_buf.into_str_lossy()
+        if (try record.find("=")) is .Ok(eq_idx) && eq_idx > 0 {
+            let key = record[0..eq_idx].clone()
+            let value = record[(eq_idx + 1)..record.len()].clone()
+            attrs.push(PaxAttr { key, value })
+        }
+        idx = end
+    }
+    attrs
+}
+
+test "sanitize_entry_path blocks traversal, dots, nulls, and normalizes slashes" {
+    assert sanitize_entry_path("./usr/bin/bash") == .Some("usr/bin/bash")
+    assert sanitize_entry_path("/etc//passwd") == .Some("etc/passwd")
+    assert sanitize_entry_path("a\\b\\c") == .Some("a/b/c")
+    assert sanitize_entry_path("../evil") == .None
+    assert sanitize_entry_path("usr/../../evil") == .None
+    assert sanitize_entry_path(".") == .None
+    assert sanitize_entry_path("") == .None
+    assert sanitize_entry_path("ok\0bad") == .None
+}
+
+test "validate_safe_rootfs_symlink allows valid rootfs symlinks and blocks escapes" {
+    assert (try validate_safe_rootfs_symlink("usr/bin/sh", "dash")) is .Ok
+    assert (try validate_safe_rootfs_symlink("usr/bin/sh", "/bin/dash")) is .Ok
+    assert (try validate_safe_rootfs_symlink("usr/lib/foo.so", "../share/foo.so")) is .Ok
+    assert (try validate_safe_rootfs_symlink("usr/bin/sh", "../../../etc/passwd")) == .Err(.SymlinkEscape)
+    assert (try validate_safe_rootfs_symlink("bin/sh", "/../etc/passwd")) == .Err(.SymlinkEscape)
+    assert (try validate_safe_rootfs_symlink("bin/sh", "")) == .Err(.EmptyOrNullSymlink)
+}
+
+test "parse_octal_or_base256 and parse_pax_headers" {
+    assert (try parse_octal_or_base256(b"0000755\0", 0, 8)) == .Ok(493i64)
+    assert (try parse_octal_or_base256(b"\x80\x00\x00\x00\x00\x00\x01\x00", 0, 8)) == .Ok(256i64)
+    assert (try parse_octal_or_base256(b"\xFF\x00\x00\x00\x00\x00\x00\x00", 0, 8)) == .Err(.InvalidHeaderNumber)
+    assert is_xz_magic(b"\xFD7zXZ\x00")
+    assert !is_xz_magic(b"\x1F\x8B\x08\x00\x00\x00")
+    let pax = parse_pax_headers(b"16 path=usr/bin\n11 size=42\n")
+    assert pax.len() == 2
+    assert pax[0] == PaxAttr { key: "path", value: "usr/bin" }
+    assert pax[1] == PaxAttr { key: "size", value: "42" }
+}
+
+test "property: sanitize_entry_path output never starts with / or has .." (seed: u64, mut rng: std.Tape) {
+    let _ = seed
+    let parts = ["usr", "bin", "..", ".", "etc", "lib", ""]
+    let raw = if rng.pick(2) == 0 { "/" } else { "" }
+    let count = rng.pick(6)
+    for _ in 0..count {
+        raw.push(parts[rng.pick(parts.len())])
+        raw.push("/")
+    }
+    match sanitize_entry_path(raw) {
+        .Some(clean) => {
+            assert !clean.is_empty()
+            assert !clean.starts_with("/")
+            assert !has_nul(clean)
+            for seg in clean.split("/") {
+                assert seg != ".."
+                assert seg != "."
+                assert !seg.is_empty()
+            }
+        }
+        .None => {
+            let stripped = raw.replace("/", "").replace(".", "")
+            assert raw.is_empty() || has_nul(raw) || raw.contains("..") || stripped.is_empty()
+        }
+    }
+}

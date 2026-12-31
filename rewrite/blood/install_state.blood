@@ -1,0 +1,316 @@
+namespace infinity_core
+
+/// CPU architecture family mirroring `DeviceArch` in `InstallModels.kt`.
+@derive(Copy, Eq, Show)
+pub enum DeviceArch {
+    Arm64,
+    Armv7,
+    Unknown,
+}
+
+pub fn DeviceArch.is_linux_supported(a: DeviceArch) -> bool {
+    a == .Arm64 || a == .Armv7
+}
+
+pub fn DeviceArch.is_opencode_supported(a: DeviceArch) -> bool {
+    a == .Arm64
+}
+
+pub fn device_arch_from_abis(abis: [str]) -> DeviceArch {
+    for abi in abis {
+        if std.text.eq_ignore_ascii_case(abi, "arm64-v8a") {
+            return .Arm64
+        }
+    }
+    for abi in abis {
+        if std.text.eq_ignore_ascii_case(abi, "armeabi-v7a")
+            || std.text.eq_ignore_ascii_case(abi, "armeabi")
+        {
+            return .Armv7
+        }
+    }
+    .Unknown
+}
+
+/// Supported Linux distributions mirroring `LinuxDistro` in `InstallModels.kt`.
+@derive(Copy, Eq, Show)
+pub enum LinuxDistro {
+    Ubuntu2404,
+    Debian13,
+    Alpine325,
+}
+
+pub fn distro_from_id(id: str) -> LinuxDistro {
+    match id {
+        "ubuntu-24.04" => .Ubuntu2404
+        "debian-13" => .Debian13
+        "alpine-3.25" => .Alpine325
+        _ => .Ubuntu2404
+    }
+}
+
+pub fn LinuxDistro.id(d: LinuxDistro) -> str {
+    match d {
+        .Ubuntu2404 => "ubuntu-24.04"
+        .Debian13 => "debian-13"
+        .Alpine325 => "alpine-3.25"
+    }
+}
+
+pub fn LinuxDistro.rootfs_dir_name(d: LinuxDistro) -> str {
+    match d {
+        .Ubuntu2404 => "rootfs-ubuntu-24.04"
+        .Debian13 => "rootfs-debian-13"
+        .Alpine325 => "rootfs-alpine"
+    }
+}
+
+pub fn LinuxDistro.shell_name(d: LinuxDistro) -> str {
+    match d {
+        .Alpine325 => "ash"
+        _ => "bash"
+    }
+}
+
+pub fn LinuxDistro.package_manager(d: LinuxDistro) -> str {
+    match d {
+        .Alpine325 => "apk"
+        _ => "apt"
+    }
+}
+
+pub fn LinuxDistro.min_free_bytes(d: LinuxDistro) -> u64 {
+    match d {
+        .Alpine325 => 500u64 * 1024u64 * 1024u64
+        _ => 1200u64 * 1024u64 * 1024u64
+    }
+}
+
+pub fn LinuxDistro.archive_file_name(d: LinuxDistro, arch: DeviceArch) -> str {
+    match d {
+        .Ubuntu2404 => if arch == .Armv7 {
+            "ubuntu-base-24.04.5-base-armhf.tar.gz"
+        } else {
+            "ubuntu-base-24.04.5-base-arm64.tar.gz"
+        }
+        .Debian13 => if arch == .Armv7 {
+            "debian-trixie-arm-pd-v4.29.0.tar.xz"
+        } else {
+            "debian-trixie-aarch64-pd-v4.29.0.tar.xz"
+        }
+        .Alpine325 => if arch == .Armv7 {
+            "alpine-minirootfs-3.25.0-armv7.tar.gz"
+        } else {
+            "alpine-minirootfs-3.25.0-aarch64.tar.gz"
+        }
+    }
+}
+
+pub fn LinuxDistro.pinned_sha256(d: LinuxDistro, arch: DeviceArch) -> Option<str> {
+    match d {
+        .Debian13 => if arch == .Armv7 {
+            .Some("99bcba87d8d1c66c0de06259ac0a270eb0a20f8b4af39beb0705d28846d78b90")
+        } else {
+            .Some("3834a11cbc6496935760bdc20cca7e2c25724d0cd8f5e4926da8fd5ca1857918")
+        }
+        _ => .None
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum InstallPipeline {
+    Linux,
+    OpenCode,
+}
+
+@derive(Copy, Eq, Show)
+pub enum StageStatus {
+    Pending,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+@derive(Copy, Eq, Show)
+pub enum PersistedInstallReset {
+    None,
+    OpenCodeOnly,
+    LinuxAndOpenCode,
+}
+
+@derive(Copy, Eq, Show)
+pub struct DiskPresence {
+    pub linux_db_done: bool,
+    pub linux_on_disk: bool,
+    pub opencode_db_done: bool,
+    pub opencode_on_disk: bool,
+}
+
+@derive(Copy, Eq, Show)
+pub struct DistroAvailability {
+    pub ubuntu: bool,
+    pub debian: bool,
+    pub alpine: bool,
+}
+
+@derive(Eq, Show)
+pub struct StageRecord {
+    pub stage: str,
+    pub status: StageStatus,
+    pub marker_valid: bool,
+}
+
+@derive(Eq, Show)
+pub struct ResumePlan {
+    pub completed: Vec<str>,
+    pub first_incomplete: Option<str>,
+    pub demoted_stale: Vec<str>,
+}
+
+pub fn ordered_stage_names(pipeline: InstallPipeline) -> Vec<str> {
+    match pipeline {
+        .Linux => [
+            "DOWNLOAD",
+            "VERIFY_CHECKSUM",
+            "EXTRACT",
+            "CONFIGURE_ENV",
+            "FINALIZE",
+            "SMOKE_TEST",
+        ]
+        .OpenCode => [
+            "CHECK_ARCH",
+            "COMPATIBILITY",
+            "DEPENDENCIES",
+            "DOWNLOAD",
+            "INSTALL",
+            "CONFIGURE_PATH",
+            "CONFIGURE_DIRS",
+            "VERIFY_EXEC",
+            "TEST_STARTUP",
+        ]
+    }
+}
+
+/// Computes the durable resume plan for an interrupted install job.
+/// Invariant (disk is source of truth): a stage is skipped only when its DB row is `Done`,
+/// its on-disk artifact/marker is valid, AND no earlier stage is incomplete.
+pub fn compute_resume_plan(records: [StageRecord]) -> ResumePlan {
+    let completed: Vec<str> = Vec.new()
+    let demoted_stale: Vec<str> = Vec.new()
+    let first_incomplete: Option<str> = .None
+    for rec in records {
+        let is_done = rec.status == .Done
+        if is_done && rec.marker_valid && first_incomplete is .None {
+            completed.push(rec.stage.clone())
+        } else {
+            if first_incomplete is .None {
+                first_incomplete = .Some(rec.stage.clone())
+            }
+            if is_done && !rec.marker_valid {
+                demoted_stale.push(rec.stage.clone())
+            }
+        }
+    }
+    ResumePlan { completed, first_incomplete, demoted_stale }
+}
+
+/// Maps disk-vs-DB reconciliation claims to the persisted-state reset required on launch.
+/// Mirrors `LaunchReconciliationReport.persistedReset`.
+pub fn compute_persisted_reset(p: DiskPresence) -> PersistedInstallReset {
+    let linux_mismatch = p.linux_db_done && !p.linux_on_disk
+    let opencode_mismatch = p.opencode_db_done && !p.opencode_on_disk
+    if linux_mismatch {
+        .LinuxAndOpenCode
+    } else if opencode_mismatch {
+        .OpenCodeOnly
+    } else {
+        .None
+    }
+}
+
+/// Selects the effective distro when persisted state points at an uninstalled rootfs.
+/// Mirrors `InstallStateMachine.resolveInstalledDistro`.
+pub fn resolve_installed_distro(selected: LinuxDistro, avail: DistroAvailability) -> LinuxDistro {
+    let selected_present = match selected {
+        .Ubuntu2404 => avail.ubuntu
+        .Debian13 => avail.debian
+        .Alpine325 => avail.alpine
+    }
+    if selected_present {
+        return selected
+    }
+    if avail.ubuntu {
+        return .Ubuntu2404
+    }
+    if avail.debian {
+        return .Debian13
+    }
+    if avail.alpine {
+        return .Alpine325
+    }
+    selected
+}
+
+test "device_arch_from_abis and distro metadata" {
+    assert device_arch_from_abis(["armeabi-v7a", "arm64-v8a"]) == .Arm64
+    assert device_arch_from_abis(["armeabi-v7a"]) == .Armv7
+    assert device_arch_from_abis(["x86_64"]) == .Unknown
+    assert DeviceArch.is_opencode_supported(.Arm64)
+    assert !DeviceArch.is_opencode_supported(.Armv7)
+    assert LinuxDistro.shell_name(.Alpine325) == "ash"
+    assert LinuxDistro.package_manager(.Ubuntu2404) == "apt"
+    assert LinuxDistro.pinned_sha256(.Debian13, .Arm64) is .Some(_)
+    assert LinuxDistro.archive_file_name(.Ubuntu2404, .Armv7) == "ubuntu-base-24.04.5-base-armhf.tar.gz"
+}
+
+test "compute_resume_plan enforces contiguous verified prefix" {
+    let records = [
+        StageRecord { stage: "DOWNLOAD", status: .Done, marker_valid: true },
+        StageRecord { stage: "VERIFY_CHECKSUM", status: .Done, marker_valid: false },
+        StageRecord { stage: "EXTRACT", status: .Done, marker_valid: true },
+        StageRecord { stage: "CONFIGURE_ENV", status: .Pending, marker_valid: false },
+    ]
+    let plan = compute_resume_plan(records)
+    assert plan.completed == ["DOWNLOAD"]
+    assert plan.first_incomplete == .Some("VERIFY_CHECKSUM")
+    assert plan.demoted_stale == ["VERIFY_CHECKSUM"]
+}
+
+test "compute_persisted_reset covers all disk mismatch combinations" {
+    assert compute_persisted_reset(DiskPresence {
+        linux_db_done: true,
+        linux_on_disk: false,
+        opencode_db_done: true,
+        opencode_on_disk: true,
+    }) == .LinuxAndOpenCode
+    assert compute_persisted_reset(DiskPresence {
+        linux_db_done: true,
+        linux_on_disk: true,
+        opencode_db_done: true,
+        opencode_on_disk: false,
+    }) == .OpenCodeOnly
+    assert compute_persisted_reset(DiskPresence {
+        linux_db_done: true,
+        linux_on_disk: true,
+        opencode_db_done: true,
+        opencode_on_disk: true,
+    }) == .None
+}
+
+test "property: compute_resume_plan only skips verified stages before first gap" (seed: u64, mut rng: std.Tape) {
+    let _ = seed
+    let stages = ordered_stage_names(.Linux)
+    let recs: Vec<StageRecord> = Vec.new()
+    for s in stages {
+        let status: StageStatus = if rng.pick(2) == 0 { .Done } else { .Failed }
+        let marker_valid = rng.pick(2) == 0
+        recs.push(StageRecord { stage: s.clone(), status, marker_valid })
+    }
+    let plan = compute_resume_plan(recs)
+    assert plan.completed.len() <= recs.len()
+    for i in 0..plan.completed.len() {
+        assert recs[i].status == .Done
+        assert recs[i].marker_valid
+    }
+}

@@ -104,7 +104,13 @@ fun SplashScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                InfinityLogoMark(width = 116.dp, height = 58.dp)
+                InfinityLogoMark(
+                    width = 116.dp,
+                    height = 58.dp,
+                    modifier = Modifier.then(
+                        com.infinitycode.ui.motion.infinitySharedElementModifier("infinity_logo_mark"),
+                    ),
+                )
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(

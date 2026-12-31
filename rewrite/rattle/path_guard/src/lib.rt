@@ -1,0 +1,88 @@
+#![targets("x86_64-linux")]
+
+//! Pure, formally specified workspace path confinement checks ported from
+//! `app/src/main/java/com/infinitycode/engine/WorkspacePathGuard.kt`.
+//!
+//! STATUS: Draft targeting upstream `anthropics/rattle` (x86-64 Linux only).
+//! Not yet compiled or machine-checked by AnTT in this environment.
+
+ghost { from native.List use get_elem? as item_at };
+
+pub const BYTE_NUL: u8 = 0;
+pub const BYTE_DOT: u8 = 46;
+pub const BYTE_SLASH: u8 = 47;
+pub const BYTE_BACKSLASH: u8 = 92;
+
+/// Returns true iff `bytes` contains an ASCII NUL (`0x00`).
+#[total]
+pub fn has_nul(bytes: &[u8]) -> bool
+    ensures hit { result ≡ true → specs.HasByte bytes.now 0 }
+    ensures miss { result ≡ false → specs.NoByte bytes.now 0 }
+{
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == BYTE_NUL {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Validates a single directory entry name: non-empty, no `/`, `\`, or NUL, and not `.` or `..`.
+#[total]
+pub fn is_valid_entry_name(name: &[u8]) -> bool
+    ensures ok {
+        result ≡ true → specs.ValidEntryName name.now
+    }
+{
+    let len = name.len();
+    if len == 0 {
+        return false;
+    }
+    if len == 1 && name[0] == BYTE_DOT {
+        return false;
+    }
+    if len == 2 && name[0] == BYTE_DOT && name[1] == BYTE_DOT {
+        return false;
+    }
+    let mut i = 0;
+    while i < len {
+        let b = name[i];
+        if b == BYTE_SLASH || b == BYTE_BACKSLASH || b == BYTE_NUL {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Checks whether normalized `candidate` equals normalized `root` or lies strictly underneath
+/// `root/` (preventing `/root/ws2` from matching `/root/ws`).
+#[total]
+pub fn is_path_within(root: &[u8], candidate: &[u8]) -> bool
+    requires { 0 < length root.now }
+    ensures exact_or_child {
+        result ≡ true → specs.IsWithin root.now candidate.now
+    }
+{
+    let rlen = root.len();
+    let clen = candidate.len();
+    if clen < rlen {
+        return false;
+    }
+    let mut i = 0;
+    while i < rlen {
+        if candidate[i] != root[i] {
+            return false;
+        }
+        i += 1;
+    }
+    if clen == rlen {
+        return true;
+    }
+    if root[rlen - 1] == BYTE_SLASH {
+        return true;
+    }
+    candidate[rlen] == BYTE_SLASH
+}

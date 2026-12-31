@@ -1,0 +1,5 @@
+Package {
+    name: "infinity_core"
+    version: "0.1.0"
+    entry: "infinity_core.main"
+}

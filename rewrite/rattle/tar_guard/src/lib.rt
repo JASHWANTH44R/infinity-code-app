@@ -1,0 +1,71 @@
+#![targets("x86_64-linux")]
+
+//! Pure, formally specified tar archive header and path-traversal guards ported from
+//! `app/src/main/java/com/infinitycode/engine/SafeTarGzExtractor.kt`.
+//!
+//! STATUS: Draft targeting upstream `anthropics/rattle` (x86-64 Linux only).
+//! Not yet compiled or machine-checked by AnTT in this environment.
+
+pub const BYTE_DOT: u8 = 46;
+pub const BYTE_SLASH: u8 = 47;
+pub const BYTE_BACKSLASH: u8 = 92;
+
+/// Returns true iff `magic` starts with the 6-byte XZ magic signature `FD 37 7A 58 5A 00`.
+#[total]
+pub fn is_xz_magic(magic: &[u8]) -> bool
+    ensures { result ≡ true ↔ specs.IsXzMagic magic.now }
+{
+    magic.len() >= 6
+        && magic[0] == 0xFD
+        && magic[1] == 0x37
+        && magic[2] == 0x7A
+        && magic[3] == 0x58
+        && magic[4] == 0x5A
+        && magic[5] == 0x00
+}
+
+/// Returns true iff every byte in `buf` is zero (POSIX tar end-of-archive block).
+#[total]
+pub fn is_all_zero(buf: &[u8]) -> bool
+    ensures ok { result ≡ true → specs.AllZero buf.now }
+{
+    let mut i = 0;
+    while i < buf.len() {
+        if buf[i] != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Detects whether a tar entry path contains any `..` path component (treating both `/` and `\`
+/// as separators) or an embedded ASCII NUL (`0x00`).
+#[total]
+pub fn is_unsafe_tar_path(path: &[u8]) -> bool
+    ensures safe { result ≡ false → specs.SafeTarBytes path.now }
+{
+    let len = path.len();
+    if len == 0 {
+        return true;
+    }
+    let mut start = 0;
+    let mut i = 0;
+    while i <= len {
+        let at_end = i == len;
+        let is_nul = !at_end && path[i] == 0;
+        if is_nul {
+            return true;
+        }
+        let is_sep = !at_end && (path[i] == BYTE_SLASH || path[i] == BYTE_BACKSLASH);
+        if at_end || is_sep {
+            let seg_len = i - start;
+            if seg_len == 2 && path[start] == BYTE_DOT && path[start + 1] == BYTE_DOT {
+                return true;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    false
+}

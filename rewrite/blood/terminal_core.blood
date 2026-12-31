@@ -1,0 +1,282 @@
+namespace infinity_core
+
+/// Incremental UTF-8 decoder for PTY reads mirroring `Utf8StreamDecoder.kt`.
+/// Keeps trailing incomplete multi-byte sequences across chunk boundaries so emoji
+/// and non-Latin text are never corrupted into U+FFFD replacement characters.
+pub struct Utf8StreamDecoder {
+    pending: Vec<u8>,
+}
+
+pub fn Utf8StreamDecoder.new() -> Utf8StreamDecoder {
+    Utf8StreamDecoder { pending: Vec.new() }
+}
+
+pub fn Utf8StreamDecoder.reset(mut d: Utf8StreamDecoder) {
+    d.pending.clear()
+}
+
+pub fn Utf8StreamDecoder.pending_len(d: Utf8StreamDecoder) -> u64 {
+    d.pending.len()
+}
+
+pub fn Utf8StreamDecoder.decode(mut d: Utf8StreamDecoder, chunk: [u8]) -> str {
+    if chunk.is_empty() && d.pending.is_empty() {
+        return ""
+    }
+    let buf = std.bytes.Bytes.new()
+    buf.push_bytes(d.pending)
+    buf.push_bytes(chunk)
+    d.pending.clear()
+
+    let data = buf.view_of()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let b0 = data[i]
+        if b0 < 0x80u8 {
+            out.push_byte(b0)
+            i += 1
+            continue
+        }
+        let expected_len: u64 = if b0 >= 0xC2u8 && b0 <= 0xDFu8 {
+            2u64
+        } else if b0 >= 0xE0u8 && b0 <= 0xEFu8 {
+            3u64
+        } else if b0 >= 0xF0u8 && b0 <= 0xF4u8 {
+            4u64
+        } else {
+            // Invalid leading byte
+            out.push_scalar(0xFFFDu32)
+            i += 1
+            continue
+        }
+
+        if i + expected_len > data.len() {
+            // Check whether available continuation bytes are valid prefix bytes.
+            let valid_prefix = for j in 1..(data.len() - i) {
+                let cont = data[i + j]
+                if (cont & 0xC0u8) != 0x80u8 {
+                    break false
+                }
+                if expected_len == 3 && j == 1 {
+                    if (b0 == 0xE0u8 && cont < 0xA0u8) || (b0 == 0xEDu8 && cont > 0x9Fu8) {
+                        break false
+                    }
+                }
+                if expected_len == 4 && j == 1 {
+                    if (b0 == 0xF0u8 && cont < 0x90u8) || (b0 == 0xF4u8 && cont > 0x8Fu8) {
+                        break false
+                    }
+                }
+            } else {
+                true
+            }
+            if valid_prefix {
+                for k in i..data.len() {
+                    d.pending.push(data[k])
+                }
+                break
+            } else {
+                out.push_scalar(0xFFFDu32)
+                i += 1
+                continue
+            }
+        }
+
+        let valid = for j in 1..expected_len {
+            if (data[i + j] & 0xC0u8) != 0x80u8 {
+                break false
+            }
+        } else {
+            true
+        }
+        if valid && expected_len == 3 {
+            let b1 = data[i + 1]
+            if (b0 == 0xE0u8 && b1 < 0xA0u8) || (b0 == 0xEDu8 && b1 > 0x9Fu8) {
+                valid = false
+            }
+        }
+        if valid && expected_len == 4 {
+            let b1 = data[i + 1]
+            if (b0 == 0xF0u8 && b1 < 0x90u8) || (b0 == 0xF4u8 && b1 > 0x8Fu8) {
+                valid = false
+            }
+        }
+        if valid {
+            for j in 0..expected_len {
+                out.push_byte(data[i + j])
+            }
+            i += expected_len
+        } else {
+            out.push_scalar(0xFFFDu32)
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// Terminal key names mirroring `TerminalKey` in `TerminalInputEncoder.kt`.
+@derive(Copy, Eq, Show)
+pub enum TerminalKey {
+    Esc,
+    Tab,
+    Enter,
+    Backspace,
+    Delete,
+    Insert,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+}
+
+priv fn cursor_seq(dir: str, app_cursor: bool) -> str {
+    if app_cursor {
+        "\x1bO$dir"
+    } else {
+        "\x1b[$dir"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct KeyOptions {
+    pub app_cursor: bool,
+    pub shift: bool,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TextModifiers {
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+pub fn encode_terminal_key(key: TerminalKey, opts: KeyOptions) -> Vec<u8> {
+    let seq = match key {
+        .Esc => "\x1b"
+        .Tab => if opts.shift { "\x1b[Z" } else { "\t" }
+        .Enter => "\r"
+        .Backspace => "\x7f"
+        .Delete => "\x1b[3~"
+        .Insert => "\x1b[2~"
+        .Up => cursor_seq("A", opts.app_cursor)
+        .Down => cursor_seq("B", opts.app_cursor)
+        .Right => cursor_seq("C", opts.app_cursor)
+        .Left => cursor_seq("D", opts.app_cursor)
+        .Home => if opts.app_cursor { "\x1bOH" } else { "\x1b[H" }
+        .End => if opts.app_cursor { "\x1bOF" } else { "\x1b[F" }
+        .PageUp => "\x1b[5~"
+        .PageDown => "\x1b[6~"
+        .F1 => "\x1bOP"
+        .F2 => "\x1bOQ"
+        .F3 => "\x1bOR"
+        .F4 => "\x1bOS"
+        .F5 => "\x1b[15~"
+        .F6 => "\x1b[17~"
+        .F7 => "\x1b[18~"
+        .F8 => "\x1b[19~"
+        .F9 => "\x1b[20~"
+        .F10 => "\x1b[21~"
+        .F11 => "\x1b[23~"
+        .F12 => "\x1b[24~"
+    }
+    std.bytes.of_str(seq)
+}
+
+pub fn control_byte(b: u8) -> Option<u8> {
+    if b >= 'a' && b <= 'z' {
+        return .Some(b - 'a' + 1u8)
+    }
+    if b >= 'A' && b <= 'Z' {
+        return .Some(b - 'A' + 1u8)
+    }
+    if b == '@' || b == ' ' || b == '2' {
+        return .Some(0u8)
+    }
+    if b == '[' || b == '3' {
+        return .Some(27u8)
+    }
+    if b == '\\' || b == '4' {
+        return .Some(28u8)
+    }
+    if b == ']' || b == '5' {
+        return .Some(29u8)
+    }
+    if b == '^' || b == '6' {
+        return .Some(30u8)
+    }
+    if b == '_' || b == '/' || b == '7' {
+        return .Some(31u8)
+    }
+    if b == '?' || b == '8' {
+        return .Some(127u8)
+    }
+    .None
+}
+
+pub fn encode_terminal_text(value: str, mods: TextModifiers) -> Vec<u8> {
+    if value.is_empty() {
+        return []
+    }
+    if mods.ctrl && value.len() == 1 {
+        if control_byte(value.byte(0)) is .Some(ctrl_b) {
+            if mods.alt {
+                return [0x1Bu8, ctrl_b]
+            } else {
+                return [ctrl_b]
+            }
+        }
+    }
+    if mods.alt {
+        std.bytes.of_str("\x1b$value")
+    } else {
+        std.bytes.of_str(value)
+    }
+}
+
+pub fn encode_terminal_paste(value: str, bracketed: bool) -> Vec<u8> {
+    if value.is_empty() {
+        return []
+    }
+    let normalized = value.replace("\r\n", "\r")
+    if bracketed {
+        std.bytes.of_str("\x1b[200~$normalized\x1b[201~")
+    } else {
+        std.bytes.of_str(normalized)
+    }
+}
+
+test "Utf8StreamDecoder preserves split multibyte emoji across chunks" {
+    let dec = Utf8StreamDecoder.new()
+    // "🚀" is F0 9F 9A 80
+    let p1 = dec.decode(b"hi \xF0\x9F")
+    assert p1 == "hi "
+    assert dec.pending_len() == 2
+    let p2 = dec.decode(b"\x9A\x80!")
+    assert p2 == "🚀!"
+    assert dec.pending_len() == 0
+}
+
+test "encode_terminal_key, control chords, and bracketed paste" {
+    assert encode_terminal_key(.Up, KeyOptions { app_cursor: false, shift: false }) == std.bytes.of_str("\x1b[A")
+    assert encode_terminal_key(.Up, KeyOptions { app_cursor: true, shift: false }) == std.bytes.of_str("\x1bOA")
+    assert encode_terminal_key(.Tab, KeyOptions { app_cursor: false, shift: true }) == std.bytes.of_str("\x1b[Z")
+    assert encode_terminal_text("c", TextModifiers { ctrl: true, alt: false }) == [3u8]
+    assert encode_terminal_text("c", TextModifiers { ctrl: true, alt: true }) == [0x1Bu8, 3u8]
+    assert encode_terminal_paste("a\r\nb", true) == std.bytes.of_str("\x1b[200~a\rb\x1b[201~")
+}

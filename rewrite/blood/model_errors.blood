@@ -1,0 +1,54 @@
+namespace infinity_core
+
+/// Exact port of `IncludedModelErrors` user-facing error mapping.
+pub const QUOTA_EXCEEDED_MESSAGE: str =
+    "Daily limit reached for this model — try again tomorrow, or use your own key"
+pub const MODEL_DISABLED_MESSAGE: str =
+    "This model is currently unavailable because it was disabled by the administrator."
+pub const MODEL_NOT_FOUND_MESSAGE: str =
+    "This included model is no longer available. Pick another model."
+pub const RATE_LIMITED_MESSAGE: str =
+    "Too many requests — please wait a moment and try again."
+pub const TEMPORARILY_UNAVAILABLE_MESSAGE: str =
+    "Included models are temporarily unavailable. Your own providers and OpenCode free models still work."
+
+pub fn humanize_model_error(raw: str) -> str {
+    if raw.trim().is_empty() {
+        return raw.clone()
+    }
+    let lower = std.text.ascii_lower_str(raw)
+    if raw.contains(QUOTA_EXCEEDED_MESSAGE)
+        || lower.contains("daily_quota_exceeded")
+        || lower.contains("quota_exceeded")
+        || lower.contains("daily limit reached")
+    {
+        return QUOTA_EXCEEDED_MESSAGE
+    }
+    if lower.contains("model_disabled") {
+        return MODEL_DISABLED_MESSAGE
+    }
+    if lower.contains("model_not_found") {
+        return MODEL_NOT_FOUND_MESSAGE
+    }
+    if lower.contains("rate_limited") || lower.contains("too many requests") {
+        return RATE_LIMITED_MESSAGE
+    }
+    if lower.contains("model_not_configured")
+        || lower.contains("service_unavailable")
+        || lower.contains("upstream_unavailable")
+        || lower.contains("temporarily unavailable")
+    {
+        return TEMPORARILY_UNAVAILABLE_MESSAGE
+    }
+    raw.clone()
+}
+
+test "humanize_model_error maps typed codes and preserves unknown errors" {
+    assert humanize_model_error("wrapped: DAILY_QUOTA_EXCEEDED") == QUOTA_EXCEEDED_MESSAGE
+    assert humanize_model_error("err model_disabled by admin") == MODEL_DISABLED_MESSAGE
+    assert humanize_model_error("404 model_not_found") == MODEL_NOT_FOUND_MESSAGE
+    assert humanize_model_error("HTTP 429 Too Many Requests") == RATE_LIMITED_MESSAGE
+    assert humanize_model_error("503 upstream_unavailable") == TEMPORARILY_UNAVAILABLE_MESSAGE
+    assert humanize_model_error("Connection reset") == "Connection reset"
+    assert humanize_model_error("   ") == "   "
+}

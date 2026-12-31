@@ -1,0 +1,27 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, eqb, leb, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌
+
+abbrev pub bracket_open : List ℕ
+bracket_open = [ 27, 91, 50, 48, 48, 126 ]
+
+abbrev pub bracket_close : List ℕ
+bracket_close = [ 27, 91, 50, 48, 49, 126 ]
+
+abbrev pub control_byte_spec : ℕ → Option ℕ
+control_byte_spec ch =
+    cond (leb 97 ch && leb ch 122) (Some (ch - 96))
+    (cond (leb 65 ch && leb ch 90) (Some (ch - 64))
+    (cond (eqb ch 64 || eqb ch 32 || eqb ch 50) (Some 0)
+    (cond (eqb ch 91 || eqb ch 51) (Some 27)
+    (cond (eqb ch 92 || eqb ch 52) (Some 28)
+    (cond (eqb ch 93 || eqb ch 53) (Some 29)
+    (cond (eqb ch 94 || eqb ch 54) (Some 30)
+    (cond (eqb ch 95 || eqb ch 47 || eqb ch 55) (Some 31)
+    (cond (eqb ch 63 || eqb ch 56) (Some 127)
+    None))))))))
+
+abbrev pub normalize_crlf : List ℕ → List ℕ
+normalize_crlf [] = []
+normalize_crlf (13 ∷ 10 ∷ rest) = 13 ∷ normalize_crlf rest
+normalize_crlf (b ∷ rest) = b ∷ normalize_crlf rest

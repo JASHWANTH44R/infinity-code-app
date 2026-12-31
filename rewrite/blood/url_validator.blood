@@ -1,0 +1,127 @@
+namespace infinity_core
+
+/// Result of validating a user-supplied LLM provider base URL.
+/// Mirrors `ProviderUrlValidator.ValidationResult`.
+@derive(Eq, Show)
+pub struct UrlValidationResult {
+    pub is_valid: bool,
+    pub normalized_url: Option<str>,
+    pub error_message: Option<str>,
+    pub is_insecure: bool,
+    pub insecure_warning: Option<str>,
+}
+
+priv fn is_allowed_cleartext_host(host: str) -> bool {
+    let lower = std.text.ascii_lower_str(host)
+    lower == "127.0.0.1" || lower == "localhost"
+}
+
+priv fn strip_trailing_slashes(s: str) -> str {
+    let end: u64 = s.len()
+    while end > 0 && s.byte(end - 1) == '/' {
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+pub fn validate_base_url(raw_url: str) -> UrlValidationResult {
+    let trimmed = raw_url.trim()
+    if trimmed.is_empty() {
+        return UrlValidationResult {
+            is_valid: false,
+            normalized_url: .None,
+            error_message: .Some("Enter a valid Base URL starting with https:// (or http://127.0.0.1 / http://localhost for local servers)."),
+            is_insecure: false,
+            insecure_warning: .None,
+        }
+    }
+
+    let parsed = match (try std.url.parse(trimmed)) {
+        .Ok(u) => u
+        .Err(_) => {
+            return UrlValidationResult {
+                is_valid: false,
+                normalized_url: .None,
+                error_message: .Some("Invalid Base URL format. Use https://<host>/v1 (or http://127.0.0.1:<port>/v1 for local servers)."),
+                is_insecure: false,
+                insecure_warning: .None,
+            }
+        }
+    }
+
+    let scheme = std.text.ascii_lower_str(parsed.scheme)
+    let host = std.text.ascii_lower_str(parsed.host)
+
+    if scheme != "https" && scheme != "http" {
+        return UrlValidationResult {
+            is_valid: false,
+            normalized_url: .None,
+            error_message: .Some("Unsupported URL scheme '$scheme'. Use https:// (or http://127.0.0.1 / http://localhost)."),
+            is_insecure: false,
+            insecure_warning: .None,
+        }
+    }
+
+    if host.is_empty() {
+        return UrlValidationResult {
+            is_valid: false,
+            normalized_url: .None,
+            error_message: .Some("Invalid Base URL format. Missing host."),
+            is_insecure: false,
+            insecure_warning: .None,
+        }
+    }
+
+    let normalized = strip_trailing_slashes(trimmed)
+    if scheme == "http" && !is_allowed_cleartext_host(host) {
+        return UrlValidationResult {
+            is_valid: true,
+            normalized_url: .Some(normalized),
+            error_message: .None,
+            is_insecure: true,
+            insecure_warning: .Some("Cleartext http:// is only allowed for loopback hosts (127.0.0.1 or localhost) to protect API keys and code in transit. This URL will send requests unencrypted to '$host'. Only continue if you trust this host and network."),
+        }
+    }
+
+    UrlValidationResult {
+        is_valid: true,
+        normalized_url: .Some(normalized),
+        error_message: .None,
+        is_insecure: false,
+        insecure_warning: .None,
+    }
+}
+
+pub fn is_loopback_cleartext_allowed(raw_url: str) -> bool {
+    match (try std.url.parse(raw_url.trim())) {
+        .Ok(u) => std.text.ascii_lower_str(u.scheme) == "http" && is_allowed_cleartext_host(u.host)
+        .Err(_) => false
+    }
+}
+
+pub fn is_insecure_cleartext(raw_url: str) -> bool {
+    match (try std.url.parse(raw_url.trim())) {
+        .Ok(u) => std.text.ascii_lower_str(u.scheme) == "http" && !is_allowed_cleartext_host(u.host)
+        .Err(_) => false
+    }
+}
+
+test "validate_base_url enforces https and loopback policy" {
+    let ok = validate_base_url("https://api.openai.com/v1/")
+    assert ok.is_valid && !ok.is_insecure
+    assert ok.normalized_url == .Some("https://api.openai.com/v1")
+
+    let local = validate_base_url("http://127.0.0.1:4096/")
+    assert local.is_valid && !local.is_insecure
+    assert is_loopback_cleartext_allowed("http://localhost:11434/v1")
+
+    let lan = validate_base_url("http://192.168.1.25:10087/v1/")
+    assert lan.is_valid && lan.is_insecure
+    assert is_insecure_cleartext("http://192.168.1.25:10087/v1")
+
+    let bad_scheme = validate_base_url("ftp://example.com/v1")
+    assert !bad_scheme.is_valid
+
+    let empty = validate_base_url("   ")
+    assert !empty.is_valid
+}

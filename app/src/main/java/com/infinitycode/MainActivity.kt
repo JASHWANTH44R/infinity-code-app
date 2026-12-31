@@ -9,11 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.infinitycode.ui.motion.InfinityMotion
+import com.infinitycode.ui.motion.LocalAnimatedVisibilityScope
+import com.infinitycode.ui.motion.LocalSharedTransitionScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +76,7 @@ import com.infinitycode.viewmodel.OpenCodeSkillsViewModel
 import com.infinitycode.ui.screens.PermissionsScreen
 import com.infinitycode.ui.screens.PluginManagerScreen
 import com.infinitycode.ui.screens.ProviderSetupScreen
+import com.infinitycode.ui.screens.BloodBrowserScreen
 import com.infinitycode.ui.screens.ReaScreen
 import com.infinitycode.ui.screens.SplashScreen
 import com.infinitycode.ui.theme.InfinityCodeTheme
@@ -126,6 +133,7 @@ object Routes {
     const val ABOUT = "about"
     const val DATA_LOSS_PROTECTION = "data_loss_protection"
     const val REA = "rea"
+    const val BLOOD_BROWSER = "blood_browser"
     const val UPDATES = "updates"
 }
 
@@ -350,6 +358,7 @@ fun InfinityCodeAppRoot(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun InfinityCodeApp(
     viewModel: InfinityViewModel = viewModel(),
@@ -501,11 +510,18 @@ fun InfinityCodeApp(
         }
     }
 
+    SharedTransitionLayout {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     NavHost(
         navController = navController,
         startDestination = Routes.SPLASH,
+        enterTransition = { InfinityMotion.stackEnter() },
+        exitTransition = { InfinityMotion.stackExitRecede() },
+        popEnterTransition = { InfinityMotion.stackPopEnter() },
+        popExitTransition = { InfinityMotion.stackPopExit() },
     ) {
         composable(Routes.SPLASH) {
+            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
             SplashScreen(
                 persistedState = persistedState,
                 onNavigateToPermissions = {
@@ -524,6 +540,7 @@ fun InfinityCodeApp(
                     }
                 },
             )
+            }
         }
 
         composable(Routes.PERMISSIONS) {
@@ -618,6 +635,7 @@ fun InfinityCodeApp(
         }
 
         composable(Routes.HOME) {
+            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
             val runtimeHealth by viewModel.runtimeHealth.collectAsStateWithLifecycle()
             val lastExitFlow = remember(viewModel) {
                 viewModel.telemetryState.map { it.lastExitInfo }.distinctUntilChanged()
@@ -676,6 +694,7 @@ fun InfinityCodeApp(
                 onOpenMcpManager = { navController.navigate(Routes.MCP_MANAGER) },
                 onOpenMcpServers = { navController.navigate(Routes.MCP_SERVERS) },
                 onOpenRea = { navController.navigate(Routes.REA) },
+                onOpenBloodBrowser = { navController.navigate(Routes.BLOOD_BROWSER) },
                 mcpServerCount = mcpServerCount,
                 onOpenPluginManager = { navController.navigate(Routes.PLUGIN_MANAGER) },
                 onOpenGitClient = { navController.navigate(Routes.GIT) },
@@ -780,6 +799,7 @@ fun InfinityCodeApp(
                 },
                 openCodeSupported = DevicePreflightChecker.currentArch().isOpenCodeSupported,
             )
+            }
         }
 
         composable(Routes.OPENCODE_HUB) {
@@ -1135,6 +1155,14 @@ fun InfinityCodeApp(
             )
         }
 
+        composable(Routes.BLOOD_BROWSER) {
+            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                BloodBrowserScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
+        }
+
         composable(Routes.LINUX_ENVIRONMENT) {
             val linuxEnvState by linuxEnvViewModel.uiState.collectAsStateWithLifecycle()
             val logs by EnvironmentCoordinator.logsFlow.collectAsStateWithLifecycle()
@@ -1281,6 +1309,8 @@ fun InfinityCodeApp(
             )
         }
 
+    }
+        }
     }
 
     if (currentRoute != null && currentRoute != Routes.SPLASH) {

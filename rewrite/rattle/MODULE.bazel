@@ -1,0 +1,17 @@
+# Copyright 2026 Infinity Code contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Status: UNCOMPILED / UNVERIFIED DRAFT
+# Follows upstream anthropics/rattle Bazel module layout. Point `path` at a local
+# checkout of https://github.com/anthropics/rattle after bootstrapping the compiler.
+
+module(
+    name = "infinity_core_rattle",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rattle", version = "0.0.0")
+local_path_override(
+    module_name = "rattle",
+    path = "../vendor/rattle/rattle",
+)

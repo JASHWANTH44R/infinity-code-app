@@ -190,6 +190,8 @@
     <string name="mcp_rea_state_disabled">Disabled in OpenCode</string>
     <string name="mcp_rea_state_user_edited">Edited in OpenCode settings</string>
     <string name="mcp_managed_on_rea_page">Managed on the REA page</string>
+    <string name="blood_browser_title">Blood Browser</string>
+    <string name="blood_browser_subtitle">Lightweight headless browser &amp; MCP (v0.1.14)</string>
     <string name="about_title">About</string>
     <string name="about_developer_label">Developer</string>
     <string name="about_developer_name">Jashwanth Arepally</string>

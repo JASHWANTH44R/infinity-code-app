@@ -157,6 +157,7 @@ fun SettingsAboutScreen(
     onOpenUpdates: () -> Unit = {},
     onOpenDataLossProtection: () -> Unit = {},
     onOpenRea: () -> Unit = {},
+    onOpenBloodBrowser: () -> Unit = {},
     openCodeSupported: Boolean = true,
 ) {
     val context = LocalContext.current
@@ -540,6 +541,23 @@ fun SettingsAboutScreen(
                     enabled = openCodeSupported,
                     trailingText = if (openCodeSupported) null else needs64BitLabel,
                 )
+                androidx.compose.foundation.layout.Box(
+                    modifier = com.infinitycode.ui.motion.infinitySharedBoundsModifier("blood_browser_hero"),
+                ) {
+                    SettingsNavRow(
+                        icon = Icons.Rounded.Public,
+                        title = stringResource(R.string.blood_browser_title),
+                        subtitle = if (!openCodeSupported) {
+                            needs64BitSubtitle
+                        } else {
+                            stringResource(R.string.blood_browser_subtitle)
+                        },
+                        tag = "settings_blood_browser_button",
+                        onClick = onOpenBloodBrowser,
+                        enabled = openCodeSupported,
+                        trailingText = if (openCodeSupported) null else needs64BitLabel,
+                    )
+                }
                 SettingsNavRow(
                     icon = Icons.Rounded.Extension,
                     title = "Plugin Manager",

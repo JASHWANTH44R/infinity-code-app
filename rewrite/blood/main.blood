@@ -1,0 +1,350 @@
+namespace infinity_core
+
+priv fn usage_text() -> str {
+    let s = "infinity_core (Blood 0.0.28 rewrite of Infinity Code core modules)\n"
+    s.push("Usage:\n")
+    s.push("  infinity_core selftest\n")
+    s.push("  infinity_core redact <text> [known_secret...]\n")
+    s.push("  infinity_core check-url <url>\n")
+    s.push("  infinity_core check-path <workspace_root> <candidate>\n")
+    s.push("  infinity_core validate-name <entry_name>\n")
+    s.push("  infinity_core rel-path <workspace_root> <target>\n")
+    s.push("  infinity_core guest-path <rootfs_dir> <host_target>\n")
+    s.push("  infinity_core check-tar-entry <entry_path>\n")
+    s.push("  infinity_core check-tar-symlink <entry_rel_path> <link_target>\n")
+    s.push("  infinity_core parse-octal <octal_string>\n")
+    s.push("  infinity_core parse-pax <pax_string>\n")
+    s.push("  infinity_core resolve-opencode <arm64|x64> <glibc>\n")
+    s.push("  infinity_core resolve-latest-opencode <release_json> <arm64|x64> <glibc|musl>\n")
+    s.push("  infinity_core verify-sha256 <text> <expected_hex>\n")
+    s.push("  infinity_core humanize-error <raw_error>\n")
+    s.push("  infinity_core encode-key <key_name> [--app] [--shift]\n")
+    s.push("  infinity_core encode-text <text> [--ctrl] [--alt]\n")
+    s.push("  infinity_core encode-paste <text> [--bracketed]\n")
+    s.push("  infinity_core install-info <distro_id> <abi>\n")
+    s.push("  infinity_core vt-render <cols> <rows> <input>\n")
+    s.push("\nNote: std.crypto (used by SHA-256 helper) is marked unaudited pre-alpha by Blood.\n")
+    s
+}
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn parse_key_name(name: str) -> Option<TerminalKey> {
+    match std.text.ascii_lower_str(name) {
+        "esc" => .Some(.Esc)
+        "tab" => .Some(.Tab)
+        "enter" => .Some(.Enter)
+        "backspace" => .Some(.Backspace)
+        "delete" => .Some(.Delete)
+        "insert" => .Some(.Insert)
+        "up" => .Some(.Up)
+        "down" => .Some(.Down)
+        "left" => .Some(.Left)
+        "right" => .Some(.Right)
+        "home" => .Some(.Home)
+        "end" => .Some(.End)
+        "pageup" => .Some(.PageUp)
+        "pagedown" => .Some(.PageDown)
+        _ => .None
+    }
+}
+
+priv fn run_selftest() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let ok = true
+    if (try resolve_inside("/root/ws", "../../etc/passwd")) is .Ok(_) { ok = false }
+    if (try resolve_inside("/root/ws", "src/main.kt")) != .Ok("/root/ws/src/main.kt") { ok = false }
+    if (try validate_entry_name("main.kt")) != .Ok("main.kt") { ok = false }
+    if (try relative_path_from_root("/root/ws", "/root/ws/a.kt")) != .Ok("a.kt") { ok = false }
+    if to_guest_linux_path("/data/rootfs", "/data/rootfs/root/ws") != "/root/ws" { ok = false }
+    if redact_text("token=sk-proj-1234567890abcdef", []).contains("sk-proj-1234567890abcdef") { ok = false }
+    if !validate_base_url("https://api.openai.com/v1").is_valid { ok = false }
+    if !is_loopback_cleartext_allowed("http://127.0.0.1:4096") { ok = false }
+    if !is_insecure_cleartext("http://192.168.1.10/v1") { ok = false }
+    if sanitize_entry_path("../escape") is .Some(_) { ok = false }
+    if !is_xz_magic(b"\xFD7zXZ\x00") { ok = false }
+    if (try validate_safe_rootfs_symlink("bin/sh", "../../../etc/passwd")) is .Ok(_) { ok = false }
+    if (try parse_octal_or_base256(b"0000755\0", 0u64, 8u64)) != .Ok(493i64) { ok = false }
+    if parse_pax_headers(b"16 path=usr/bin\n").len() != 1 { ok = false }
+    if !(resolve_pinned_release("arm64", "glibc") is .Some(_)) { ok = false }
+    if humanize_model_error("DAILY_QUOTA_EXCEEDED") != QUOTA_EXCEEDED_MESSAGE { ok = false }
+
+    let dec = Utf8StreamDecoder.new()
+    let a = dec.decode(b"\xF0\x9F")
+    if dec.pending_len() != 2u64 { ok = false }
+    let b = dec.decode(b"\x9A\x80")
+    if dec.pending_len() != 0u64 || "$a$b" != "🚀" { ok = false }
+
+    let arch = device_arch_from_abis(["arm64-v8a"])
+    if !DeviceArch.is_linux_supported(arch) || !DeviceArch.is_opencode_supported(arch) { ok = false }
+    let plan = compute_resume_plan([
+        StageRecord { stage: "DOWNLOAD", status: .Done, marker_valid: true },
+        StageRecord { stage: "EXTRACT", status: .Done, marker_valid: false },
+    ])
+    if plan.first_incomplete != .Some("EXTRACT") { ok = false }
+    if compute_persisted_reset(DiskPresence {
+        linux_db_done: true,
+        linux_on_disk: true,
+        opencode_db_done: true,
+        opencode_on_disk: false,
+    }) != .OpenCodeOnly { ok = false }
+    if resolve_installed_distro(.Alpine325, DistroAvailability { ubuntu: true, debian: false, alpine: false }) != .Ubuntu2404 { ok = false }
+
+    let vt = VtScreen.new(20u64, 4u64, 10u64)
+    vt.feed("\x1b[32mOK\x1b[0m\r\nDone")
+    if vt.render_text() != "OK\nDone" || vt.cell_at(0u64, 0u64).text != "O" || vt.scrollback_len() != 0u64 { ok = false }
+
+    if ok {
+        write_line("selftest: PASS (9/9 core modules)")?
+        0u8
+    } else {
+        write_line("selftest: FAIL")?
+        1u8
+    }
+}
+
+pub fn run_cli(args: [str]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if args.is_empty() {
+        std.sys.Stdio.write_out(usage_text())?
+        return 0u8
+    }
+    match args[0] {
+        "selftest" => run_selftest()?
+        "redact" => {
+            if args.len() < 2 {
+                write_line("error: redact requires <text>")?
+                return 2u8
+            }
+            let secrets: Vec<str> = Vec.new()
+            for i in 2..args.len() {
+                secrets.push(args[i].clone())
+            }
+            write_line(redact_text(args[1], secrets))?
+            0u8
+        }
+        "check-url" => {
+            if args.len() < 2 {
+                write_line("error: check-url requires <url>")?
+                return 2u8
+            }
+            let res = validate_base_url(args[1])
+            if !res.is_valid {
+                write_line("INVALID: ${res.error_message ?? ""}")?
+                return 1u8
+            }
+            if res.is_insecure {
+                write_line("INSECURE_HTTP: ${res.normalized_url ?? ""}")?
+                return 0u8
+            }
+            write_line("OK: ${res.normalized_url ?? ""}")?
+            0u8
+        }
+        "check-path" => {
+            if args.len() < 3 {
+                write_line("error: check-path requires <workspace_root> <candidate>")?
+                return 2u8
+            }
+            match (try resolve_inside(args[1], args[2])) {
+                .Ok(p) => { write_line("OK: $p")?; 0u8 }
+                .Err(e) => { write_line("BLOCKED: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "validate-name" => {
+            if args.len() < 2 {
+                write_line("error: validate-name requires <entry_name>")?
+                return 2u8
+            }
+            match (try validate_entry_name(args[1])) {
+                .Ok(n) => { write_line("OK: $n")?; 0u8 }
+                .Err(e) => { write_line("BLOCKED: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "rel-path" => {
+            if args.len() < 3 {
+                write_line("error: rel-path requires <workspace_root> <target>")?
+                return 2u8
+            }
+            match (try relative_path_from_root(args[1], args[2])) {
+                .Ok(rel) => { write_line("OK: $rel")?; 0u8 }
+                .Err(e) => { write_line("BLOCKED: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "guest-path" => {
+            if args.len() < 3 {
+                write_line("error: guest-path requires <rootfs_dir> <host_target>")?
+                return 2u8
+            }
+            write_line(to_guest_linux_path(args[1], args[2]))?
+            0u8
+        }
+        "check-tar-entry" => {
+            if args.len() < 2 {
+                write_line("error: check-tar-entry requires <entry_path>")?
+                return 2u8
+            }
+            match sanitize_entry_path(args[1]) {
+                .Some(p) => { write_line("OK: $p")?; 0u8 }
+                .None => { write_line("BLOCKED: unsafe tar entry")?; 1u8 }
+            }
+        }
+        "check-tar-symlink" => {
+            if args.len() < 3 {
+                write_line("error: check-tar-symlink requires <entry_rel_path> <link_target>")?
+                return 2u8
+            }
+            match (try validate_safe_rootfs_symlink(args[1], args[2])) {
+                .Ok(_) => { write_line("OK")?; 0u8 }
+                .Err(e) => { write_line("BLOCKED: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "parse-octal" => {
+            if args.len() < 2 {
+                write_line("error: parse-octal requires <octal_string>")?
+                return 2u8
+            }
+            let bs = std.bytes.of_str(args[1])
+            match (try parse_octal_or_base256(bs, 0u64, bs.len())) {
+                .Ok(v) => { write_line("OK: ${std.text.show(v)}")?; 0u8 }
+                .Err(e) => { write_line("INVALID: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "parse-pax" => {
+            if args.len() < 2 {
+                write_line("error: parse-pax requires <pax_string>")?
+                return 2u8
+            }
+            let attrs = parse_pax_headers(std.bytes.of_str(args[1]))
+            for a in attrs {
+                write_line("${a.key}=${a.value}")?
+            }
+            0u8
+        }
+        "resolve-opencode" => {
+            if args.len() < 3 {
+                write_line("error: resolve-opencode requires <arch> <libc>")?
+                return 2u8
+            }
+            match resolve_pinned_release(args[1], args[2]) {
+                .Some(rel) => {
+                    write_line("version=${rel.version} asset=${rel.asset_name} sha256=${rel.expected_sha256} url=${rel.download_url}")?
+                    0u8
+                }
+                .None => { write_line("UNSUPPORTED")?; 1u8 }
+            }
+        }
+        "resolve-latest-opencode" => {
+            if args.len() < 4 {
+                write_line("error: resolve-latest-opencode requires <release_json> <arch> <libc>")?
+                return 2u8
+            }
+            match resolve_latest_from_github_release_json(args[1], args[2], args[3]) {
+                .Some(rel) => {
+                    write_line("version=${rel.version} asset=${rel.asset_name} sha256=${rel.expected_sha256}")?
+                    0u8
+                }
+                .None => { write_line("UNAVAILABLE")?; 1u8 }
+            }
+        }
+        "verify-sha256" => {
+            if args.len() < 3 {
+                write_line("error: verify-sha256 requires <text> <expected_hex>")?
+                return 2u8
+            }
+            match (try verify_bytes_sha256(std.bytes.of_str(args[1]), args[2])) {
+                .Ok(actual) => { write_line("OK: $actual")?; 0u8 }
+                .Err(e) => { write_line("FAILED: ${std.text.show(e)}")?; 1u8 }
+            }
+        }
+        "humanize-error" => {
+            if args.len() < 2 {
+                write_line("error: humanize-error requires <raw_error>")?
+                return 2u8
+            }
+            write_line(humanize_model_error(args[1]))?
+            0u8
+        }
+        "encode-key" => {
+            if args.len() < 2 {
+                write_line("error: encode-key requires <key_name>")?
+                return 2u8
+            }
+            let .Some(k) = parse_key_name(args[1]) else {
+                write_line("error: unknown key '${args[1]}'")?
+                return 2u8
+            }
+            let opts = KeyOptions { app_cursor: false, shift: false }
+            for i in 2..args.len() {
+                if args[i] == "--app" { opts.app_cursor = true }
+                else if args[i] == "--shift" { opts.shift = true }
+            }
+            write_line(std.enc.hex_str(encode_terminal_key(k, opts)))?
+            0u8
+        }
+        "encode-text" => {
+            if args.len() < 2 {
+                write_line("error: encode-text requires <text>")?
+                return 2u8
+            }
+            let mods = TextModifiers { ctrl: false, alt: false }
+            for i in 2..args.len() {
+                if args[i] == "--ctrl" { mods.ctrl = true }
+                else if args[i] == "--alt" { mods.alt = true }
+            }
+            write_line(std.enc.hex_str(encode_terminal_text(args[1], mods)))?
+            0u8
+        }
+        "encode-paste" => {
+            if args.len() < 2 {
+                write_line("error: encode-paste requires <text>")?
+                return 2u8
+            }
+            let bracketed = false
+            for i in 2..args.len() {
+                if args[i] == "--bracketed" { bracketed = true }
+            }
+            write_line(std.enc.hex_str(encode_terminal_paste(args[1], bracketed)))?
+            0u8
+        }
+        "install-info" => {
+            if args.len() < 3 {
+                write_line("error: install-info requires <distro_id> <abi>")?
+                return 2u8
+            }
+            let d = distro_from_id(args[1])
+            let arch = device_arch_from_abis([args[2].clone()])
+            let stages = ordered_stage_names(.Linux)
+            let sha = LinuxDistro.pinned_sha256(d, arch) ?? "remote-checksums"
+            write_line("distro=${LinuxDistro.id(d)} rootfs=${LinuxDistro.rootfs_dir_name(d)} shell=${LinuxDistro.shell_name(d)} pkg=${LinuxDistro.package_manager(d)} archive=${LinuxDistro.archive_file_name(d, arch)} sha256=$sha min_free=${std.text.show(LinuxDistro.min_free_bytes(d))} stages=${std.text.show(stages.len())} opencode=${std.text.show(DeviceArch.is_opencode_supported(arch))}")?
+            0u8
+        }
+        "vt-render" => {
+            if args.len() < 4 {
+                write_line("error: vt-render requires <cols> <rows> <input>")?
+                return 2u8
+            }
+            let cols_opt: Option<u64> = try std.num.parse_u64(args[1])
+            let rows_opt: Option<u64> = try std.num.parse_u64(args[2])
+            let cols = cols_opt ?? 80u64
+            let rows = rows_opt ?? 24u64
+            let vt = VtScreen.new(cols, rows, 50u64)
+            vt.feed(args[3])
+            write_line(vt.render_text())?
+            0u8
+        }
+        _ => {
+            std.sys.Stdio.write_out(usage_text())?
+            2u8
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    run_cli(std.os.args())?
+}
+
+test "cli selftest passes" {
+    provide { std.sys.Stdio.Capture } {
+        assert (try run_cli(["selftest"])) == .Ok(0u8)
+    }
+}

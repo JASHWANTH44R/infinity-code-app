@@ -1,0 +1,282 @@
+namespace infinity_core
+
+/// Pinned OpenCode release metadata mirroring `OpenCodeReleaseVerifier.kt`.
+@derive(Eq, Show)
+pub struct PinnedOpenCodeRelease {
+    pub version: str,
+    pub arch: str,
+    pub libc: str,
+    pub asset_name: str,
+    pub download_url: str,
+    pub expected_sha256: str,
+    pub checksum_source: str,
+}
+
+@derive(Copy, Eq, Show)
+pub enum VerifyError {
+    InvalidExpectedSha256,
+    ChecksumMismatch,
+}
+
+pub const PINNED_OPENCODE_VERSION: str = "2.4.5"
+
+pub const CHECKSUM_SOURCE_HOMEBREW_TAP: str =
+    "Primary: anomalyco/homebrew-tap Formula/opencode-v2.rb (v2.4.5); Secondary: https://opencode.ai/files/bin/2.4.5/ official release asset SHA-256"
+
+pub const GITHUB_RELEASE_DOWNLOAD_PREFIX: str =
+    "https://github.com/anomalyco/opencode/releases/download/"
+
+pub fn is_hex_digit(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+/// Validates a 64-character ASCII hexadecimal SHA-256 digest.
+pub fn is_valid_sha256_hex(s: str) -> bool {
+    if s.len() != 64 {
+        return false
+    }
+    for i in 0..64 {
+        if !is_hex_digit(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Constant-time equality comparison for equal-length byte strings (e.g. SHA-256 hex digests).
+pub fn constant_time_eq_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let diff: u8 = 0
+    for i in 0..a.len() {
+        diff |= a[i] ^ b[i]
+    }
+    diff == 0u8
+}
+
+/// Resolves the dual-source pinned OpenCode v2.4.5 release for `arch` (`arm64` or `x64`)
+/// and `libc` (`glibc`).
+pub fn resolve_pinned_release(arch: str, libc: str) -> Option<PinnedOpenCodeRelease> {
+    let norm_arch = std.text.ascii_lower_str(arch.trim())
+    let norm_libc = std.text.ascii_lower_str(libc.trim())
+    if norm_libc != "glibc" {
+        return .None
+    }
+    if norm_arch == "arm64" {
+        return .Some(PinnedOpenCodeRelease {
+            version: PINNED_OPENCODE_VERSION,
+            arch: "arm64",
+            libc: "glibc",
+            asset_name: "opencode-linux-arm64.tar.gz",
+            download_url: "https://opencode.ai/files/bin/2.4.5/opencode-linux-arm64.tar.gz",
+            expected_sha256: "d9728b00903624972871c9c19d5c66a1851f8499d532c93666acf5a465454a5e",
+            checksum_source: CHECKSUM_SOURCE_HOMEBREW_TAP,
+        })
+    }
+    if norm_arch == "x64" {
+        return .Some(PinnedOpenCodeRelease {
+            version: PINNED_OPENCODE_VERSION,
+            arch: "x64",
+            libc: "glibc",
+            asset_name: "opencode-linux-x64-baseline.tar.gz",
+            download_url: "https://opencode.ai/files/bin/2.4.5/opencode-linux-x64-baseline.tar.gz",
+            expected_sha256: "51a439e5522d4dd05c2ac8e97cf3cfddeffdc3d4116f644acb901741d940fdff",
+            checksum_source: CHECKSUM_SOURCE_HOMEBREW_TAP,
+        })
+    }
+    .None
+}
+
+priv fn strip_v_prefix(tag: str) -> str {
+    if tag.starts_with("v") || tag.starts_with("V") {
+        tag[1..tag.len()].clone()
+    } else {
+        tag.clone()
+    }
+}
+
+priv fn is_semver_like(v: str) -> bool {
+    let parts = v.split(".")
+    if parts.len() != 3 {
+        return false
+    }
+    if parts[0].is_empty() || parts[1].is_empty() || parts[2].is_empty() {
+        return false
+    }
+    for i in 0..parts[0].len() {
+        let b = parts[0].byte(i)
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    for i in 0..parts[1].len() {
+        let b = parts[1].byte(i)
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    let patch_idx: u64 = 0
+    while patch_idx < parts[2].len() {
+        let b = parts[2].byte(patch_idx)
+        if b < '0' || b > '9' {
+            break
+        }
+        patch_idx += 1
+    }
+    if patch_idx == 0 {
+        return false
+    }
+    if patch_idx < parts[2].len() {
+        let sep = parts[2].byte(patch_idx)
+        if sep != '-' && sep != '+' {
+            return false
+        }
+        if patch_idx + 1 >= parts[2].len() {
+            return false
+        }
+    }
+    true
+}
+
+@derive(Eq, Show)
+pub struct ReleaseQuery {
+    pub expected_tag: str,
+    pub asset_name: str,
+    pub arch: str,
+    pub libc: str,
+}
+
+priv fn opt_str_field(cur: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad } {
+    cur.opt_str(key)?
+}
+
+/// Parses a GitHub Release JSON object for `query.expected_tag` and extracts an official asset
+/// carrying a valid `"sha256:<64-hex>"` digest.
+pub fn resolve_from_github_release_json(
+    release_json: str,
+    query: ReleaseQuery,
+) -> Option<PinnedOpenCodeRelease> {
+    let root = std.json.Cursor.new(std.bytes.of_str(release_json))
+    let tag_raw = opt_str_field(root, "tag_name") catch { std.json.Bad { .. } => return .None }
+    let .Some(tag_s) = tag_raw else { return .None }
+    let tag = tag_s.trim()
+    let expected_v = "v${query.expected_tag}"
+    if tag.is_empty()
+        || (!std.text.eq_ignore_ascii_case(tag, query.expected_tag)
+            && !std.text.eq_ignore_ascii_case(tag, expected_v))
+    {
+        return .None
+    }
+    let assets_opt = root.opt_field("assets") catch { std.json.Bad { .. } => return .None }
+    let .Some(assets_cur) = assets_opt else { return .None }
+    let assets = assets_cur
+    loop {
+        let next_opt = assets.next_elem() catch { std.json.Bad { .. } => return .None }
+        let .Some(asset) = next_opt else { return .None }
+        let name = opt_str_field(asset, "name") catch { std.json.Bad { .. } => return .None }
+        if name is .Some(n) && n == query.asset_name {
+            let url_opt = opt_str_field(asset, "browser_download_url") catch { std.json.Bad { .. } => return .None }
+            let digest_opt = opt_str_field(asset, "digest") catch { std.json.Bad { .. } => return .None }
+            let .Some(url_s) = url_opt else { continue }
+            let .Some(digest_s) = digest_opt else { continue }
+            let url = url_s.trim()
+            let digest = digest_s.trim()
+            let sha = if digest.starts_with("sha256:") {
+                digest[7..digest.len()].trim()
+            } else {
+                digest
+            }
+            if url.starts_with(GITHUB_RELEASE_DOWNLOAD_PREFIX) && is_valid_sha256_hex(sha) {
+                return .Some(PinnedOpenCodeRelease {
+                    version: strip_v_prefix(query.expected_tag),
+                    arch: query.arch.clone(),
+                    libc: query.libc.clone(),
+                    asset_name: query.asset_name.clone(),
+                    download_url: url,
+                    expected_sha256: std.text.ascii_lower_str(sha),
+                    checksum_source: "GitHub Release $tag asset digest",
+                })
+            }
+        }
+    }
+}
+
+/// Resolves the latest non-draft, non-prerelease GitHub release with a valid SHA-256 digest.
+pub fn resolve_latest_from_github_release_json(
+    release_json: str,
+    arch: str,
+    libc: str,
+) -> Option<PinnedOpenCodeRelease> {
+    let root = std.json.Cursor.new(std.bytes.of_str(release_json))
+    let tag_raw = opt_str_field(root, "tag_name") catch { std.json.Bad { .. } => return .None }
+    let .Some(tag_s) = tag_raw else { return .None }
+    let tag = tag_s.trim()
+    let is_draft = root.bool_or("draft", true) catch { std.json.Bad { .. } => return .None }
+    let is_pre = root.bool_or("prerelease", true) catch { std.json.Bad { .. } => return .None }
+    if tag.is_empty() || is_draft || is_pre {
+        return .None
+    }
+    let version = strip_v_prefix(tag)
+    if !is_semver_like(version) {
+        return .None
+    }
+    let norm_arch = std.text.ascii_lower_str(arch.trim())
+    let norm_libc = std.text.ascii_lower_str(libc.trim())
+    if (norm_arch != "arm64" && norm_arch != "x64") || (norm_libc != "glibc" && norm_libc != "musl") {
+        return .None
+    }
+    let suffix = if norm_libc == "musl" { "-musl" } else { "" }
+    let primary = "opencode-linux-$norm_arch$suffix.tar.gz"
+    let q1 = ReleaseQuery { expected_tag: tag.clone(), asset_name: primary, arch: norm_arch.clone(), libc: norm_libc.clone() }
+    if resolve_from_github_release_json(release_json, q1) is .Some(r) {
+        return .Some(r)
+    }
+    if norm_arch == "x64" {
+        let baseline = "opencode-linux-x64-baseline$suffix.tar.gz"
+        let q2 = ReleaseQuery { expected_tag: tag, asset_name: baseline, arch: norm_arch, libc: norm_libc }
+        return resolve_from_github_release_json(release_json, q2)
+    }
+    .None
+}
+
+/// Computes lowercase hex SHA-256 using Blood's `std.crypto.sha256`
+/// (note: Blood marks `std.crypto` unaudited pre-alpha; do not rely on it alone for production).
+pub fn sha256_hex_bytes(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    std.enc.hex_str(digest)
+}
+
+/// Verifies that `data` hashes to `expected_sha256`.
+pub fn verify_bytes_sha256(data: [u8], expected_sha256: str) -> str fails { VerifyError } {
+    let clean = std.text.ascii_lower_str(expected_sha256.trim())
+    if !is_valid_sha256_hex(clean) {
+        fail .InvalidExpectedSha256
+    }
+    let actual = sha256_hex_bytes(data)
+    if !constant_time_eq_bytes(std.bytes.of_str(actual), std.bytes.of_str(clean)) {
+        fail .ChecksumMismatch
+    }
+    actual
+}
+
+test "resolve_pinned_release and sha256 verification" {
+    let arm = resolve_pinned_release("ARM64", "glibc")
+    assert arm is .Some(r) && r.version == "2.4.5" && is_valid_sha256_hex(r.expected_sha256)
+    assert resolve_pinned_release("armhf", "glibc") is .None
+    assert resolve_pinned_release("arm64", "musl") is .None
+
+    let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert (try verify_bytes_sha256(b"", empty_sha)) == .Ok(empty_sha.clone())
+    assert (try verify_bytes_sha256(b"x", empty_sha)) == .Err(.ChecksumMismatch)
+    assert (try verify_bytes_sha256(b"", "not-hex")) == .Err(.InvalidExpectedSha256)
+}
+
+test "resolve_latest_from_github_release_json requires stable tag and valid digest" {
+    let json = "{\"tag_name\":\"v2.5.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"opencode-linux-arm64.tar.gz\",\"browser_download_url\":\"https://github.com/anomalyco/opencode/releases/download/v2.5.0/opencode-linux-arm64.tar.gz\",\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}]}"
+    let r = resolve_latest_from_github_release_json(json, "arm64", "glibc")
+    assert r is .Some(rel) && rel.version == "2.5.0" && rel.asset_name == "opencode-linux-arm64.tar.gz"
+
+    let pre = "{\"tag_name\":\"v2.5.0-beta.1\",\"draft\":false,\"prerelease\":true,\"assets\":[]}"
+    assert resolve_latest_from_github_release_json(pre, "arm64", "glibc") is .None
+}

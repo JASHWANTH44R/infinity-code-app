@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.path_guard.crate.given use has_nul-given, is_path_within-given, is_valid_entry_name-given
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], length, true, false, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌
+from native.List use get_elem?
+
+abbrev pub has_nul {𝓁} : has_nul-given {𝓁, _}
+has_nul = record {
+  loop-i = λ now. (j : ℕ) → j < now.i → get_elem? now.bytes.now j ≢ Some 0;
+  loop-i-measure = λ now. length now.bytes.now - now.i;
+}
+
+abbrev pub is_valid_entry_name {𝓁} : is_valid_entry_name-given {𝓁, _}
+is_valid_entry_name = record {
+  loop-i = λ now.
+    (j : ℕ) → j < now.i →
+      (get_elem? now.name.now j ≢ Some 47)
+      × (get_elem? now.name.now j ≢ Some 92)
+      × (get_elem? now.name.now j ≢ Some 0);
+  loop-i-measure = λ now. now.len - now.i;
+}
+
+abbrev pub is_path_within {𝓁} : is_path_within-given {𝓁, _}
+is_path_within = record {
+  loop-i = λ now.
+    (j : ℕ) → j < now.i → get_elem? now.candidate.now j ≡ get_elem? now.root.now j;
+  loop-i-measure = λ now. now.rlen - now.i;
+}

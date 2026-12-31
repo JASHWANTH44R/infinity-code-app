@@ -1,0 +1,394 @@
+namespace infinity_core
+
+/// Secret-redacting log scrubber mirroring `LogRedactor.kt`.
+/// Scrubs:
+/// - Caller-supplied known secrets (>= 6 chars after trim)
+/// - OpenAI / OpenRouter / DeepSeek / Anthropic keys (`sk-...`)
+/// - Google / Gemini keys (`AIza...`)
+/// - GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`)
+/// - GitLab tokens (`glpat-...`)
+/// - `Authorization: Bearer|Basic ...` headers
+/// - JSON secret fields (`"apiKey": "..."`, `"password": "..."`, etc.)
+/// - Key/env assignments (`OPENCODE_SERVER_PASSWORD=...`, `API_KEY=...`, `TOKEN=...`, etc.)
+/// - URL embedded credentials (`https://user:pass@host`)
+pub const REDACTED: str = "[REDACTED]"
+
+priv fn is_ascii_alnum(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+priv fn is_token_char(b: u8) -> bool {
+    is_ascii_alnum(b) || b == '_' || b == '-'
+}
+
+priv fn is_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+priv fn matches_at(s: str, pos: u64, needle: str) -> bool {
+    if pos + needle.len() > s.len() {
+        return false
+    }
+    for i in 0..needle.len() {
+        if s.byte(pos + i) != needle.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn matches_at_ci(s: str, pos: u64, needle_lower: str) -> bool {
+    if pos + needle_lower.len() > s.len() {
+        return false
+    }
+    for i in 0..needle_lower.len() {
+        if std.text.ascii_lower(s.byte(pos + i)) != needle_lower.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn push_slice(mut out: std.bytes.Bytes, s: str, from: u64, to: u64) {
+    if to > from {
+        out.push_str_range(s, from, to - from)
+    }
+}
+
+priv fn try_match_direct_token(s: str, pos: u64) -> Option<u64> {
+    if matches_at(s, pos, "sk-") {
+        let p: u64 = pos + 3
+        if matches_at(s, p, "ant-") {
+            p += 4
+        } else if matches_at(s, p, "or-v1-") {
+            p += 6
+        } else if matches_at(s, p, "proj-") {
+            p += 5
+        }
+        let body_start = p
+        while p < s.len() && is_token_char(s.byte(p)) {
+            p += 1
+        }
+        if p - body_start >= 12 {
+            return .Some(p)
+        }
+        return .None
+    }
+    if matches_at(s, pos, "AIza") {
+        let p: u64 = pos + 4
+        while p < s.len() && is_token_char(s.byte(p)) {
+            p += 1
+        }
+        if p - (pos + 4) >= 20 {
+            return .Some(p)
+        }
+        return .None
+    }
+    if matches_at(s, pos, "github_pat_") {
+        let p: u64 = pos + 11
+        while p < s.len() && (is_ascii_alnum(s.byte(p)) || s.byte(p) == '_') {
+            p += 1
+        }
+        if p - (pos + 11) >= 20 {
+            return .Some(p)
+        }
+        return .None
+    }
+    if matches_at(s, pos, "glpat-") {
+        let p: u64 = pos + 6
+        while p < s.len() && is_token_char(s.byte(p)) {
+            p += 1
+        }
+        if p - (pos + 6) >= 16 {
+            return .Some(p)
+        }
+        return .None
+    }
+    let gh_prefixes = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"]
+    for pref in gh_prefixes {
+        if matches_at(s, pos, pref) {
+            let p: u64 = pos + 4
+            while p < s.len() && is_ascii_alnum(s.byte(p)) {
+                p += 1
+            }
+            if p - (pos + 4) >= 20 {
+                return .Some(p)
+            }
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn redact_direct_tokens(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if try_match_direct_token(s, i) is .Some(end_pos) {
+            out.push_str(REDACTED)
+            i = end_pos
+        } else {
+            out.push_byte(s.byte(i))
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn redact_auth_headers(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if matches_at_ci(s, i, "authorization") {
+            let p: u64 = i + 13
+            while p < s.len() && is_space(s.byte(p)) {
+                p += 1
+            }
+            if p < s.len() && (s.byte(p) == ':' || s.byte(p) == '=') {
+                p += 1
+                while p < s.len() && is_space(s.byte(p)) {
+                    p += 1
+                }
+                let matched_scheme: u64 = if matches_at_ci(s, p, "bearer") {
+                    6u64
+                } else if matches_at_ci(s, p, "basic") {
+                    5u64
+                } else {
+                    0u64
+                }
+                if matched_scheme > 0 && p + matched_scheme < s.len() && is_space(s.byte(p + matched_scheme)) {
+                    p += matched_scheme
+                    while p < s.len() && is_space(s.byte(p)) {
+                        p += 1
+                    }
+                    let val_end: u64 = p
+                    while val_end < s.len() {
+                        let b = s.byte(val_end)
+                        if is_space(b) || b == '"' || b == '\'' {
+                            break
+                        }
+                        val_end += 1
+                    }
+                    if val_end > p {
+                        push_slice(mut out, s, i, p)
+                        out.push_str(REDACTED)
+                        i = val_end
+                        continue
+                    }
+                }
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+priv fn redact_json_secret_fields(s: str) -> str {
+    let keys = [
+        "apikey",
+        "api_key",
+        "serverpassword",
+        "password",
+        "secret",
+        "access_token",
+        "refresh_token",
+        "token",
+        "authorization",
+        "key",
+    ]
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '"' {
+            let matched = for k in keys {
+                if matches_at_ci(s, i + 1, k) && i + 1 + k.len() < s.len() && s.byte(i + 1 + k.len()) == '"' {
+                    let p: u64 = i + 2 + k.len()
+                    while p < s.len() && is_space(s.byte(p)) {
+                        p += 1
+                    }
+                    if p < s.len() && s.byte(p) == ':' {
+                        p += 1
+                        while p < s.len() && is_space(s.byte(p)) {
+                            p += 1
+                        }
+                        if p < s.len() && s.byte(p) == '"' {
+                            let val_start = p + 1
+                            let val_end: u64 = val_start
+                            while val_end < s.len() && s.byte(val_end) != '"' && s.byte(val_end) != '\\' {
+                                val_end += 1
+                            }
+                            if val_end < s.len() && s.byte(val_end) == '"' && (val_end - val_start) >= 6 {
+                                push_slice(mut out, s, i, val_start)
+                                out.push_str(REDACTED)
+                                out.push_byte('"')
+                                i = val_end + 1
+                                break true
+                            }
+                        }
+                    }
+                }
+            } else {
+                false
+            }
+            if matched {
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+priv fn redact_key_assignments(s: str) -> str {
+    let keys = [
+        "opencode_server_password",
+        "opencode_password",
+        "api_key",
+        "secret",
+        "token",
+        "password",
+    ]
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let matched = for k in keys {
+            if matches_at_ci(s, i, k) {
+                let p: u64 = i + k.len()
+                while p < s.len() && is_space(s.byte(p)) {
+                    p += 1
+                }
+                if p < s.len() && (s.byte(p) == ':' || s.byte(p) == '=') {
+                    p += 1
+                    while p < s.len() && is_space(s.byte(p)) {
+                        p += 1
+                    }
+                    if p < s.len() && (s.byte(p) == '"' || s.byte(p) == '\'') {
+                        p += 1
+                    }
+                    let val_end: u64 = p
+                    while val_end < s.len() {
+                        let b = s.byte(val_end)
+                        if is_space(b) || b == '"' || b == '\'' || b == ',' || b == ';' || b == '}' {
+                            break
+                        }
+                        val_end += 1
+                    }
+                    if val_end > p {
+                        push_slice(mut out, s, i, p)
+                        out.push_str(REDACTED)
+                        i = val_end
+                        break true
+                    }
+                }
+            }
+        } else {
+            false
+        }
+        if matched {
+            continue
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+priv fn redact_url_credentials(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let scheme_len: u64 = if matches_at(s, i, "https://") {
+            8u64
+        } else if matches_at(s, i, "http://") {
+            7u64
+        } else {
+            0u64
+        }
+        if scheme_len > 0 {
+            let p: u64 = i + scheme_len
+            let colon_pos: Option<u64> = .None
+            let at_pos: Option<u64> = .None
+            while p < s.len() {
+                let b = s.byte(p)
+                if b == '/' || is_space(b) {
+                    break
+                }
+                if b == ':' && colon_pos is .None {
+                    colon_pos = .Some(p)
+                } else if b == '@' {
+                    at_pos = .Some(p)
+                    break
+                }
+                p += 1
+            }
+            if colon_pos is .Some(c) && at_pos is .Some(a) && a > c + 1 && c > i + scheme_len {
+                push_slice(mut out, s, i, c + 1)
+                out.push_str(REDACTED)
+                out.push_byte('@')
+                i = a + 1
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Redacts explicit known secrets and recognized secret patterns from `text`.
+pub fn redact_text(text: str, known_secrets: [str]) -> str {
+    if text.is_empty() {
+        return text.clone()
+    }
+    let out = text.clone()
+    for secret in known_secrets {
+        let trimmed = secret.trim()
+        if trimmed.len() >= 6 {
+            out = out.replace(trimmed, REDACTED)
+        }
+    }
+    out = redact_direct_tokens(out)
+    out = redact_auth_headers(out)
+    out = redact_json_secret_fields(out)
+    out = redact_key_assignments(out)
+    out = redact_url_credentials(out)
+    out
+}
+
+test "redact_text scrubs API keys, headers, JSON fields, env assignments, URL creds, and known secrets" {
+    let openai = "sk-proj-1234567890abcdef"
+    let gh = "ghp_1234567890abcdefghij"
+    let sample = "key=$openai token=$gh Authorization: Bearer mySecretToken123 {\"apiKey\":\"supersecretvalue\"} OPENCODE_SERVER_PASSWORD=pwvalue https://alice:s3cr3t@example.com/repo.git custom=myCustomRuntimeSecret"
+    let clean = redact_text(sample, ["myCustomRuntimeSecret"])
+    assert !clean.contains(openai)
+    assert !clean.contains(gh)
+    assert !clean.contains("mySecretToken123")
+    assert !clean.contains("supersecretvalue")
+    assert !clean.contains("pwvalue")
+    assert !clean.contains("s3cr3t")
+    assert !clean.contains("myCustomRuntimeSecret")
+    assert clean.contains("https://alice:[REDACTED]@example.com/repo.git")
+    assert clean.contains("Authorization: Bearer [REDACTED]")
+}
+
+test "property: redact_text never retains synthetic sk- or known secret" (seed: u64, mut rng: std.Tape) {
+    let _ = seed
+    let alpha = "abcdefghijklmnopqrstuvwxyz0123456789"
+    let tok = "sk-"
+    let n = 16 + rng.pick(12)
+    for _ in 0..n {
+        let idx = rng.pick(alpha.len())
+        tok.push(alpha[idx..idx + 1])
+    }
+    let known = "runtime_"
+    for _ in 0..8 {
+        let idx = rng.pick(alpha.len())
+        known.push(alpha[idx..idx + 1])
+    }
+    let line = "log: $tok and $known ok"
+    let scrubbed = redact_text(line, [known.clone()])
+    assert !scrubbed.contains(tok)
+    assert !scrubbed.contains(known)
+}

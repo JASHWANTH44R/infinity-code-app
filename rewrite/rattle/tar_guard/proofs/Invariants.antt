@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.tar_guard.crate.given use is_all_zero-given, is_unsafe_tar_path-given
+from RattleGenerated.Prelude use List, Some, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub is_all_zero {𝓁} : is_all_zero-given {𝓁, _}
+is_all_zero = record {
+  loop-i = λ now. (j : ℕ) → j < now.i → get_elem? now.buf.now j ≡ Some 0;
+  loop-i-measure = λ now. length now.buf.now - now.i;
+}
+
+abbrev pub is_unsafe_tar_path {𝓁} : is_unsafe_tar_path-given {𝓁, _}
+is_unsafe_tar_path = record {
+  loop-i = λ now.
+    (now.start ≤ now.i)
+    × ((j : ℕ) → j < now.i → get_elem? now.path.now j ≢ Some 0);
+  loop-i-measure = λ now. now.len + 1 - now.i;
+}

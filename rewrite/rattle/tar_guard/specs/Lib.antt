@@ -1,0 +1,24 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, eqb, length, take, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+
+abbrev pub IsXzMagic : List ℕ → Type 0
+IsXzMagic xs = take 6 xs ≡ [ 253, 55, 122, 88, 90, 0 ]
+
+abbrev pub AllZero : List ℕ → Type 0
+AllZero xs = (i : ℕ) → i < length xs → get_elem? xs i ≡ Some 0
+
+abbrev pub NoParentSegment : List ℕ → Type 0
+NoParentSegment xs =
+    (s : ℕ) → s + 1 < length xs →
+        ((s ≡ 0) ⊎ (get_elem? xs (s - 1) ≡ Some 47) ⊎ (get_elem? xs (s - 1) ≡ Some 92)) →
+        (get_elem? xs s ≡ Some 46) →
+        (get_elem? xs (s + 1) ≡ Some 46) →
+        ((s + 2 < length xs) × (get_elem? xs (s + 2) ≢ Some 47) × (get_elem? xs (s + 2) ≢ Some 92))
+
+abbrev pub SafeTarBytes : List ℕ → Type 0
+SafeTarBytes xs =
+    (0 < length xs)
+    × ((i : ℕ) → get_elem? xs i ≢ Some 0)
+    × NoParentSegment xs

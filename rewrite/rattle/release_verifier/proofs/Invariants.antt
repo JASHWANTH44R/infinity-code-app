@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.release_verifier.crate.given use digest_eq-given, is_valid_sha256_hex-given
+from Rattle.release_verifier.specs use is_hex_bool
+from RattleGenerated.Prelude use List, Some, length, true, ℕ, ◌-◌, ◌<◌, ◌≡◌
+from native.List use get_elem?
+
+abbrev pub is_valid_sha256_hex {𝓁} : is_valid_sha256_hex-given {𝓁, _}
+is_valid_sha256_hex = record {
+  loop-i = λ now.
+    (j : ℕ) → j < now.i → (b : ℕ) → get_elem? now.bytes.now j ≡ Some b → is_hex_bool b ≡ true;
+  loop-i-measure = λ now. 64 - now.i;
+}
+
+abbrev pub digest_eq {𝓁} : digest_eq-given {𝓁, _}
+digest_eq = record {
+  loop-i = λ now.
+    (now.diff ≡ 0) → (j : ℕ) → j < now.i → get_elem? now.a.now j ≡ get_elem? now.b.now j;
+  loop-i-measure = λ now. length now.a.now - now.i;
+}

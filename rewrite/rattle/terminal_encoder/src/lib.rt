@@ -1,0 +1,74 @@
+#![targets("x86_64-linux")]
+
+//! Pure, formally specified control-byte mapping and bracketed-paste encoder ported from
+//! `app/src/main/java/com/infinitycode/terminal/TerminalInputEncoder.kt`.
+//!
+//! STATUS: Draft targeting upstream `anthropics/rattle` (x86-64 Linux only).
+//! Not yet compiled or machine-checked by AnTT in this environment.
+
+/// Maps an ASCII character byte to its xterm Ctrl chord byte (0..=31 or 127), or `None`.
+#[total]
+pub fn control_byte(ch: u8) -> Option<u8>
+    ensures { result ≡ specs.control_byte_spec ch }
+{
+    if ch >= 97 && ch <= 122 {
+        Some(ch - 96)
+    } else if ch >= 65 && ch <= 90 {
+        Some(ch - 64)
+    } else if ch == 64 || ch == 32 || ch == 50 {
+        Some(0)
+    } else if ch == 91 || ch == 51 {
+        Some(27)
+    } else if ch == 92 || ch == 52 {
+        Some(28)
+    } else if ch == 93 || ch == 53 {
+        Some(29)
+    } else if ch == 94 || ch == 54 {
+        Some(30)
+    } else if ch == 95 || ch == 47 || ch == 55 {
+        Some(31)
+    } else if ch == 63 || ch == 56 {
+        Some(127)
+    } else {
+        None
+    }
+}
+
+/// Wraps `payload` in xterm bracketed-paste markers (`ESC [ 2 0 0 ~ ... ESC [ 2 0 1 ~`).
+/// Also normalizes CRLF (`13, 10`) sequences to CR (`13`).
+#[total]
+pub fn encode_paste_bracketed(payload: &[u8]) -> Vec<u8>
+    ensures framed {
+        result ≡ specs.bracket_open ++ specs.normalize_crlf payload.now ++ specs.bracket_close
+    }
+{
+    let mut out = Vec::new();
+    // ESC [ 2 0 0 ~
+    out.push(27);
+    out.push(91);
+    out.push(50);
+    out.push(48);
+    out.push(48);
+    out.push(126);
+
+    let mut i = 0;
+    while i < payload.len() {
+        let b = payload[i];
+        if b == 13 && i + 1 < payload.len() && payload[i + 1] == 10 {
+            out.push(13);
+            i += 2;
+        } else {
+            out.push(b);
+            i += 1;
+        }
+    }
+
+    // ESC [ 2 0 1 ~
+    out.push(27);
+    out.push(91);
+    out.push(50);
+    out.push(48);
+    out.push(49);
+    out.push(126);
+    out
+}

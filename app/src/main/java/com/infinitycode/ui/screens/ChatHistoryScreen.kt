@@ -424,13 +424,16 @@ fun ChatHistoryScreen(
 
                 when {
                     historyState.isLoading -> {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .testTag("history_loading_state"),
-                            contentAlignment = Alignment.Center,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            CircularProgressIndicator()
+                            repeat(5) {
+                                com.infinitycode.ui.motion.SkeletonCardPlaceholder(lines = 2)
+                            }
                         }
                     }
 

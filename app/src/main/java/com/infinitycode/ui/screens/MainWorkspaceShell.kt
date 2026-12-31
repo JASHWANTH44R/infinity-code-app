@@ -125,6 +125,15 @@ import com.infinitycode.viewmodel.ModelCatalogUiState
 import com.infinitycode.viewmodel.ProjectsUiState
 import com.infinitycode.viewmodel.SettingsUiState
 import com.infinitycode.viewmodel.TerminalUiState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import com.infinitycode.ui.motion.InfinityMotion
+import com.infinitycode.ui.motion.infinitySharedElementModifier
 import kotlinx.coroutines.launch
 
 enum class WorkspaceTab(val label: String, val tag: String) {
@@ -182,6 +191,7 @@ fun MainWorkspaceShell(
     onOpenMcpManager: () -> Unit,
     onOpenMcpServers: () -> Unit = {},
     onOpenRea: () -> Unit = {},
+    onOpenBloodBrowser: () -> Unit = {},
     mcpServerCount: Int? = null,
     onOpenPluginManager: () -> Unit,
     onOpenGitClient: () -> Unit,
@@ -532,6 +542,7 @@ fun MainWorkspaceShell(
                                 InfinityLogoMark(
                                     modifier = Modifier
                                         .size(18.dp)
+                                        .then(infinitySharedElementModifier("infinity_logo_mark"))
                                         .testTag("home_header_logo"),
                                 )
                             }
@@ -747,67 +758,101 @@ fun MainWorkspaceShell(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .windowInsetsPadding(WindowInsets.navigationBars)
                                 .fillMaxWidth()
                                 .height(56.dp)
                                 .padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            WorkspaceTab.entries.forEach { tab ->
-                                val isSelected = selectedTab == tab
-                                val icon = when (tab) {
-                                    WorkspaceTab.HOME -> if (isSelected) Icons.Rounded.Home else Icons.Outlined.Home
-                                    WorkspaceTab.PROJECTS -> if (isSelected) Icons.Rounded.Folder else Icons.Outlined.Folder
-                                    WorkspaceTab.TERMINAL -> if (isSelected) Icons.Rounded.Terminal else Icons.Outlined.Terminal
-                                    WorkspaceTab.SETTINGS -> if (isSelected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                                }
-                                val tint = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(MaterialTheme.shapes.medium)
-                                        .clickable(role = Role.Tab) { selectedTab = tab }
-                                        .semantics(mergeDescendants = true) {
-                                            contentDescription = tab.label
-                                            selected = isSelected
-                                        }
-                                        .testTag(tab.tag),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Box(
+                            val tabs = WorkspaceTab.entries
+                            val gap = 4.dp
+                            val slotWidth = (maxWidth - gap * (tabs.size - 1)) / tabs.size
+                            val pillWidth = 48.dp.coerceAtMost(slotWidth - 8.dp)
+                            val targetOffset = (slotWidth + gap) * selectedTab.ordinal + (slotWidth - pillWidth) / 2
+                            val pillOffset by animateDpAsState(
+                                targetValue = targetOffset,
+                                animationSpec = InfinityMotion.tabPillSpring(),
+                                label = "tab_pill_offset",
+                            )
+
+                            // Gliding active tab pill behind the selected icon.
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = pillOffset, y = 7.dp)
+                                    .width(pillWidth)
+                                    .height(24.dp)
+                                    .clip(MaterialTheme.shapes.extraLarge)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(gap),
+                            ) {
+                                tabs.forEach { tab ->
+                                    val isSelected = selectedTab == tab
+                                    val icon = when (tab) {
+                                        WorkspaceTab.HOME -> if (isSelected) Icons.Rounded.Home else Icons.Outlined.Home
+                                        WorkspaceTab.PROJECTS -> if (isSelected) Icons.Rounded.Folder else Icons.Outlined.Folder
+                                        WorkspaceTab.TERMINAL -> if (isSelected) Icons.Rounded.Terminal else Icons.Outlined.Terminal
+                                        WorkspaceTab.SETTINGS -> if (isSelected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                                    }
+                                    val tint by animateColorAsState(
+                                        targetValue = if (isSelected) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        animationSpec = tween(InfinityMotion.TAB_DURATION_MS),
+                                        label = "tab_tint_${tab.name}",
+                                    )
+                                    val iconScale by animateFloatAsState(
+                                        targetValue = if (isSelected) 1.08f else 1.0f,
+                                        animationSpec = InfinityMotion.iconScaleSpring(),
+                                        label = "tab_scale_${tab.name}",
+                                    )
+                                    Column(
                                         modifier = Modifier
-                                            .clip(MaterialTheme.shapes.extraLarge)
-                                            .background(
-                                                if (isSelected) MaterialTheme.colorScheme.secondaryContainer
-                                                else Color.Transparent,
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .clickable(role = Role.Tab) { selectedTab = tab }
+                                            .semantics(mergeDescendants = true) {
+                                                contentDescription = tab.label
+                                                selected = isSelected
+                                            }
+                                            .testTag(tab.tag),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            tint = tint,
-                                            modifier = Modifier.size(20.dp),
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = tint,
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = iconScale
+                                                        scaleY = iconScale
+                                                    },
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tint,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = tint,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                 }
                             }
                         }
@@ -819,7 +864,17 @@ fun MainWorkspaceShell(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
 
-            when (selectedTab) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    InfinityMotion.tabContentTransform(
+                        fromIndex = initialState.ordinal,
+                        toIndex = targetState.ordinal,
+                    )
+                },
+                label = "workspace_tab_content",
+            ) { currentTab ->
+                when (currentTab) {
                 WorkspaceTab.HOME -> {
                     HomeChatScreen(
                         persistedState = persistedState,
@@ -948,6 +1003,7 @@ fun MainWorkspaceShell(
                         onOpenGitClient = onOpenGitClient,
                         onOpenLinuxEnvironment = onOpenLinuxEnvironment,
                         onOpenRea = onOpenRea,
+                        onOpenBloodBrowser = onOpenBloodBrowser,
                         onOpenFileManager = onOpenFileManager,
                         onOpenCodeEditor = onOpenCodeEditor,
                         onOpenChatHistory = onOpenChatHistory,
@@ -964,6 +1020,7 @@ fun MainWorkspaceShell(
                         openCodeSupported = openCodeSupported,
                     )
                 }
+            }
             }
         }
     }
